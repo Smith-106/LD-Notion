@@ -126,4 +126,49 @@ describe("odyssey-improve Medium Observability fixes (IMP-M15..M19)", () => {
             expect(applied).toEqual({ dedupEntries: 1, watermarkWinners: 0, settingsWinners: 1, permissionSkipped: 1 });
         });
     });
+
+    describe("IMP-M17: refresh-cooldown ErrorModel transient classification, refreshError statusCode & main.js site routing", () => {
+        it("classifies isRefreshCooldown as retryable transient, preserves refreshError statusCode, and routes main.js catch by site", async () => {
+            const ErrorModel = require("../src/errors/ErrorModel");
+            const { NotionAPI } = require("../src/api");
+            const { NotionOAuth } = require("../src/auth");
+            const fs = require("fs");
+
+            // 1. ErrorModel classifies refresh-cooldown 401 as retryable transient (not terminal auth)
+            const ux = ErrorModel.classifyError({ statusCode: 401, isRefreshCooldown: true, message: "续签冷却中" });
+            expect(ux.kind).toBe("transient");
+            expect(ux.retryable).toBe(true);
+
+            // 2. NotionAPI tags cooldown error with isRefreshCooldown and preserves refreshError.statusCode
+            vi.spyOn(NotionOAuth, "resolveRequestToken").mockReturnValue("secret_test_token");
+            vi.spyOn(NotionOAuth, "canAutoRefresh").mockReturnValue(true);
+            NotionAPI.configureTransport({
+                request: async () => ({ status: 401, responseText: JSON.stringify({ message: "expired" }) }),
+            });
+            try {
+                NotionAPI._refreshCooldownUntil = Date.now() + 60000;
+                await expect(NotionAPI.request("GET", "/users/me", null, "tok")).rejects.toMatchObject({
+                    statusCode: 401,
+                    isRefreshCooldown: true,
+                    ux: expect.objectContaining({ kind: "transient", retryable: true }),
+                });
+
+                NotionAPI._refreshCooldownUntil = null;
+                const refreshErr = Object.assign(new Error("gateway 502"), { statusCode: 502 });
+                vi.spyOn(NotionOAuth, "refreshAccessToken").mockRejectedValue(refreshErr);
+                vi.spyOn(NotionOAuth, "isTerminalRefreshError").mockReturnValue(false);
+                await expect(NotionAPI.request("GET", "/users/me", null, "tok")).rejects.toMatchObject({
+                    statusCode: 502,
+                });
+            } finally {
+                NotionAPI._refreshCooldownUntil = null;
+                NotionAPI.resetTransport();
+            }
+
+            // 3. src/main.js routes catch error banner by site instead of unreachable else-if
+            const mainSrc = fs.readFileSync("src/main.js", "utf8");
+            expect(mainSrc).toContain("site === SiteDetector.SITES.ZHIHU || site === SiteDetector.SITES.GENERIC");
+            expect(mainSrc).toContain("GenericUI.showStatus(errMsg");
+        });
+    });
 });

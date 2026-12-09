@@ -103,13 +103,14 @@ function main() {
     UI.installTargetCrossPageWatchers();
 
     const initUI = async () => {
+      let currentSite = null;
       try {
         // 初始化主题系统
         DesignSystem.initTheme();
         await NotionOAuth.handleRedirectCallback();
         NotionOAuth.syncApiKeyInputs();
 
-        const currentSite = SiteDetector.detect();
+        currentSite = SiteDetector.detect();
 
         if (currentSite === SiteDetector.SITES.LINUX_DO) {
             UI.init();
@@ -177,11 +178,17 @@ function main() {
         // 此处 console.error 落诊断 + 尽力向用户展示失败提示（showStatus 自身失败不影响）。
         console.error("[LD-Notion] 初始化失败:", e);
         try {
-            // v3.14.6 (AUD-ARCH-16): UI/GenericUI 为顶部 import, typeof 守卫恒真, 删前缀仅留方法存在性检查
-            if (typeof UI.showStatus === "function") {
-                UI.showStatus(`LD-Notion 初始化失败: ${e?.message || e}`, "error");
-            } else if (typeof GenericUI.showStatus === "function") {
-                GenericUI.showStatus(`LD-Notion 初始化失败: ${e?.message || e}`, "error");
+            // IMP-M17: 按当前站点路由错误展示（此前 UI.showStatus 恒存在导致 GenericUI.showStatus 不可达）
+            const site = currentSite || SiteDetector.detect();
+            const errMsg = `LD-Notion 初始化失败: ${e?.message || e}`;
+            if (site === SiteDetector.SITES.LINUX_DO && typeof UI.showStatus === "function" && UI.refs?.status) {
+                UI.showStatus(errMsg, "error");
+            } else if (site === SiteDetector.SITES.NOTION && typeof NotionSiteUI.showStatus === "function") {
+                NotionSiteUI.showStatus(errMsg, "error");
+            } else if ((site === SiteDetector.SITES.ZHIHU || site === SiteDetector.SITES.GENERIC) && typeof GenericUI.showStatus === "function") {
+                GenericUI.showStatus(errMsg, "error");
+            } else if (typeof UI.showStatus === "function" && UI.refs?.status) {
+                UI.showStatus(errMsg, "error");
             }
         } catch (_) { /* 错误展示自身失败不二次抛出，外层 console.error 已落诊断 */ }
       }

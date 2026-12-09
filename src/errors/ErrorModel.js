@@ -10,6 +10,15 @@ const classifyError = (error) => {
     const message = String(error?.message || "").toLowerCase();
     const name = String(error?.name || "").toLowerCase();
 
+    // IMP-M17: 续签冷却期 401 属于瞬态可重试（而非认证终态），避免 UI 误判凭证永久失效
+    if (error?.isRefreshCooldown === true) {
+        return {
+            kind: "transient",
+            retryable: true,
+            action: "OAuth 令牌续签冷却中（约 60 秒后自动恢复），请稍后重试",
+        };
+    }
+
     // 认证终态: 官方标记优先; 401 无续签可能; 凭证类错误码兜底
     if (error?.isAuthTerminal === true || status === 401) {
         let action = "请重新复制保存 API Key（secret_/ntn_ 开头），或重新 OAuth 一键授权后重试";

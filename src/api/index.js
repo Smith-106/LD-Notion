@@ -217,7 +217,8 @@ const NotionAPI = {
                 if (NotionAPI._refreshCooldownUntil && Date.now() < NotionAPI._refreshCooldownUntil) {
                     const cooldownError = new Error(`Notion API 错误: ${result.message || response.status}(续签冷却中)`);
                     cooldownError.statusCode = response.status;
-                    throw cooldownError;
+                    cooldownError.isRefreshCooldown = true;
+                    throw ErrorModel.annotateError(cooldownError);
                 }
                 // wave9 共识(glm): 并发 401 续签单飞由 NotionOAuth.refreshAccessToken
                 // 内部 _refreshInFlight + 跨 tab 租约保证(已缓解), 此处不再叠加第二层
@@ -231,6 +232,14 @@ const NotionAPI = {
                         return token;
                     } catch (refreshError) {
                         const error = new Error(`Notion OAuth 续签失败: ${refreshError.message}`);
+                        if (refreshError?.statusCode !== undefined) {
+                            error.statusCode = refreshError.statusCode;
+                        } else if (refreshError?.status !== undefined) {
+                            error.statusCode = refreshError.status;
+                        }
+                        if (refreshError?.code) {
+                            error.authCode = String(refreshError.code).toLowerCase();
+                        }
                         // v3.14.6 (AUD-ARCH-11): 仅认证终态(invalid_grant/invalid_client/凭证类关键词)
                         // 才标记 isAuthTerminal 中止整批; 网络抖动/超时/5xx 为可恢复瞬态, 抛非终态
                         // 让批量循环逐项失败重试(60s 冷却压顶, 不重放续签)
@@ -239,7 +248,7 @@ const NotionAPI = {
                         } else {
                             NotionAPI._refreshCooldownUntil = Date.now() + 60 * 1000;
                         }
-                        throw error;
+                        throw ErrorModel.annotateError(error);
                     }
                 })();
                 // wave7 共识(glm): 续签后的重放与 429 重试同口径 —— 同样须过共享 gate,
