@@ -561,7 +561,9 @@ async function handleBookmarkRpc(payload) {
         for (const op of operations) {
             try {
                 if (op && op.action === "ensureFolder") {
-                    const id = await ensureFolder(op.parentId, op.title);
+                    const parentId = op.parentIdRef ? refMap[op.parentIdRef] : op.parentId;
+                    if (!parentId) throw new Error("folder-parent-missing");
+                    const id = await ensureFolder(parentId, op.title);
                     if (op.ref) refMap[op.ref] = id;
                     results.push({ ok: true, action: op.action, id, ref: op.ref || "" });
                 } else if (op && op.action === "move") {

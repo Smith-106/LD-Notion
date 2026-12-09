@@ -19529,6 +19529,7 @@ ${report}
       var { Utils: Utils2 } = require_utils();
       var { Storage: Storage2 } = require_storage();
       var { ConfirmationDialog: ConfirmationDialog2 } = require_security();
+      var { on } = require_event_bus();
       var _ai = null;
       var AI = () => _ai || (_ai = require_ai());
       var ChatState2 = () => AI().ChatState;
@@ -19564,7 +19565,7 @@ ${report}
         },
         getInputPlaceholder: () => AI_WELCOME_ENTRY_POINTS.inputPlaceholder
       };
-      var ChatUI3 = {
+      var ChatUI2 = {
         // HTML 转义函数，防止 XSS 攻击
         escapeHtml: (text) => {
           const div = document.createElement("div");
@@ -19588,7 +19589,7 @@ ${report}
           const lastBubble = (_a = bubbles[bubbles.length - 1]) == null ? void 0 : _a.querySelector(".ldb-chat-bubble");
           if (!lastBubble) return false;
           const statusClass = lastMsg.status === "processing" ? "processing" : lastMsg.status === "error" ? "error" : "";
-          const content = lastMsg.status === "processing" ? '\u601D\u8003\u4E2D<span class="ldb-typing-dots"><span></span><span></span><span></span></span>' : ChatUI3.safeMarkdown(AIAssistant2()._resultToText(lastMsg.content));
+          const content = lastMsg.status === "processing" ? '\u601D\u8003\u4E2D<span class="ldb-typing-dots"><span></span><span></span><span></span></span>' : ChatUI2.safeMarkdown(AIAssistant2()._resultToText(lastMsg.content));
           lastBubble.className = `ldb-chat-bubble ${lastMsg.role === "user" ? "user" : "assistant"} ${statusClass}`.trim();
           lastBubble.innerHTML = content;
           container.scrollTop = container.scrollHeight;
@@ -19606,7 +19607,7 @@ ${report}
                 const input = document.querySelector("#ldb-chat-input");
                 if (input) {
                   input.value = chip.getAttribute("data-cmd");
-                  ChatUI3.sendMessage();
+                  ChatUI2.sendMessage();
                 }
               };
             });
@@ -19615,7 +19616,7 @@ ${report}
           container.innerHTML = ChatState2().messages.map((msg) => {
             const isUser = msg.role === "user";
             const statusClass = msg.status === "processing" ? "processing" : msg.status === "error" ? "error" : "";
-            const content = msg.status === "processing" ? '\u601D\u8003\u4E2D<span class="ldb-typing-dots"><span></span><span></span><span></span></span>' : ChatUI3.safeMarkdown(AIAssistant2()._resultToText(msg.content));
+            const content = msg.status === "processing" ? '\u601D\u8003\u4E2D<span class="ldb-typing-dots"><span></span><span></span><span></span></span>' : ChatUI2.safeMarkdown(AIAssistant2()._resultToText(msg.content));
             return `
                 <div class="ldb-chat-message ${isUser ? "user" : "assistant"}">
                     <div class="ldb-chat-bubble ${isUser ? "user" : "assistant"} ${statusClass}">
@@ -19661,7 +19662,7 @@ ${report}
         bindEvents: () => {
           const sendBtn = document.querySelector("#ldb-chat-send");
           if (sendBtn) {
-            sendBtn.onclick = ChatUI3.sendMessage;
+            sendBtn.onclick = ChatUI2.sendMessage;
           }
           const input = document.querySelector("#ldb-chat-input");
           if (input) {
@@ -19669,7 +19670,7 @@ ${report}
               e.stopPropagation();
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                ChatUI3.sendMessage();
+                ChatUI2.sendMessage();
               }
             };
             input.onpaste = (e) => e.stopPropagation();
@@ -19725,11 +19726,20 @@ ${report}
         // 初始化
         init: () => {
           ChatState2().load();
-          ChatUI3.renderMessages();
-          ChatUI3.bindEvents();
+          ChatUI2.renderMessages();
+          ChatUI2.bindEvents();
         }
       };
-      module.exports = { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI3 };
+      on("chat:state-changed", (payload) => {
+        if (payload && payload.mode === "patch") {
+          if (!ChatUI2._patchLastBubble()) {
+            ChatUI2.renderMessages();
+          }
+          return;
+        }
+        ChatUI2.renderMessages();
+      });
+      module.exports = { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 };
     }
   });
 
@@ -20139,6 +20149,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
     "src/ai/index.js"(exports, module) {
       "use strict";
       var { CONFIG: CONFIG2, MSG: MSG2 } = require_config();
+      var { emit } = require_event_bus();
       var { Utils: Utils2 } = require_utils();
       var { Storage: Storage2, SyncState: SyncState2 } = require_storage();
       var { CredentialVault: CredentialVault2, NotionOAuth: NotionOAuth2, TargetState: TargetState2 } = require_auth();
@@ -20178,7 +20189,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
             ChatState2.messages = ChatState2.messages.slice(-ChatState2.MAX_HISTORY);
           }
           ChatState2.save();
-          ChatUI.renderMessages();
+          emit("chat:state-changed", { mode: "render" });
           return ChatState2.messages[ChatState2.messages.length - 1];
         },
         // 更新最后一条消息（增量 DOM 更新，避免全量重渲染）（PERF-006）
@@ -20188,9 +20199,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           if (content !== void 0) lastMsg.content = content;
           if (status !== void 0) lastMsg.status = status;
           ChatState2.save();
-          if (!ChatUI._patchLastBubble()) {
-            ChatUI.renderMessages();
-          }
+          emit("chat:state-changed", { mode: "patch" });
         },
         // 保存到存储
         save: () => {
@@ -20212,7 +20221,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           ChatState2.messages = [];
           ChatState2.context = {};
           ChatState2.save();
-          ChatUI.renderMessages();
+          emit("chat:state-changed", { mode: "render" });
         }
       };
       var { QUICK_INTENT_PATTERNS: QUICK_INTENT_PATTERNS2, QUICK_INTENT_RULES: QUICK_INTENT_RULES2 } = require_quick_intent();
@@ -23928,7 +23937,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
       var { BookmarkBridge: BookmarkBridge2 } = require_bridge();
       var { StyleManager: StyleManager2 } = require_style_manager();
       var { AIAssistant: AIAssistant2, AIService: AIService2, ChatState: ChatState2 } = require_ai();
-      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI3 } = require_ai_chat_ui();
+      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 } = require_ai_chat_ui();
       var { DesignSystem: DesignSystem2 } = require_design_system();
       var { PanelResize: PanelResize2 } = require_panel_resize();
       var { UI_CSS: UI_CSS2 } = require_styles();
@@ -24334,8 +24343,8 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
             minHeight: 250
           });
           ChatState2.load();
-          ChatUI3.renderMessages();
-          ChatUI3.bindEvents();
+          ChatUI2.renderMessages();
+          ChatUI2.bindEvents();
           NotionSiteUI2.isPanelReady = true;
         },
         // 面板位置视口钳制
@@ -24373,7 +24382,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
               const input = panel.querySelector("#ldb-chat-input");
               if (input && cmd) {
                 input.value = cmd;
-                ChatUI3.sendMessage();
+                ChatUI2.sendMessage();
               }
             };
           });
@@ -26267,7 +26276,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
       var { CONFIG: CONFIG2 } = require_config();
       var { Utils: Utils2 } = require_utils();
       var { Storage: Storage2, DedupStore } = require_storage();
-      var { ChatUI: ChatUI3 } = require_ai_chat_ui();
+      var { ChatUI: ChatUI2 } = require_ai_chat_ui();
       var _UI = null;
       var UI2 = () => {
         if (!_UI) _UI = require_main_ui().UI;
@@ -26635,10 +26644,10 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
               if (importBtn) {
                 importBtn.onclick = () => {
                   const chatInput = document.querySelector("#ldb-chat-input");
-                  if (chatInput && ChatUI3.sendMessage) {
+                  if (chatInput && ChatUI2.sendMessage) {
                     UI2().showStatus("\u6B63\u5728\u5BFC\u5165\u6D4F\u89C8\u5668\u4E66\u7B7E\uFF0C\u8BF7\u8010\u5FC3\u7B49\u5F85...", "info");
                     chatInput.value = "\u5BFC\u5165\u6D4F\u89C8\u5668\u4E66\u7B7E";
-                    ChatUI3.sendMessage();
+                    ChatUI2.sendMessage();
                   } else {
                     UI2().showStatus("AI \u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5", "error");
                   }
@@ -26721,7 +26730,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
       var { AutoImporter: AutoImporter2 } = require_import();
       var { BookmarkAutoImporter: BookmarkAutoImporter2 } = require_bridge();
       var { AIAssistant: AIAssistant2, AIService: AIService2, getAISettings } = require_ai();
-      var { ChatUI: ChatUI3 } = require_ai_chat_ui();
+      var { ChatUI: ChatUI2 } = require_ai_chat_ui();
       var { AISchema } = require_schema();
       var _UI = null;
       var UI2 = () => {
@@ -27663,7 +27672,7 @@ ${AIService2.isolateContent(JSON.stringify({
                 </div>
                 <div class="ldb-view-card full">
                     <div class="ldb-view-card-title">\u6D1E\u5BDF\u6458\u8981</div>
-                    <div class="ldb-view-empty-text">${ChatUI3.safeMarkdown(insightSummary || UI2().buildWorkspaceInsightFallbackSummary(model))}</div>
+                    <div class="ldb-view-empty-text">${ChatUI2.safeMarkdown(insightSummary || UI2().buildWorkspaceInsightFallbackSummary(model))}</div>
                 </div>
                 <div class="ldb-view-card full">
                     <div class="ldb-view-card-title">Markdown \u62A5\u544A\u9884\u89C8</div>
@@ -28268,7 +28277,7 @@ ${AIService2.isolateContent(JSON.stringify({
       var { AutoImporter: AutoImporter2, UpdateChecker: UpdateChecker2 } = require_import();
       var { BookmarkBridge: BookmarkBridge2, BookmarkAutoImporter: BookmarkAutoImporter2 } = require_bridge();
       var { AIAssistant: AIAssistant2, AIService: AIService2, getAISettings } = require_ai();
-      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI3 } = require_ai_chat_ui();
+      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 } = require_ai_chat_ui();
       var { StyleManager: StyleManager2 } = require_style_manager();
       var { DesignSystem: DesignSystem2 } = require_design_system();
       var { PanelResize: PanelResize2 } = require_panel_resize();
@@ -28486,7 +28495,7 @@ ${AIService2.isolateContent(JSON.stringify({
           UI2.cacheRefs();
           DesignSystem2.applyTheme();
           UI2.bindEvents();
-          ChatUI3.init();
+          ChatUI2.init();
           UI2.loadConfig();
         },
         // 创建最小化按钮
@@ -30117,10 +30126,11 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
       var { buildConfiguredTargetWarning } = require_target_discovery();
       var { ConfirmationDialog: ConfirmationDialog2 } = require_security();
       var { UICommandService: UICommandService2 } = require_UICommandService();
-      var { ChatUI: ChatUI3, AIService: AIService2 } = require_ai();
+      var { ChatUI: ChatUI2 } = require_ai_chat_ui();
+      var { AIService: AIService2 } = require_ai_service();
       var bindAISection = (ctx) => {
         const { UI: UI2, panel, refs, getSensitiveValue, persistSensitiveInput } = ctx;
-        ChatUI3.init();
+        ChatUI2.init();
         refs.aiServiceSelect.onchange = (e) => {
           const newService = e.target.value;
           const availableModels = AIService2.getAvailableModels(newService);
@@ -30362,7 +30372,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
       var { AutoImporter: AutoImporter2, UpdateChecker: UpdateChecker2 } = require_import();
       var { BookmarkBridge: BookmarkBridge2, BookmarkAutoImporter: BookmarkAutoImporter2, BookmarkExporter: BookmarkExporter2, BookmarkOrganizer } = require_bridge();
       var { AIService: AIService2, AIClassifier: AIClassifier2, AgentTrace, ChatState: ChatState2 } = require_ai();
-      var { ChatUI: ChatUI3 } = require_ai_chat_ui();
+      var { ChatUI: ChatUI2 } = require_ai_chat_ui();
       var { DesignSystem: DesignSystem2 } = require_design_system();
       var { PanelResize: PanelResize2 } = require_panel_resize();
       var UIEvents2 = {
@@ -31128,14 +31138,14 @@ ${preview}${more}
               }
             }
             const chatInput = panel.querySelector("#ldb-chat-input");
-            if (chatInput && ChatUI3.sendMessage) {
+            if (chatInput && ChatUI2.sendMessage) {
               if (ChatState2.isProcessing) {
                 UI2.showStatus("AI \u6B63\u5728\u5904\u7406\u4E0A\u4E00\u6761\u6307\u4EE4\uFF0C\u8BF7\u7A0D\u5019\u518D\u8BD5", "info");
                 return;
               }
               UI2.showStatus("\u6B63\u5728\u5BFC\u5165\u6D4F\u89C8\u5668\u4E66\u7B7E\uFF0C\u8BF7\u8010\u5FC3\u7B49\u5F85...", "info");
               chatInput.value = "\u5BFC\u5165\u6D4F\u89C8\u5668\u4E66\u7B7E";
-              ChatUI3.sendMessage();
+              ChatUI2.sendMessage();
             } else {
               UI2.showStatus("AI \u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5", "error");
             }
@@ -32668,8 +32678,8 @@ ${preview}${more}
       var { UIEvents: UIEvents2 } = require_events();
       var { UI: UI2 } = require_main_ui();
       var { GenericUI: GenericUI2 } = require_generic_ui();
-      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI3 } = require_ai_chat_ui();
-      module.exports = { StyleManager: StyleManager2, DesignSystem: DesignSystem2, PanelResize: PanelResize2, NotionSiteUI: NotionSiteUI2, UI_CSS: UI_CSS2, UIEvents: UIEvents2, UI: UI2, GenericUI: GenericUI2, AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI3 };
+      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 } = require_ai_chat_ui();
+      module.exports = { StyleManager: StyleManager2, DesignSystem: DesignSystem2, PanelResize: PanelResize2, NotionSiteUI: NotionSiteUI2, UI_CSS: UI_CSS2, UIEvents: UIEvents2, UI: UI2, GenericUI: GenericUI2, AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 };
     }
   });
 
@@ -32695,7 +32705,7 @@ ${preview}${more}
   var { GenericExporter, LinuxDoAPI, Exporter } = require_export();
   var { AutoImporter, UpdateChecker } = require_import();
   var { BookmarkBridge, BookmarkExporter, BookmarkAutoImporter } = require_bridge();
-  var { StyleManager, DesignSystem, PanelResize, NotionSiteUI, UI_CSS, UIEvents, UI, GenericUI, AIWelcomeUI, ChatUI: ChatUI2 } = require_ui();
+  var { StyleManager, DesignSystem, PanelResize, NotionSiteUI, UI_CSS, UIEvents, UI, GenericUI, AIWelcomeUI, ChatUI } = require_ui();
   var { UICommandService } = require_coordination();
   var syncModule = false ? null : null;
   Storage.CredentialVault = CredentialVault;
@@ -32733,9 +32743,9 @@ ${preview}${more}
     const cmd = Object.prototype.hasOwnProperty.call(cmdMap, action) ? cmdMap[action] : void 0;
     if (!cmd) return;
     const input = document.querySelector("#ldb-chat-input");
-    if (input && ChatUI2.sendMessage) {
+    if (input && ChatUI.sendMessage) {
       input.value = cmd;
-      ChatUI2.sendMessage();
+      ChatUI.sendMessage();
     }
   });
   function main() {

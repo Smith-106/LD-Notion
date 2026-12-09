@@ -307,16 +307,18 @@ async function verifyOrganizeWhitelistAndUntrustedOrigin() {
         requestId: "org-1",
         operations: [
             { action: "ensureFolder", parentId: "1", title: "AI", ref: "f1" },
-            { action: "move", id: "bm-1", parentIdRef: "f1" },
+            { action: "ensureFolder", parentIdRef: "f1", title: "重复书签", ref: "f2" },
+            { action: "move", id: "bm-1", parentIdRef: "f2" },
             { action: "remove", id: "bm-2" },
         ],
     });
     assert.strictEqual(orgResp.success, true);
-    assert.strictEqual(orgResp.data.length, 3);
+    assert.strictEqual(orgResp.data.length, 4);
     assert.strictEqual(orgResp.data[0].ok, true);
     assert.strictEqual(orgResp.data[1].ok, true);
-    assert.strictEqual(orgResp.data[2].ok, false);
-    assert.strictEqual(orgResp.data[2].error, "unsupported-action");
+    assert.strictEqual(orgResp.data[2].ok, true);
+    assert.strictEqual(orgResp.data[3].ok, false);
+    assert.strictEqual(orgResp.data[3].error, "unsupported-action");
 
     // 第三方不可信站点：不得注入 ready 标记，background 亦拒绝书签 RPC
     const untrusted = createHarness({ hasActiveRoot: false, url: "https://evil.example.com/page" });
