@@ -167,7 +167,10 @@ batch_translate, extract_to_database, generate_pages, batch_analyze
         if (!response) return null;
         const result = AISchema.parseAIJson("toolCall", response);
         if (!result.ok || !result.value || typeof result.value !== "object") {
-            if (!result.ok) console.warn("[LD-Notion] 工具调用解析失败:", result.reason);
+            // IMP-M19: 仅在响应含 '{'（疑似工具调用 JSON 但解析失败）时告警，避免普通纯文本终答刷屏
+            if (!result.ok && typeof response === "string" && response.includes("{")) {
+                console.warn("[LD-Notion] 工具调用解析失败:", result.reason);
+            }
             return null;
         }
         const parsed = result.value;

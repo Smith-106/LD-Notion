@@ -591,7 +591,7 @@ const BookmarkExporter = {
             try {
                 onProgress("正在配置数据库结构...", 0);
             } catch (progressError) {
-                console.warn("[BookmarkExporter] onProgress 回调异常:", progressError);
+                console.warn("[LD-Notion] [BookmarkExporter] onProgress 回调异常:", progressError);
             }
         }
         const setupResult = await BookmarkExporter.setupDatabaseProperties(databaseId, apiKey);
@@ -681,7 +681,7 @@ const BookmarkExporter = {
             try {
                 if (onProgress) onProgress(`正在导出 (${itemIndex + 1}/${newBookmarks.length}): ${bm.title}`, pct);
             } catch (progressError) {
-                console.warn("[BookmarkExporter] onProgress 回调异常:", progressError);
+                console.warn("[LD-Notion] [BookmarkExporter] onProgress 回调异常:", progressError);
             }
 
             try {
@@ -709,7 +709,7 @@ const BookmarkExporter = {
                 BatchTrace.record(batchTrace, { key: bm.url, action: "create", status: "success" });
                 success++;
             } catch (e) {
-                console.warn(`[BookmarkExporter] 导出失败: ${String(bm.url || "").replace(/[?#].*$/, "")}`, e);
+                console.warn(`[LD-Notion] [BookmarkExporter] 导出失败: ${String(bm.url || "").replace(/[?#].*$/, "")}`, e);
                 BookmarkExporter._auditExport("createDatabasePage", "failed",
                     { bookmarkUrl: bm.url, itemName: bm.title, reason: String(e?.message || e) });
                 BatchTrace.record(batchTrace, { key: bm.url, action: "create", status: "failed", reason: String(e?.message || e) });

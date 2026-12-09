@@ -181,7 +181,7 @@ const NotionAPI = {
             if (response.status === 429 && attempt < retries) {
                 // P4 共识(qwen): Retry-After 上限 60s——异常/恶意响应头可导致长时间挂起与队列饥饿
                 const retryAfter = Math.min(parseInt(response.responseHeaders?.match(/retry-after:\s*(\d+)/i)?.[1]) || 1, 60);
-                console.warn(`Notion API 速率限制，${retryAfter}秒后重试 (${attempt + 1}/${retries})`);
+                console.warn(`[LD-Notion] Notion API 速率限制，${retryAfter}秒后重试 (${attempt + 1}/${retries})`);
                 await Utils.sleep(retryAfter * 1000 + 500);
                 // wave6 共识(dsf): 重试递归此前绕过共享 gate(token 桶) —— 重试同样须过闸,
                 // 否则 429 重试洪峰可突破调用方限流预算

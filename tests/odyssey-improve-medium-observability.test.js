@@ -203,4 +203,44 @@ describe("odyssey-improve Medium Observability fixes (IMP-M15..M19)", () => {
             expect(eventsSrc).toContain('operationName: "ledger.align"');
         });
     });
+
+    describe("IMP-M19: _tryParseToolCall plain-text silence, AI retry context & [LD-Notion] console prefixes", () => {
+        it("silences _tryParseToolCall warn for plain-text answers while warning on malformed JSON tool calls", () => {
+            const { AIAssistant } = require("../src/ai");
+            const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+            expect(AIAssistant._tryParseToolCall("这是一个普通的纯文本最终回复。")).toBeNull();
+            expect(warnSpy).not.toHaveBeenCalled();
+
+            expect(AIAssistant._tryParseToolCall('{"tool": broken_json')).toBeNull();
+            expect(warnSpy).toHaveBeenCalledWith("[LD-Notion] 工具调用解析失败:", expect.anything());
+        });
+
+        it("includes provider/model context in AIService._retryable final failure warning and unifies [LD-Notion] console prefixes", async () => {
+            const { AIService } = require("../src/ai");
+            const { OperationGuard } = require("../src/security");
+            const EventBus = require("../src/coordination/event-bus");
+            const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+            const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+            await expect(
+                AIService._retryable(async () => {
+                    throw new Error("502 Bad Gateway");
+                }, 0, "OpenAI API/gpt-4o-mini")
+            ).rejects.toThrow("502 Bad Gateway");
+            expect(warnSpy).toHaveBeenCalledWith(
+                "[LD-Notion] [OpenAI API/gpt-4o-mini] AI 请求最终失败（已重试）:",
+                "502 Bad Gateway"
+            );
+
+            expect(OperationGuard.canExecute("unknown.op.m19")).toBe(false);
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("[LD-Notion] OperationGuard:"));
+
+            const boomHandler = () => { throw new Error("handler fail"); };
+            EventBus.on("m19:boom", boomHandler);
+            EventBus.emit("m19:boom");
+            EventBus.off("m19:boom", boomHandler);
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[LD-Notion] [EventBus]"), expect.any(Error));
+        });
+    });
 });

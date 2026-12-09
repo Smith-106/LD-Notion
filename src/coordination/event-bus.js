@@ -56,7 +56,7 @@ const emit = (event, ...args) => {
         try {
             handler(...args);
         } catch (error) {
-            console.error(`[EventBus] Handler error for "${event}":`, error);
+            console.error(`[LD-Notion] [EventBus] Handler error for "${event}":`, error);
         }
     });
 };

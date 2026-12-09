@@ -211,7 +211,7 @@ const AIService = {
     // OpenAI 对话请求
     // AI 请求重试包装（M1 reliability）：瞬时网络抖动/超时/5xx/429 重试 2 次（1s/2s 指数退避，429 遵循 Retry-After），
     // 400/401/403/404/422 等不可重试错误直接 reject。对比 NotionAPI 429 重试。
-    _retryable: async (requestFn, retries = 2) => {
+    _retryable: async (requestFn, retries = 2, context = "") => {
         let lastError;
         for (let attempt = 0; attempt <= retries; attempt++) {
             try {
@@ -239,7 +239,8 @@ const AIService = {
             }
         }
         // M1 observability：AI 请求最终失败留 warn（provider/model 上下文），便于诊断配额/限流/模型不存在。
-        console.warn("[LD-Notion] AI 请求最终失败（已重试）:", String(lastError?.message || lastError));
+        const ctxPrefix = context ? `[${context}] ` : "";
+        console.warn(`[LD-Notion] ${ctxPrefix}AI 请求最终失败（已重试）:`, String(lastError?.message || lastError));
         throw lastError;
     },
 
@@ -251,6 +252,8 @@ const AIService = {
     // 此前 extractResponse 只取 content 丢弃 usage(observability 缺口)。调用方(runAgentLoop)
     // 传入记录函数将 per-invocation token 累计落 AgentTrace.usage。
     _chatRequest: (url, headers, body, extractResponse, errorPrefix, timeout = 90000, onUsage = null) => {
+        const modelHint = body?.model || (typeof url === "string" && url.match(/\/models\/([^:?/]+)/)?.[1]) || "";
+        const retryContext = [errorPrefix, modelHint].filter(Boolean).join("/");
         return AIService._retryable(() => new Promise((resolve, reject) => {
             GM_xmlhttpRequest({
                 method: "POST",
@@ -302,7 +305,7 @@ const AIService = {
                 timeout: timeout,
                 ontimeout: () => reject(new Error("AI 对话请求超时")),
             });
-        }));
+        }), 2, retryContext);
     },
 
     requestOpenAIChat: (prompt, model, apiKey, baseUrl, maxTokens) => {

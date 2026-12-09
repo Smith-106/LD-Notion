@@ -149,7 +149,7 @@ const OperationGuard = {
         const requiredLevel = OperationGuard.OPERATION_LEVELS[operation];
         if (requiredLevel === undefined) {
             // 安全原则: 未定义的操作默认拒绝
-            console.warn(`OperationGuard: 操作 "${operation}" 未定义权限级别，默认拒绝`);
+            console.warn(`[LD-Notion] OperationGuard: 操作 "${operation}" 未定义权限级别，默认拒绝`);
             return false;
         }
         return currentLevel >= requiredLevel;

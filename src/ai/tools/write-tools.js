@@ -103,7 +103,7 @@ module.exports = {
                         tagged++;
                     }
                 } catch (e) {
-                    console.warn(`[batch_tag] 失败: ${title}`, e);
+                    console.warn(`[LD-Notion] [batch_tag] 失败: ${title}`, e);
                 }
 
                 await Utils.sleep(500);
