@@ -288,7 +288,14 @@ handleCompound: async (intentResult, settings) => {
     let aborted = false;
 
     for (let i = 0; i < steps.length; i++) {
-        const step = steps[i];
+        const rawStep = steps[i];
+        const step = rawStep && typeof rawStep === "object" && (intentResult._fromLLM || intentResult.requireConfirm)
+            ? {
+                ...rawStep,
+                _fromLLM: Boolean(rawStep._fromLLM || intentResult._fromLLM),
+                requireConfirm: Boolean(rawStep.requireConfirm || intentResult.requireConfirm),
+            }
+            : rawStep;
 
         state().updateLastMessage(
             `${planMsg}\n⏳ 步骤 ${i + 1}/${steps.length}: ${step.explanation}`,

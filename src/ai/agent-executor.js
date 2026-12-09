@@ -324,9 +324,13 @@ ${availableTools}
                     );
                 } else {
                     const guardOperation = AgentExecutor._resolveGuardOperation(toolCall.tool, tool);
+                    const { GuardedWrite } = require("../security/guarded-write");
                     try {
                         result = await OperationGuard.execute(guardOperation, async () => {
-                            return await tool.execute(toolCall.args || {}, settings);
+                            return await GuardedWrite.withActorContext(
+                                { actor: "ai", source: "ai-agent-loop", trigger: "ai_tool_execution" },
+                                () => tool.execute(toolCall.args || {}, settings)
+                            );
                         }, {
                             source: "ai-agent-loop",
                             actor: "ai",

@@ -5,6 +5,20 @@ const { OperationGuard } = require("./index");
 
 const GuardedWrite = {
 
+    _activeContextStack: [],
+
+    withActorContext: async (actorContext, fn) => {
+        if (!actorContext || typeof actorContext !== "object") {
+            return await fn();
+        }
+        GuardedWrite._activeContextStack.push(actorContext);
+        try {
+            return await fn();
+        } finally {
+            GuardedWrite._activeContextStack.pop();
+        }
+    },
+
     _resolveGuardApiKey: (settingsOrApiKey, fallbackApiKey) => {
         if (typeof settingsOrApiKey === "string" && settingsOrApiKey) {
             return settingsOrApiKey;
@@ -19,7 +33,10 @@ const GuardedWrite = {
     },
 
     _buildGuardContext: (context = {}, settingsOrApiKey) => {
-        const guardContext = { ...context };
+        const active = GuardedWrite._activeContextStack.length > 0
+            ? GuardedWrite._activeContextStack[GuardedWrite._activeContextStack.length - 1]
+            : null;
+        const guardContext = active ? { ...active, ...context } : { ...context };
         const apiKey = GuardedWrite._resolveGuardApiKey(settingsOrApiKey, guardContext.apiKey);
         if (apiKey) {
             guardContext.apiKey = apiKey;

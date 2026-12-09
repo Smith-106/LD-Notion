@@ -166,4 +166,101 @@ describe("odyssey-improve High Security fixes", () => {
             expect(sendSpy).toHaveBeenCalledTimes(1);
         });
     });
+
+    describe("IMP-H02: IntentDispatcher & handleCompound enforce OperationGuard + SyncLock + AI actor", () => {
+        afterEach(() => {
+            const { SyncLock } = require("../src/sync-lock");
+            const { OperationGuard } = require("../src/security");
+            SyncLock.isExporting = false;
+            OperationGuard.setLevel(1);
+            vi.restoreAllMocks();
+        });
+
+        it("requires confirmation for LLM-parsed write tool via handleMessage and aborts when cancelled", async () => {
+            const { AIAssistant } = require("../src/ai");
+            const { ConfirmationDialog, OperationGuard } = require("../src/security");
+            const { NotionAPI } = require("../src/api");
+
+            OperationGuard.setLevel(1);
+            vi.spyOn(AIAssistant, "getSettings").mockReturnValue({
+                notionApiKey: "ntn_test",
+                aiApiKey: "sk_test",
+                aiService: "openai",
+                aiModel: "gpt-4o",
+                notionDatabaseId: "db_1",
+                categories: [],
+            });
+            vi.spyOn(AIAssistant, "checkConfig").mockReturnValue({ valid: true });
+            vi.spyOn(AIAssistant, "quickParseIntent").mockReturnValue(null);
+            vi.spyOn(AIAssistant, "parseIntent").mockResolvedValue({
+                intent: "create_comment",
+                params: { page_id: "page_1", content: "injected comment" },
+                explanation: "添加评论",
+            });
+            const confirmSpy = vi.spyOn(ConfirmationDialog, "show").mockResolvedValue(false);
+            const createCommentSpy = vi.spyOn(NotionAPI, "createComment").mockResolvedValue({ id: "c1" });
+
+            const result = await AIAssistant.handleMessage("帮我在这页发条评论");
+            expect(confirmSpy).toHaveBeenCalledTimes(1);
+            expect(createCommentSpy).not.toHaveBeenCalled();
+            expect(result.status).toBe("cancelled");
+        });
+
+        it("blocks direct write tool execution during SyncLock.isExporting and at ReadOnly level", async () => {
+            const { AIAssistant } = require("../src/ai");
+            const { SyncLock } = require("../src/sync-lock");
+            const { OperationGuard } = require("../src/security");
+            const { NotionAPI } = require("../src/api");
+
+            const createCommentSpy = vi.spyOn(NotionAPI, "createComment").mockResolvedValue({ id: "c1" });
+
+            SyncLock.isExporting = true;
+            OperationGuard.setLevel(1);
+            const lockRes = await AIAssistant.executeIntent({
+                intent: "create_comment",
+                params: { page_id: "page_1", content: "hi" },
+            }, { notionApiKey: "ntn_test" });
+            expect(lockRes.status).toBe("error");
+            expect(lockRes.text).toContain("并发写入冲突");
+            expect(createCommentSpy).not.toHaveBeenCalled();
+
+            SyncLock.isExporting = false;
+            OperationGuard.setLevel(0);
+            const permRes = await AIAssistant.executeIntent({
+                intent: "create_comment",
+                params: { page_id: "page_1", content: "hi" },
+            }, { notionApiKey: "ntn_test" });
+            expect(permRes.status).toBe("error");
+            expect(permRes.text).toContain("权限不足");
+            expect(createCommentSpy).not.toHaveBeenCalled();
+        });
+
+        it("propagates _fromLLM through handleCompound steps and stamps inner GuardedWrite actor as ai", async () => {
+            const { AIAssistant } = require("../src/ai");
+            const { ConfirmationDialog, OperationGuard, OperationLog } = require("../src/security");
+            const { NotionAPI } = require("../src/api");
+
+            OperationGuard.setLevel(1);
+            const confirmSpy = vi.spyOn(ConfirmationDialog, "show").mockResolvedValue(true);
+            vi.spyOn(NotionAPI, "getComment").mockResolvedValue({ discussion_id: "disc_1" });
+            vi.spyOn(NotionAPI, "createComment").mockResolvedValue({ id: "c_new" });
+            const logSpy = vi.spyOn(OperationLog, "add");
+
+            await AIAssistant.handleCompound({
+                intent: "compound",
+                _fromLLM: true,
+                explanation: "测试组合",
+                steps: [{
+                    intent: "create_comment",
+                    params: { comment_id: "c_old", content: "hello" },
+                    explanation: "回复评论",
+                }],
+            }, { notionApiKey: "ntn_test" });
+
+            expect(confirmSpy).toHaveBeenCalledTimes(1);
+            const writeLogs = logSpy.mock.calls.map((c) => c[0]).filter((e) => e && e.operationName === "createComment");
+            expect(writeLogs.length).toBeGreaterThan(0);
+            expect(writeLogs.every((e) => e.actor === "ai")).toBe(true);
+        });
+    });
 });

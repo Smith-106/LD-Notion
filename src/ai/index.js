@@ -1056,12 +1056,72 @@ compound 格式（仅当 intent 为 compound 时使用）：
         help: true,
     },
 
+    // 写操作意图 → OperationGuard 操作名映射，确保 LLM 直达意图与 Agent Loop 同享安全边界
+    _INTENT_WRITE_GUARD_OPS: Object.freeze({
+        classify: "updatePage",
+        batch_classify: "updatePage",
+        update: "updatePage",
+        move: "movePage",
+        copy: "duplicatePage",
+        create_database: "createDatabase",
+        write_content: "appendBlocks",
+        edit_content: "updatePage",
+        translate_content: "appendBlocks",
+        ai_autofill: "updatePage",
+        batch_translate: "updatePage",
+        extract_to_database: "createDatabase",
+        generate_pages: "agentTask",
+        bookmark_import: "createDatabasePage",
+    }),
+
+    _executeGuardedIntentAction: async (guardOperation, intentName, intentResult, runAction) => {
+        const { SyncLock } = require("../sync-lock");
+        if (SyncLock.isExporting) {
+            return AIAssistant._normalizeExecutionResult(
+                `错误: 当前有导出/自动同步正在进行，已拒绝 "${intentName}" 操作以避免并发写入冲突，请稍后重试`,
+                { source: "intent", name: intentName, status: "error" }
+            );
+        }
+        const { GuardedWrite } = require("../security/guarded-write");
+        const requireConfirm = Boolean(intentResult && (intentResult._fromLLM || intentResult.requireConfirm));
+        try {
+            return await OperationGuard.execute(guardOperation, async () => {
+                return await GuardedWrite.withActorContext(
+                    { actor: "ai", source: "ai-intent", trigger: "ai_intent_execution" },
+                    runAction
+                );
+            }, {
+                source: "ai-intent",
+                actor: "ai",
+                itemName: intentName,
+                toolName: intentName,
+                trigger: "ai_intent_execution",
+                requireConfirm,
+            });
+        } catch (guardError) {
+            if (guardError && guardError.message === "操作已取消") {
+                return AIAssistant._normalizeExecutionResult(
+                    `错误: 用户取消了 "${intentName}" 操作的执行`,
+                    { source: "intent", name: intentName, status: "cancelled" }
+                );
+            }
+            return AIAssistant._normalizeExecutionResult(`错误: ${guardError.message}`, {
+                source: "intent",
+                name: intentName,
+                status: "error",
+            });
+        }
+    },
+
     _resolveIntentExecutor: (intent) => {
         // P4 收敛(c03): 普通对象下标走原型链 —— intent="constructor" 返回函数, 绕过降级并抛异常
         const handlerName = Object.prototype.hasOwnProperty.call(AIAssistant._INTENT_HANDLER_MAP, intent)
             ? AIAssistant._INTENT_HANDLER_MAP[intent]
             : null;
         if (handlerName) {
+            const writeGuardOp = Object.prototype.hasOwnProperty.call(AIAssistant._INTENT_WRITE_GUARD_OPS, intent)
+                ? AIAssistant._INTENT_WRITE_GUARD_OPS[intent]
+                : null;
             return {
                 source: "intent",
                 name: intent,
@@ -1077,6 +1137,14 @@ compound 格式（仅当 intent 为 compound 时使用）：
                     if (typeof handler !== "function") {
                         throw new Error(`未实现的意图处理器: ${handlerName}`);
                     }
+                    if (writeGuardOp) {
+                        return await AIAssistant._executeGuardedIntentAction(
+                            writeGuardOp,
+                            intent,
+                            intentResult,
+                            () => handler(intentResult.params || {}, settings, intentResult.explanation)
+                        );
+                    }
                     return await handler(intentResult.params || {}, settings, intentResult.explanation);
                 }
             };
@@ -1091,7 +1159,37 @@ compound 格式（仅当 intent 为 compound 时使用）：
             return {
                 source: "tool",
                 name: intent,
-                execute: async (intentResult, settings) => await tool.execute(intentResult.params || {}, settings),
+                execute: async (intentResult, settings) => {
+                    if (tool.level >= 1) {
+                        const permLevel = OperationGuard.getLevel();
+                        if (tool.level > permLevel) {
+                            const guardOperation = AIAssistant._resolveGuardOperation
+                                ? AIAssistant._resolveGuardOperation(intent, tool)
+                                : intent;
+                            OperationGuard.auditDenied(guardOperation, {
+                                actor: "ai",
+                                source: "ai-intent",
+                                toolName: intent,
+                                itemName: intent,
+                                trigger: "ai_intent_execution",
+                            }, { phase: "execute", reason: `权限不足：需要"${CONFIG.PERMISSION_NAMES[tool.level]}"权限` });
+                            return AIAssistant._normalizeExecutionResult(
+                                `错误: 权限不足，"${intent}" 需要「${CONFIG.PERMISSION_NAMES[tool.level]}」权限，当前为「${CONFIG.PERMISSION_NAMES[permLevel]}」`,
+                                { source: "tool", name: intent, status: "error" }
+                            );
+                        }
+                        const guardOperation = AIAssistant._resolveGuardOperation
+                            ? AIAssistant._resolveGuardOperation(intent, tool)
+                            : intent;
+                        return await AIAssistant._executeGuardedIntentAction(
+                            guardOperation,
+                            intent,
+                            intentResult,
+                            () => tool.execute(intentResult.params || {}, settings)
+                        );
+                    }
+                    return await tool.execute(intentResult.params || {}, settings);
+                },
             };
         }
 
@@ -1137,7 +1235,10 @@ compound 格式（仅当 intent 为 compound 时使用）：
         const intentResult = await AIAssistant.parseIntent(userMessage, settings);
 
         if (AIAssistant.IntentDispatcher.canExecuteDirectly(intentResult.intent)) {
-            return await AIAssistant.executeIntent(intentResult, settings);
+            return await AIAssistant.executeIntent(
+                intentResult && typeof intentResult === "object" ? { ...intentResult, _fromLLM: true } : intentResult,
+                settings
+            );
         }
 
         // unknown/ask/agent_task/help → Agent Loop
