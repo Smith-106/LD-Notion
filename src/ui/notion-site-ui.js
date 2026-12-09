@@ -12,7 +12,7 @@ const { UICommandService } = require("../coordination/UICommandService");
 const { BookmarkBridge } = require("../bridge");
 const { StyleManager } = require("./style-manager");
 const { AIAssistant, AIService, ChatState } = require("../ai");
-const { AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
+const { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
 
@@ -479,13 +479,14 @@ const NotionSiteUI = {
     bindEvents: () => {
         const panel = NotionSiteUI.panel;
 
-        // 快捷命令 chips
-        panel.querySelectorAll(".ldb-chat-chip").forEach(chip => {
-            chip.onclick = () => {
-                const cmd = chip.getAttribute("data-cmd");
+        // 快捷命令 chips（DISC-01: 与 ChatUI 同口径防 Light DOM 伪造点击与 data-cmd 篡改）
+        panel.querySelectorAll(".ldb-chat-chip").forEach((chip, index) => {
+            const staticCmd = AI_WELCOME_ENTRY_POINTS.chips[index]?.command || "";
+            chip.onclick = (e) => {
+                if (e && e.isTrusted === false) return;
                 const input = panel.querySelector("#ldb-chat-input");
-                if (input && cmd) {
-                    input.value = cmd;
+                if (input && staticCmd) {
+                    input.value = staticCmd;
                     ChatUI.sendMessage();
                 }
             };

@@ -852,14 +852,33 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
+    function sendTabMessageAndClose(tabId, message) {
+        let closed = false;
+        const finish = () => {
+            if (closed) return;
+            closed = true;
+            if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
+                // DISC-03 (PAT-STR-03): 消费 MV3 目标标签页未注入时的 lastError，防止未捕获错误噪声
+            }
+            window.close();
+        };
+        try {
+            const maybePromise = chrome.tabs.sendMessage(tabId, message, finish);
+            if (maybePromise && typeof maybePromise.catch === "function") {
+                maybePromise.catch(finish);
+            }
+        } catch (_) {
+            finish();
+        }
+    }
+
     // 导入书签按钮 — 打开 Linux.do 收藏页面并通知 content script
     document.getElementById("import-bookmarks").addEventListener("click", () => {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             const tab = tabs[0];
             if (tab && isLinuxDoUrl(tab.url)) {
-                // 当前在 linux.do，直接发消息
-                chrome.tabs.sendMessage(tab.id, { type: "LD_NOTION_IMPORT_BOOKMARKS" });
-                window.close();
+                // 当前在 linux.do，等待消息回执后再关闭弹窗
+                sendTabMessageAndClose(tab.id, { type: "LD_NOTION_IMPORT_BOOKMARKS" });
             } else {
                 // 打开 linux.do
                 chrome.tabs.create({ url: "https://linux.do" });
@@ -875,11 +894,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             const tab = tabs[0];
             const openAndSetSource = (tabId) => {
-                chrome.tabs.sendMessage(tabId, {
+                sendTabMessageAndClose(tabId, {
                     type: "LD_NOTION_SET_BOOKMARK_SOURCE",
                     source: "linuxdo"
-                }, () => {
-                    window.close();
                 });
             };
 

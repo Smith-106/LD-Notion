@@ -1514,6 +1514,7 @@ const WorkspaceInsight = {
         const savedAt = Date.now();
         const createdPages = [];
         const failedCandidates = [];
+        let authAborted = null;
         const aiSettings = getAISettings();
         let database = null;
         let titlePropertyName = null;
@@ -1590,6 +1591,11 @@ const WorkspaceInsight = {
                     title: candidateTitle,
                     error: error?.message || String(error),
                 });
+                // DISC-02 (PAT-SEM-01): 鉴权终态错误立即中止剩余候选，避免浪费后续 AI 与 Notion 请求
+                if (error && error.isAuthTerminal) {
+                    authAborted = error;
+                    break;
+                }
             }
         }
 
@@ -1599,7 +1605,7 @@ const WorkspaceInsight = {
 
         const targetLabel = exportState.targetType === CONFIG.EXPORT_TARGET_TYPES.PAGE ? "父页面" : "数据库";
         const statusMessage = failedCandidates.length > 0
-            ? `统一候选已部分保存到 Notion（${targetLabel}）：成功 ${createdPages.length} 条，失败 ${failedCandidates.length} 条。`
+            ? `统一候选已部分保存到 Notion（${targetLabel}）：成功 ${createdPages.length} 条，失败 ${failedCandidates.length} 条${authAborted ? "（鉴权失效提前中止）" : ""}。`
             : `统一候选已保存到 Notion（${targetLabel}）：共 ${createdPages.length} 条。`;
         const tone = failedCandidates.length > 0 ? "error" : "success";
 
@@ -1615,6 +1621,7 @@ const WorkspaceInsight = {
             pageIds: createdPages.map((page) => page.id),
             pages: createdPages,
             failures: failedCandidates,
+            ...(authAborted ? { authAborted: authAborted.message || String(authAborted) } : {}),
         };
     },
 
