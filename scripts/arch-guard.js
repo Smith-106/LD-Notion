@@ -9,6 +9,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { lexJs } = require("./arch-lexer");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 
@@ -79,22 +80,23 @@ const PUBLIC_SEAM_WHITELIST = Object.freeze(new Set([
     "src/bridge/BookmarkExporter.js",
 ]));
 
-// ARCH-05: 零 DOM 容忍纯域层 & 零面板选择器泄露服务层 & Bucket B 历史棘轮
+// ARCH-05: 零 DOM 容忍纯域层 & 零面板选择器泄露服务层 & Bucket B 历史棘轮（同层新文件默认 0 容忍）
 const PURE_ZERO_DOM_LAYERS = Object.freeze(new Set([
     "config", "errors", "storage", "sync", "sync-lock", "coordination", "adapter", "workspace",
 ]));
 const ZERO_PANEL_SELECTOR_LAYERS = Object.freeze(new Set([
-    "import", "bridge", "ai",
+    "import", "bridge", "ai", "export", "extract", "utils",
 ]));
+const BUCKET_B_LAYERS = Object.freeze(new Set(["security", "auth"]));
 const BUCKET_B_DOM_RATCHET = Object.freeze({
     "src/security/index.js": 13,
     "src/auth/index.js": 8,
 });
 
 const WORKSPACE_ALLOWED_CALLERS = Object.freeze(new Set(["ui", "coordination", "main"]));
-const NOTION_WRITE_METHOD_RX = /\bNotionAPI\s*\.\s*(createChildPage|createPageObject|createDatabasePage|updateDatabase|updatePage|appendBlocks|deleteBlock|archivePage)\b/g;
+const NOTION_WRITE_METHOD_RX = /\bNotionAPI\s*\.\s*(createChildPage|createPageObject|createDatabasePage|createDatabase|createComment|updateDatabase|updatePage|updatePageMeta|updatePageMarkdown|updateBlock|appendBlocks|deleteBlock|archivePage|uploadFileToNotion|uploadFileContent)\b/g;
 const DOM_CALL_RX = /\bdocument\s*\.\s*(getElementById|querySelector|querySelectorAll|createElement|body|head|documentElement)\b/g;
-const PANEL_SELECTOR_RX = /#(?:ldb|gclip)-[a-zA-Z0-9_-]+/g;
+const PANEL_SELECTOR_RX = /#(?:ldb|gclip)-[a-zA-Z0-9_-]*/g;
 
 function normalizeRelPath(p) {
     return String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
@@ -107,292 +109,6 @@ function getLayer(relPath) {
     const parts = norm.split("/");
     if (parts[0] === "src" && parts.length >= 2) return parts[1];
     return parts[0] || "";
-}
-
-function isIdentChar(code) {
-    return (
-        (code >= 48 && code <= 57) || // 0-9
-        (code >= 65 && code <= 90) || // A-Z
-        (code >= 97 && code <= 122) || // a-z
-        code === 95 || // _
-        code === 36 // $
-    );
-}
-
-function isIdentStart(code) {
-    return (
-        (code >= 65 && code <= 90) ||
-        (code >= 97 && code <= 122) ||
-        code === 95 ||
-        code === 36
-    );
-}
-
-function isRegexAllowedAfterToken(prevToken) {
-    if (!prevToken) return true;
-    const t = prevToken.value;
-    if (prevToken.type === "punct") {
-        return !([")", "]", "}", "++", "--"].includes(t));
-    }
-    if (prevToken.type === "ident") {
-        return ["return", "throw", "case", "in", "of", "typeof", "void", "delete", "new", "yield", "await", "else", "do"].includes(t);
-    }
-    return false;
-}
-
-/**
- * 单遍 O(N) 词法扫描器：
- * - codeText: 剥离注释、字符串字面量、模板文本段与正则字面量（保留换行以维持 1-based 行号）
- * - stringLiterals: 仅保留真实代码中的字符串/模板文本段（排除注释与正则）
- * - requires: 精确提取所有 require(...) 调用，区分静态字面量与动态表达式
- */
-function lexJs(source) {
-    const n = source.length;
-    const codeChars = new Array(n);
-    const tokens = [];
-    const stringLiterals = [];
-    let line = 1;
-    let i = 0;
-    const templateBraceStack = [];
-
-    const pushBlank = (from, to) => {
-        for (let k = from; k < to; k++) {
-            codeChars[k] = source.charCodeAt(k) === 10 ? "\n" : " ";
-        }
-    };
-
-    const readTemplateSegment = (startIdx) => {
-        let j = startIdx;
-        let seg = "";
-        const segLine = line;
-        while (j < n) {
-            const ch = source.charCodeAt(j);
-            if (ch === 92) { // \
-                if (j + 1 < n) {
-                    if (source.charCodeAt(j + 1) === 10) line++;
-                    seg += source.slice(j, j + 2);
-                    j += 2;
-                    continue;
-                }
-            }
-            if (ch === 96) { // `
-                pushBlank(startIdx, j + 1);
-                if (seg) stringLiterals.push({ value: seg, line: segLine, isPlainTemplate: true });
-                return { nextIndex: j + 1, ended: true, rawValue: seg, startLine: segLine };
-            }
-            if (ch === 36 && j + 1 < n && source.charCodeAt(j + 1) === 123) { // ${
-                pushBlank(startIdx, j);
-                codeChars[j] = " ";
-                codeChars[j + 1] = " ";
-                if (seg) stringLiterals.push({ value: seg, line: segLine, isPlainTemplate: false });
-                templateBraceStack.push(1);
-                return { nextIndex: j + 2, ended: false, rawValue: seg, startLine: segLine };
-            }
-            if (ch === 10) line++;
-            seg += source[j];
-            j++;
-        }
-        pushBlank(startIdx, n);
-        if (seg) stringLiterals.push({ value: seg, line: segLine, isPlainTemplate: false });
-        return { nextIndex: n, ended: true, rawValue: seg, startLine: segLine };
-    };
-
-    while (i < n) {
-        const ch = source.charCodeAt(i);
-        const next = i + 1 < n ? source.charCodeAt(i + 1) : 0;
-
-        if (ch === 10) {
-            codeChars[i] = "\n";
-            line++;
-            i++;
-            continue;
-        }
-        if (ch === 32 || ch === 9 || ch === 13 || ch === 12) {
-            codeChars[i] = " ";
-            i++;
-            continue;
-        }
-
-        // 行注释 //
-        if (ch === 47 && next === 47) {
-            const start = i;
-            i += 2;
-            while (i < n && source.charCodeAt(i) !== 10) i++;
-            pushBlank(start, i);
-            continue;
-        }
-
-        // 块注释 /* ... */
-        if (ch === 47 && next === 42) {
-            const start = i;
-            i += 2;
-            while (i < n) {
-                if (source.charCodeAt(i) === 10) line++;
-                if (source.charCodeAt(i) === 42 && i + 1 < n && source.charCodeAt(i + 1) === 47) {
-                    i += 2;
-                    break;
-                }
-                i++;
-            }
-            pushBlank(start, i);
-            continue;
-        }
-
-        // 正则字面量 /.../flags
-        if (ch === 47 && isRegexAllowedAfterToken(tokens[tokens.length - 1])) {
-            const start = i;
-            const startLine = line;
-            i++;
-            let inClass = false;
-            while (i < n) {
-                const c = source.charCodeAt(i);
-                if (c === 92) { i += 2; continue; }
-                if (c === 91) inClass = true;
-                else if (c === 93) inClass = false;
-                else if (c === 47 && !inClass) {
-                    i++;
-                    while (i < n && isIdentChar(source.charCodeAt(i))) i++;
-                    break;
-                } else if (c === 10) {
-                    line++;
-                    break;
-                }
-                i++;
-            }
-            pushBlank(start, i);
-            tokens.push({ type: "regex", value: "", line: startLine });
-            continue;
-        }
-
-        // 单/双引号字符串
-        if (ch === 39 || ch === 34) {
-            const quote = ch;
-            const start = i;
-            const startLine = line;
-            i++;
-            let val = "";
-            while (i < n) {
-                const c = source.charCodeAt(i);
-                if (c === 92) {
-                    if (i + 1 < n) {
-                        if (source.charCodeAt(i + 1) === 10) line++;
-                        val += source.slice(i, i + 2);
-                        i += 2;
-                        continue;
-                    }
-                }
-                if (c === quote) {
-                    i++;
-                    break;
-                }
-                if (c === 10) line++;
-                val += source[i];
-                i++;
-            }
-            pushBlank(start, i);
-            stringLiterals.push({ value: val, line: startLine });
-            tokens.push({ type: "string", value: val, line: startLine });
-            continue;
-        }
-
-        // 模板字面量 `...`
-        if (ch === 96) {
-            const startLine = line;
-            codeChars[i] = " ";
-            const res = readTemplateSegment(i + 1);
-            i = res.nextIndex;
-            tokens.push({
-                type: res.ended ? "string" : "template-head",
-                value: res.rawValue,
-                line: startLine,
-            });
-            continue;
-        }
-
-        // 模板插值内花括号配对
-        if (templateBraceStack.length > 0) {
-            if (ch === 123) { // {
-                templateBraceStack[templateBraceStack.length - 1]++;
-            } else if (ch === 125) { // }
-                templateBraceStack[templateBraceStack.length - 1]--;
-                if (templateBraceStack[templateBraceStack.length - 1] === 0) {
-                    templateBraceStack.pop();
-                    codeChars[i] = " ";
-                    const res = readTemplateSegment(i + 1);
-                    i = res.nextIndex;
-                    tokens.push({ type: "template-tail", value: res.rawValue, line });
-                    continue;
-                }
-            }
-        }
-
-        // 标识符
-        if (isIdentStart(ch)) {
-            const start = i;
-            codeChars[i] = source[i];
-            i++;
-            while (i < n && isIdentChar(source.charCodeAt(i))) {
-                codeChars[i] = source[i];
-                i++;
-            }
-            tokens.push({ type: "ident", value: source.slice(start, i), line });
-            continue;
-        }
-
-        // 数字
-        if (ch >= 48 && ch <= 57) {
-            const start = i;
-            codeChars[i] = source[i];
-            i++;
-            while (i < n && (isIdentChar(source.charCodeAt(i)) || source.charCodeAt(i) === 46)) {
-                codeChars[i] = source[i];
-                i++;
-            }
-            tokens.push({ type: "number", value: source.slice(start, i), line });
-            continue;
-        }
-
-        // 双字符自增/自减（辅助正则判定）
-        if ((ch === 43 && next === 43) || (ch === 45 && next === 45)) {
-            codeChars[i] = source[i];
-            codeChars[i + 1] = source[i + 1];
-            tokens.push({ type: "punct", value: source.slice(i, i + 2), line });
-            i += 2;
-            continue;
-        }
-
-        codeChars[i] = source[i];
-        tokens.push({ type: "punct", value: source[i], line });
-        i++;
-    }
-
-    // 提取所有 require(...) 调用
-    const requires = [];
-    for (let t = 0; t < tokens.length; t++) {
-        const tok = tokens[t];
-        if (tok.type !== "ident" || tok.value !== "require") continue;
-        const prev = t > 0 ? tokens[t - 1] : null;
-        if (prev && ((prev.type === "punct" && prev.value === ".") || (prev.type === "ident" && prev.value === "function"))) {
-            continue;
-        }
-        const nextTok = tokens[t + 1];
-        if (!nextTok || nextTok.type !== "punct" || nextTok.value !== "(") continue;
-
-        const argTok = tokens[t + 2];
-        const closeTok = tokens[t + 3];
-        if (argTok && argTok.type === "string" && closeTok && closeTok.type === "punct" && closeTok.value === ")") {
-            requires.push({ specifier: argTok.value, isStatic: true, line: tok.line });
-        } else {
-            requires.push({ specifier: argTok ? argTok.value : "<expr>", isStatic: false, line: tok.line });
-        }
-    }
-
-    return {
-        codeText: codeChars.join(""),
-        stringLiterals,
-        requires,
-        lineCount: line,
-    };
 }
 
 function walkJsFiles(rootDir, subdir, acc = []) {
@@ -412,12 +128,8 @@ function walkJsFiles(rootDir, subdir, acc = []) {
 function resolveRelativeTarget(fromFile, specifier, allFilesSet) {
     if (!specifier || !specifier.startsWith(".")) return null;
     const fromDir = path.posix.dirname(normalizeRelPath(fromFile));
-    const joined = normalizeRelPath(path.posix.normalize(path.posix.join(fromDir, specifier)));
-    const candidates = [
-        joined,
-        `${joined}.js`,
-        `${joined}/index.js`,
-    ];
+    const joined = normalizeRelPath(path.posix.normalize(path.posix.join(fromDir, specifier))).replace(/\/+$/, "");
+    const candidates = [joined, `${joined}.js`, `${joined}/index.js`];
     for (const c of candidates) {
         if (allFilesSet.has(c)) return c;
     }
@@ -626,7 +338,7 @@ function analyzeArchitecture({ rootDir = PROJECT_ROOT, filesMap = null, overlayF
                         line: req.line,
                         message: `api 层禁止依赖 src/security/index.js（仅允许消费安全纯工具 UrlValidator）`,
                     });
-                } else if (allowedTargets && !allowedTargets.includes(toLayer)) {
+                } else if (!allowedTargets || !allowedTargets.includes(toLayer)) {
                     violations.push({
                         rule: "ARCH-01",
                         file,
@@ -682,7 +394,7 @@ function analyzeArchitecture({ rootDir = PROJECT_ROOT, filesMap = null, overlayF
                     });
                 }
             }
-        } else if (Object.prototype.hasOwnProperty.call(BUCKET_B_DOM_RATCHET, file)) {
+        } else if (BUCKET_B_LAYERS.has(fromLayer)) {
             const domCalls = collectLineMatches(lexed.codeText, DOM_CALL_RX).length;
             let panelCount = 0;
             for (const lit of lexed.stringLiterals) {
@@ -690,13 +402,15 @@ function analyzeArchitecture({ rootDir = PROJECT_ROOT, filesMap = null, overlayF
                 if (matched) panelCount += matched.length;
             }
             const totalDomTokens = domCalls + panelCount;
-            const limit = BUCKET_B_DOM_RATCHET[file];
+            const limit = Object.prototype.hasOwnProperty.call(BUCKET_B_DOM_RATCHET, file)
+                ? BUCKET_B_DOM_RATCHET[file]
+                : 0;
             if (totalDomTokens > limit) {
                 violations.push({
                     rule: "ARCH-05",
                     file,
                     line: 1,
-                    message: `Bucket B 历史文件 DOM/面板耦合计数超出棘轮上限 ${limit}（当前 ${totalDomTokens}）`,
+                    message: `${fromLayer} 层文件 DOM/面板耦合计数超出棘轮上限 ${limit}（当前 ${totalDomTokens}）`,
                 });
             }
         }

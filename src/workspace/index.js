@@ -56,9 +56,11 @@ function buildWorkspaceArtifact(kind, input = {}) {
             input.action !== undefined ? input.action : input.aiDraft?.recommendedAction
         );
         const workflowFn = input.hooks?.buildWorkflow || synthesis.buildCandidateWorkflow;
+        const workflow = workflowFn(input.candidate, input.aiDraft || null);
+        const reuseWorkflow = () => workflow;
         const result = {
             actionLabel,
-            workflow: workflowFn(input.candidate, input.aiDraft || null),
+            workflow,
             title: synthesis.buildCandidateTitle(input.candidate, input.index || 0, input.aiDraft || null),
         };
         if (include.has("prompt")) {
@@ -67,7 +69,7 @@ function buildWorkspaceArtifact(kind, input = {}) {
             result.prompt = synthesis.buildCandidateAIPrompt(input.candidate, isolateFn);
         }
         if (include.has("markdown")) {
-            result.markdown = synthesis.buildCandidateMarkdown(input.candidate, input.savedAt, input.aiDraft || null, workflowFn);
+            result.markdown = synthesis.buildCandidateMarkdown(input.candidate, input.savedAt, input.aiDraft || null, reuseWorkflow);
         }
         if (include.has("schema")) {
             result.schemaDefinition = synthesis.getCandidateSchemaDefinition();
@@ -79,7 +81,7 @@ function buildWorkspaceArtifact(kind, input = {}) {
                 input.candidate,
                 input.candidateTitle || result.title,
                 input.aiDraft || null,
-                workflowFn
+                reuseWorkflow
             );
         }
         return result;
@@ -90,7 +92,9 @@ function buildWorkspaceArtifact(kind, input = {}) {
             const out = {};
             if (input.format.dateTime) out.dateTime = syncModel.formatSyncDateTime(...input.format.dateTime);
             if (input.format.watermark) out.watermark = syncModel.formatSyncWatermarkLabel(...input.format.watermark);
-            if (input.format.outcome !== undefined) out.outcomeMeta = syncModel.getSyncOutcomeMeta(input.format.outcome);
+            if (Object.prototype.hasOwnProperty.call(input.format, "outcome")) {
+                out.outcomeMeta = syncModel.getSyncOutcomeMeta(input.format.outcome);
+            }
             if (input.format.stats) out.statsText = syncModel.buildSyncStatsText(...input.format.stats);
             return out;
         }

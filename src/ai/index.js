@@ -1409,8 +1409,7 @@ AIAssistant.IntentDispatcher = Object.freeze({
 // ═══════════════════════════════════════════════════════
 // 🎨 Chat UI — 欢迎界面 / 对话 UI / 意图分类器
 // ═══════════════════════════════════════════════════════
-// M3 波次4 + REV-M23: AIWelcomeUI/ChatUI 已归位 src/ui/ai-chat-ui.js；
-// 此处改为惰性 getter 透传，消除加载期 ai → ui 反向 require 循环边，同时保持对外解构契约兼容。
+// HS-02: AIWelcomeUI/ChatUI 已归位 src/ui/ai-chat-ui.js，ai 层不再保留任何指向 ui 层的反向导出。
 
 // M3 波次5: AIClassifier 提取至 src/ai/ai-classifier.js,反向 require 再导出。
 const { AIClassifier } = require("./ai-classifier");

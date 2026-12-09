@@ -362,4 +362,32 @@ describe("WorkspaceInsight 31 方法向后兼容门面枚举契约", () => {
             expect(typeof UI[name]).toBe("function");
         }
     });
+
+    it("UI.getSyncOutcomeMeta(undefined) 保持待机回退且 UI.buildUnifiedSyncModel 在缺 lastOutcome 时不崩溃", () => {
+        expect(UI.getSyncOutcomeMeta()).toEqual({ label: "待机", tone: "idle" });
+        expect(UI.getSyncOutcomeMeta(undefined)).toEqual({ label: "待机", tone: "idle" });
+        const syncModel = UI.buildUnifiedSyncModel();
+        expect(syncModel.sourceRows.length).toBeGreaterThanOrEqual(2);
+        expect(syncModel.sourceRows.every((r) => typeof r.outcomeLabel === "string" && r.outcomeLabel.length > 0)).toBe(true);
+    });
+
+    it("candidate Markdown/Properties 构建仅调用一次 buildWorkflow，且 ports.ai.getSettings 支持动态 spy", () => {
+        const candidate = createSampleModel().connectionCandidates[0];
+        const wfSpy = vi.spyOn(UI, "buildWorkspaceConnectionCandidateWorkflow");
+        try {
+            UI.buildWorkspaceConnectionCandidateMarkdown(candidate, 1750000000000, null);
+            expect(wfSpy).toHaveBeenCalledTimes(1);
+        } finally {
+            wfSpy.mockRestore();
+        }
+
+        const aiModule = require("../src/ai");
+        const spy = vi.spyOn(aiModule, "getAISettings").mockReturnValue({ aiService: "mock", aiApiKey: "k-spy" });
+        try {
+            const ports = workspace.createDefaultWorkspacePorts();
+            expect(ports.ai.getSettings()).toEqual({ aiService: "mock", aiApiKey: "k-spy" });
+        } finally {
+            spy.mockRestore();
+        }
+    });
 });

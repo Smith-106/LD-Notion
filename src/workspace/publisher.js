@@ -232,6 +232,8 @@ async function publishConnectionCandidates(request, context, notionPort, aiPort)
         if (abortSignal?.aborted) break;
         const candidate = model.connectionCandidates[index];
         const aiDraft = await buildAIDraft(candidate, aiSettings);
+        // 二次中止守卫：AI 草稿请求期间若面板销毁，取消本次 Notion 写操作
+        if (abortSignal?.aborted) break;
         const candidateTitle = buildTitle(candidate, index, aiDraft);
         const markdown = buildMarkdown(candidate, savedAt, aiDraft);
 

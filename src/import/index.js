@@ -362,7 +362,7 @@ AutoImporter.run = async () => {
             DedupStore.endBatch("linuxdo");
         });
 
-        const uiRef = null; // 事件总线解耦：不再直接调用 UI.renderBookmarkList
+        // 事件总线解耦：不再直接调用 UI.renderBookmarkList
         emit("bookmarks:updated");
 
         const statePatch = {

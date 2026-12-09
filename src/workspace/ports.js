@@ -10,7 +10,8 @@ const { Storage, SyncState, DedupStore } = require("../storage");
 const { NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI } = require("../api");
 const { LinuxDoAPI } = require("../extract");
-const { AIAssistant, AIService, AISchema, getAISettings } = require("../ai");
+const aiModule = require("../ai");
+const { AIAssistant, AIService, AISchema } = aiModule;
 
 function createProductionNotionPort() {
     return {
@@ -53,7 +54,7 @@ function createProductionNotionPort() {
 
 function createProductionAiPort() {
     return {
-        getSettings: () => getAISettings(),
+        getSettings: () => aiModule.getAISettings(),
         isolateContent: (text) => AIService.isolateContent(text),
         requestChat: (prompt, settings, maxTokens) => AIService.requestChat(prompt, settings, maxTokens),
         parseStructuredJson: (schemaName, raw) => AISchema.parseAIJson(schemaName, raw),

@@ -20326,7 +20326,6 @@ ${safeBody}
           await Promise.all(workers).finally(() => {
             DedupStore.endBatch("linuxdo");
           });
-          const uiRef = null;
           emit("bookmarks:updated");
           const statePatch = {
             lastAttemptAt: attemptAt,
@@ -28122,6 +28121,7 @@ ${safeIsolate(JSON.stringify({
           if (abortSignal == null ? void 0 : abortSignal.aborted) break;
           const candidate = model.connectionCandidates[index];
           const aiDraft = await buildAIDraft(candidate, aiSettings);
+          if (abortSignal == null ? void 0 : abortSignal.aborted) break;
           const candidateTitle = buildTitle(candidate, index, aiDraft);
           const markdown = buildMarkdown(candidate, savedAt, aiDraft);
           try {
@@ -28209,7 +28209,8 @@ ${safeIsolate(JSON.stringify({
       var { NotionOAuth: NotionOAuth2, TargetState: TargetState2 } = require_auth();
       var { NotionAPI: NotionAPI2 } = require_api();
       var { LinuxDoAPI: LinuxDoAPI2 } = require_extract();
-      var { AIAssistant: AIAssistant2, AIService: AIService2, AISchema, getAISettings } = require_ai();
+      var aiModule = require_ai();
+      var { AIAssistant: AIAssistant2, AIService: AIService2, AISchema } = aiModule;
       function createProductionNotionPort() {
         return {
           getAccessToken: (liveInputValue = "") => NotionOAuth2.getAccessToken(liveInputValue),
@@ -28244,7 +28245,7 @@ ${safeIsolate(JSON.stringify({
       }
       function createProductionAiPort() {
         return {
-          getSettings: () => getAISettings(),
+          getSettings: () => aiModule.getAISettings(),
           isolateContent: (text) => AIService2.isolateContent(text),
           requestChat: (prompt2, settings, maxTokens) => AIService2.requestChat(prompt2, settings, maxTokens),
           parseStructuredJson: (schemaName, raw) => AISchema.parseAIJson(schemaName, raw)
@@ -28335,9 +28336,11 @@ ${safeIsolate(JSON.stringify({
             input.action !== void 0 ? input.action : (_a = input.aiDraft) == null ? void 0 : _a.recommendedAction
           );
           const workflowFn = ((_b = input.hooks) == null ? void 0 : _b.buildWorkflow) || synthesis.buildCandidateWorkflow;
+          const workflow = workflowFn(input.candidate, input.aiDraft || null);
+          const reuseWorkflow = () => workflow;
           const result = {
             actionLabel,
-            workflow: workflowFn(input.candidate, input.aiDraft || null),
+            workflow,
             title: synthesis.buildCandidateTitle(input.candidate, input.index || 0, input.aiDraft || null)
           };
           if (include.has("prompt")) {
@@ -28346,7 +28349,7 @@ ${safeIsolate(JSON.stringify({
             result.prompt = synthesis.buildCandidateAIPrompt(input.candidate, isolateFn);
           }
           if (include.has("markdown")) {
-            result.markdown = synthesis.buildCandidateMarkdown(input.candidate, input.savedAt, input.aiDraft || null, workflowFn);
+            result.markdown = synthesis.buildCandidateMarkdown(input.candidate, input.savedAt, input.aiDraft || null, reuseWorkflow);
           }
           if (include.has("schema")) {
             result.schemaDefinition = synthesis.getCandidateSchemaDefinition();
@@ -28358,7 +28361,7 @@ ${safeIsolate(JSON.stringify({
               input.candidate,
               input.candidateTitle || result.title,
               input.aiDraft || null,
-              workflowFn
+              reuseWorkflow
             );
           }
           return result;
@@ -28368,7 +28371,9 @@ ${safeIsolate(JSON.stringify({
             const out = {};
             if (input.format.dateTime) out.dateTime = syncModel.formatSyncDateTime(...input.format.dateTime);
             if (input.format.watermark) out.watermark = syncModel.formatSyncWatermarkLabel(...input.format.watermark);
-            if (input.format.outcome !== void 0) out.outcomeMeta = syncModel.getSyncOutcomeMeta(input.format.outcome);
+            if (Object.prototype.hasOwnProperty.call(input.format, "outcome")) {
+              out.outcomeMeta = syncModel.getSyncOutcomeMeta(input.format.outcome);
+            }
             if (input.format.stats) out.statsText = syncModel.buildSyncStatsText(...input.format.stats);
             return out;
           }
