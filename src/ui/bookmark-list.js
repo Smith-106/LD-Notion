@@ -453,13 +453,11 @@ const BookmarkList = {
                 if (renderJobId !== UI().renderJobId) return;
                 const importBtn = list.querySelector("#ldb-import-bookmarks-btn");
                 if (importBtn) {
-                    importBtn.onclick = () => {
-                        // F-01 修复:sendMessage 忽略入参,须先注入指令文本再发送
-                        const chatInput = document.querySelector("#ldb-chat-input");
-                        if (chatInput && ChatUI.sendMessage) {
+                    importBtn.onclick = (e) => {
+                        if (e && e.isTrusted === false) return;
+                        if (ChatUI && typeof ChatUI.sendMessage === "function") {
                             UI().showStatus("正在导入浏览器书签，请耐心等待...", "info");
-                            chatInput.value = "导入浏览器书签";
-                            ChatUI.sendMessage();
+                            ChatUI.sendMessage("导入浏览器书签");
                         } else {
                             UI().showStatus("AI 面板未就绪，请稍后重试", "error");
                         }

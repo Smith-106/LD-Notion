@@ -131,7 +131,8 @@ const rewriteObsidianImages = async (rawMd, { obsImgMode, obsImgDir, obsUrl, obs
 const bindExport = (ctx) => {
     const { UI, panel, refs, getInputValue, getSensitiveValue, updateExportButtonState, syncUndoOrganizeBtn } = ctx;
 
-        refs.exportBtn.onclick = async () => {
+        refs.exportBtn.onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             // 防重入：导出进行中时忽略重复点击
             if (refs.exportBtn.disabled) return;
             // v3.14.7 (REV-01 UI-05): 立即禁用按钮——此前在首个 await
@@ -324,7 +325,8 @@ const bindExport = (ctx) => {
         };
 
         // 导出到 Obsidian
-        refs.obsExportBtn.onclick = async () => {
+        refs.obsExportBtn.onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             if (refs.obsExportBtn.disabled) return;
             if (SyncLock.isExporting) {
                 UI.showStatus("当前已有导出任务正在进行，请稍候", "warning");
@@ -497,7 +499,8 @@ const bindExport = (ctx) => {
         // 存文件为纯本地写不经 Guard；发布经 OperationGuard.execute("linuxdo.publish")
         // + 用户二次确认 + 审计（正文 raw 永不进审计）；成功同样落 clipper 账本。）
         if (refs.pageFileBtn) {
-            refs.pageFileBtn.onclick = async () => {
+            refs.pageFileBtn.onclick = async (e) => {
+                if (e && e.isTrusted === false) return;
                 if (refs.pageFileBtn.disabled) return;
                 refs.pageFileBtn.disabled = true;
                 try {
@@ -524,7 +527,8 @@ const bindExport = (ctx) => {
             };
         }
         if (refs.pagePublishBtn) {
-            refs.pagePublishBtn.onclick = async () => {
+            refs.pagePublishBtn.onclick = async (e) => {
+                if (e && e.isTrusted === false) return;
                 if (refs.pagePublishBtn.disabled) return;
                 refs.pagePublishBtn.disabled = true;
                 try {
@@ -635,7 +639,8 @@ const bindExport = (ctx) => {
         };
 
         // 日志面板事件
-        refs.logToggleBtn.onclick = () => {
+        refs.logToggleBtn.onclick = (e) => {
+            if (e && e.isTrusted === false) return;
             const content = refs.logContent
             const arrow = refs.logArrow
             content.classList.toggle("collapsed");
@@ -649,13 +654,15 @@ const bindExport = (ctx) => {
             }
         };
         refs.logToggleBtn.onkeydown = (e) => {
+            if (e && e.isTrusted === false) return;
             if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                refs.logToggleBtn.click();
+                refs.logToggleBtn.onclick();
             }
         };
 
-        refs.logClearBtn.onclick = () => {
+        refs.logClearBtn.onclick = (e) => {
+            if (e && e.isTrusted === false) return;
             // P2:原生 confirm 统一为 ConfirmationDialog
             ConfirmationDialog.show({
                 title: "清除操作日志",
@@ -690,12 +697,16 @@ const bindExport = (ctx) => {
                 },
             });
         };
-        refs.clearLinuxdoDedupBtn.onclick = () => clearWithConfirm("Linux.do 去重", () => {
-            // 全盘审计修复: 直调 DedupStore.clearSeen 绕过 Storage._exportedTopicsCache
-            // → 同 tab 内 isTopicExported 仍返回 true, 按钮实际无效(刷新后才生效)
-            Storage.clearExportedTopics();
-        });
-        refs.clearBookmarkExportedBtn.onclick = () => clearWithConfirm("书签已导出", () => BookmarkExporter.clearExportedRecords());
+        refs.clearLinuxdoDedupBtn.onclick = (e) => {
+            if (e && e.isTrusted === false) return;
+            clearWithConfirm("Linux.do 去重", () => {
+                Storage.clearExportedTopics();
+            });
+        };
+        refs.clearBookmarkExportedBtn.onclick = (e) => {
+            if (e && e.isTrusted === false) return;
+            clearWithConfirm("书签已导出", () => BookmarkExporter.clearExportedRecords());
+        };
         renderDedupSummary();
 };
 

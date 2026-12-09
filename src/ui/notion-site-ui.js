@@ -479,16 +479,12 @@ const NotionSiteUI = {
     bindEvents: () => {
         const panel = NotionSiteUI.panel;
 
-        // 快捷命令 chips（DISC-01: 与 ChatUI 同口径防 Light DOM 伪造点击与 data-cmd 篡改）
+        // 快捷命令 chips（DISC-01/F-10: 防伪造点击并直传静态命令，绕开共享 DOM 输入框遮蔽）
         panel.querySelectorAll(".ldb-chat-chip").forEach((chip, index) => {
             const staticCmd = AI_WELCOME_ENTRY_POINTS.chips[index]?.command || "";
             chip.onclick = (e) => {
                 if (e && e.isTrusted === false) return;
-                const input = panel.querySelector("#ldb-chat-input");
-                if (input && staticCmd) {
-                    input.value = staticCmd;
-                    ChatUI.sendMessage();
-                }
+                if (staticCmd) ChatUI.sendMessage(staticCmd);
             };
         });
 
@@ -567,7 +563,8 @@ const NotionSiteUI = {
         };
 
         // 刷新数据库列表（合并后的唯一刷新按钮）
-        panel.querySelector("#ldb-notion-refresh-workspace").onclick = async () => {
+        panel.querySelector("#ldb-notion-refresh-workspace").onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const liveApiKey = panel.querySelector("#ldb-notion-api-key").value.trim();
             const apiKey = NotionOAuth.getAccessToken(liveApiKey);
             const refreshBtn = panel.querySelector("#ldb-notion-refresh-workspace");
@@ -625,13 +622,14 @@ const NotionSiteUI = {
 
         // 数据库/页面下拉框选择变更
         panel.querySelector("#ldb-notion-ai-target-db").onchange = (e) => {
-            // P4 收敛(c16): execute 可 reject(存储异常) —— 裸 void 产生未处理拒绝且切换静默失败
+            if (e && e.isTrusted === false) return;
             void UICommandService.execute("select_ai_target", { targetValue: e.target.value })
                 .catch((error) => NotionSiteUI.showStatus(`切换 AI 目标失败: ${error.message}`, "error"));
         };
 
         // AI 服务切换 - 仅更新模型列表（F-UI-38:持久化统一走保存按钮）
         panel.querySelector("#ldb-notion-ai-service").onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             const newService = e.target.value;
             const availableModels = AIService.getAvailableModels(newService);
             NotionSiteUI.updateAIModelOptions(newService, availableModels.length > 0 ? availableModels : undefined);
@@ -646,7 +644,8 @@ const NotionSiteUI = {
         // AI 模型切换 - 选择值由保存按钮统一持久化（F-UI-38）
 
         // 获取模型列表
-        panel.querySelector("#ldb-notion-ai-fetch-models").onclick = async () => {
+        panel.querySelector("#ldb-notion-ai-fetch-models").onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const aiApiKey = panel.querySelector("#ldb-notion-ai-api-key").value.trim()
                 || String(Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, "") || "").trim();
             const aiService = panel.querySelector("#ldb-notion-ai-service").value;
@@ -669,10 +668,6 @@ const NotionSiteUI = {
                     aiApiKey,
                     aiBaseUrl,
                 });
-                // P3 共识(dsf+glm): 等待期间用户可能已切换服务(onchange 已重置模型列表),
-                // 陈旧响应会把旧服务模型写回新状态并被保存按钮持久化。
-                // P4 收敛(c16): 仅校验 service 不够 —— 端点/Key 也在同一面板可改, 陈旧模型列表
-                // 会被应用到新端点(并按新端点持久化)
                 if (panel.querySelector("#ldb-notion-ai-service")?.value !== aiService) return;
                 if ((panel.querySelector("#ldb-notion-ai-base-url")?.value.trim() || "") !== aiBaseUrl) return;
                 const nowAiKey = panel.querySelector("#ldb-notion-ai-api-key").value.trim()
@@ -719,14 +714,15 @@ const NotionSiteUI = {
         panel.querySelector("#ldb-notion-api-key").value = "";
         // v3.14.7: 输入框显式编辑标记——保存时仅 touched 才允许清空已存 token(防误抹)
         panel.querySelector("#ldb-notion-api-key").dataset.touched = "false";
-        panel.querySelector("#ldb-notion-api-key").oninput = () => {
+        panel.querySelector("#ldb-notion-api-key").oninput = (e) => {
+            if (e && e.isTrusted === false) return;
             panel.querySelector("#ldb-notion-api-key").dataset.touched = "true";
         };
         panel.querySelector("#ldb-notion-ai-service").value = Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService);
         panel.querySelector("#ldb-notion-ai-api-key").value = "";
-        // P4 收敛(c07): 显式编辑标记 —— 保存时仅 touched 才写/清 AI Key
         panel.querySelector("#ldb-notion-ai-api-key").dataset.touched = "false";
-        panel.querySelector("#ldb-notion-ai-api-key").oninput = () => {
+        panel.querySelector("#ldb-notion-ai-api-key").oninput = (e) => {
+            if (e && e.isTrusted === false) return;
             panel.querySelector("#ldb-notion-ai-api-key").dataset.touched = "true";
         };
         panel.querySelector("#ldb-notion-ai-base-url").value = Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, "");

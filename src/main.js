@@ -166,28 +166,31 @@ function main() {
             });
         }
 
-        const notice = NotionOAuth.consumeNotice();
-        if (notice?.message) {
-            if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.showStatus === "function") {
-                NotionSiteUI.showStatus(notice.message, notice.type || "info");
-            } else if ((currentSite === SiteDetector.SITES.ZHIHU || currentSite === SiteDetector.SITES.GENERIC)
-                && typeof GenericUI.showStatus === "function") {
-                GenericUI.showStatus(notice.message, notice.type || "info");
-            } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.showStatus === "function") {
-                UI.showStatus(notice.message, notice.type || "info");
+        // F-03: 仅在受信任一方站点消费 OAuth 通知与授权后目标发现结果，禁止在任意第三方 GENERIC 网页强制挂载面板泄密
+        const isTrustedAuthUiSite = currentSite === SiteDetector.SITES.LINUX_DO
+            || currentSite === SiteDetector.SITES.NOTION
+            || currentSite === SiteDetector.SITES.ZHIHU;
+        if (isTrustedAuthUiSite) {
+            const notice = NotionOAuth.consumeNotice();
+            if (notice?.message) {
+                if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.showStatus === "function") {
+                    NotionSiteUI.showStatus(notice.message, notice.type || "info");
+                } else if (currentSite === SiteDetector.SITES.ZHIHU && typeof GenericUI.showStatus === "function") {
+                    GenericUI.showStatus(notice.message, notice.type || "info");
+                } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.showStatus === "function") {
+                    UI.showStatus(notice.message, notice.type || "info");
+                }
             }
-        }
 
-        // 授权后目标发现结果消费(三模型共识):跨页结果落存储,目标页 UI 读取回显
-        const postAuthTarget = NotionOAuth.consumePostAuthTarget();
-        if (postAuthTarget) {
-            if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.applyPostAuthTarget === "function") {
-                NotionSiteUI.applyPostAuthTarget(postAuthTarget);
-            } else if ((currentSite === SiteDetector.SITES.ZHIHU || currentSite === SiteDetector.SITES.GENERIC)
-                && typeof GenericUI.applyPostAuthTarget === "function") {
-                GenericUI.applyPostAuthTarget(postAuthTarget);
-            } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.applyPostAuthTarget === "function") {
-                UI.applyPostAuthTarget(postAuthTarget);
+            const postAuthTarget = NotionOAuth.consumePostAuthTarget();
+            if (postAuthTarget) {
+                if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.applyPostAuthTarget === "function") {
+                    NotionSiteUI.applyPostAuthTarget(postAuthTarget);
+                } else if (currentSite === SiteDetector.SITES.ZHIHU && typeof GenericUI.applyPostAuthTarget === "function") {
+                    GenericUI.applyPostAuthTarget(postAuthTarget);
+                } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.applyPostAuthTarget === "function") {
+                    UI.applyPostAuthTarget(postAuthTarget);
+                }
             }
         }
       } catch (e) {

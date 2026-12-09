@@ -23,83 +23,101 @@ const bindAISection = (ctx) => {
     // AI 对话事件绑定
     // ===========================================
 
-        // 初始化对话 UI
-        ChatUI.init();
+        // 初始化对话 UI（绑定面板容器防 DOM 遮蔽）
+        ChatUI.init(panel);
 
         // AI 服务切换 - 更新模型列表（优先使用缓存）
         refs.aiServiceSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             const newService = e.target.value;
             const availableModels = AIService.getAvailableModels(newService);
             UI.updateAIModelOptions(newService, availableModels.length > 0 ? availableModels : undefined);
             Storage.set(CONFIG.STORAGE_KEYS.AI_SERVICE, newService);
         };
 
-        // 保存 AI 配置
+        // 保存 AI 配置（F-09: 全量补齐 e.isTrusted === false 防伪造配置篡改）
         refs.aiApiKeyInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             persistSensitiveInput(e.target, CONFIG.STORAGE_KEYS.AI_API_KEY).catch((error) => {
                 UI.showStatus(error.message || String(error), "error");
             });
         };
         refs.aiBaseUrlInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AI_BASE_URL, e.target.value.trim());
         };
         refs.aiCategoriesInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AI_CATEGORIES, e.target.value.trim());
         };
         refs.aiModelSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AI_MODEL, e.target.value);
         };
 
         // AI 查询目标数据库选择
         refs.aiTargetDbSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             // P4 收敛(c16): 与 NotionSiteUI 同口径 —— execute 可 reject, 不可裸 void 丢弃
             void UICommandService.execute("select_ai_target", { targetValue: e.target.value })
                 .catch((error) => UI.showStatus(`切换 AI 目标失败: ${error.message}`, "error"));
         };
 
         refs.workspaceMaxPagesSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.WORKSPACE_MAX_PAGES, parseInt(e.target.value) || 0);
         };
 
         // Agent 个性化设置
         refs.agentPersonaNameInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AGENT_PERSONA_NAME, e.target.value.trim() || CONFIG.DEFAULTS.agentPersonaName);
         };
         refs.agentPersonaToneSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AGENT_PERSONA_TONE, e.target.value);
         };
         refs.agentPersonaExpertiseInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AGENT_PERSONA_EXPERTISE, e.target.value.trim() || CONFIG.DEFAULTS.agentPersonaExpertise);
         };
         refs.agentPersonaInstructionsInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AGENT_PERSONA_INSTRUCTIONS, e.target.value.trim());
         };
         refs.agentMaxIterationsSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AGENT_MAX_ITERATIONS, parseInt(e.target.value) || 8);
         };
         // v3.17: GitHub 收藏源已移除,以下历史 GitHub 用户名/Token/OAuth/导入类型绑定删除。
         // Obsidian 设置变更保存
         refs.obsApiUrlInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.OBS_API_URL, e.target.value.trim());
         };
         refs.obsApiKeyInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             persistSensitiveInput(e.target, CONFIG.STORAGE_KEYS.OBS_API_KEY).catch((error) => {
                 UI.showStatus(error.message || String(error), "error");
             });
         };
         refs.obsDirInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.OBS_DIR, e.target.value.trim());
         };
         refs.obsImgModeSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.OBS_IMG_MODE, e.target.value);
         };
         refs.obsImgDirInput.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.OBS_IMG_DIR, e.target.value.trim());
         };
         // v3.17: GitHub 收藏源已移除,以下历史 GitHub 导入类型复选框绑定删除。
 
         // 刷新 AI 数据库列表
-        refs.aiRefreshDbsBtn.onclick = async () => {
+        refs.aiRefreshDbsBtn.onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const apiKey = NotionOAuth.getAccessToken(refs.apiKeyInput.value.trim());
             const refreshBtn = refs.aiRefreshDbsBtn
 
@@ -138,7 +156,8 @@ const bindAISection = (ctx) => {
         };
 
         // 获取模型列表
-        refs.aiFetchModelsBtn.onclick = async () => {
+        refs.aiFetchModelsBtn.onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const aiApiKey = getSensitiveValue(refs.aiApiKeyInput, CONFIG.STORAGE_KEYS.AI_API_KEY, "");
             const aiService = refs.aiServiceSelect.value;
             const aiBaseUrl = refs.aiBaseUrlInput.value.trim();
@@ -175,7 +194,8 @@ const bindAISection = (ctx) => {
         };
 
         // 测试 AI 连接
-        refs.aiTestBtn.onclick = async () => {
+        refs.aiTestBtn.onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const btn = refs.aiTestBtn
             const statusSpan = refs.aiTestStatus
             const aiApiKey = getSensitiveValue(refs.aiApiKeyInput, CONFIG.STORAGE_KEYS.AI_API_KEY, "");
@@ -222,8 +242,8 @@ const bindAISection = (ctx) => {
         };
 
         UI._saveTemplates = (templates) => {
-            // v3.14.7 (REV-09 UI-13): 容量上限——防 GM 存储无界增长(超限保留最旧)
-            const cap = CONFIG.LIMITS.AI_TEMPLATES_MAX;
+            // F-35: 修正配置键名 CONFIG.API.AI_TEMPLATES_MAX（原 CONFIG.LIMITS 未定义导致上限失效）
+            const cap = CONFIG.API.AI_TEMPLATES_MAX || 50;
             if (Array.isArray(templates) && templates.length > cap) {
                 templates = templates.slice(templates.length - cap);
             }
@@ -249,7 +269,8 @@ const bindAISection = (ctx) => {
             }).join("");
 
             list.querySelectorAll("[data-template-delete]").forEach(btn => {
-                btn.onclick = () => {
+                btn.onclick = (e) => {
+                    if (e && e.isTrusted === false) return;
                     const idx = parseInt(btn.dataset.templateDelete);
                     ConfirmationDialog.show({
                         title: '确认删除',
@@ -267,7 +288,8 @@ const bindAISection = (ctx) => {
             });
         };
 
-        refs.templateAddBtn.onclick = () => {
+        refs.templateAddBtn.onclick = (e) => {
+            if (e && e.isTrusted === false) return;
             const name = refs.templateNameInput.value.trim();
             const icon = refs.templateIconInput.value.trim() || "📝";
             const prompt = refs.templatePromptInput.value.trim();

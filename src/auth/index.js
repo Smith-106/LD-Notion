@@ -550,9 +550,9 @@ const NotionOAuth = {
             ? parseCallbackHref(explicitHref)
             : parseCallbackHref(typeof window !== "undefined" ? String(window.location?.href || "") : "");
 
-        // 扩展 document_start 场景：在 await _gmInitStorage() 期间若 SPA 已清掉 URL 查询参数，
-        // 回退读取扩展启动前同步保存的 __LD_NOTION_INITIAL_HREF__ 并消费清空。
-        if (!snapshot && !explicitHref && typeof globalThis !== "undefined" && typeof globalThis.__LD_NOTION_INITIAL_HREF__ === "string") {
+        // F-07: 仅扩展隔离世界或测试环境允许读取 __LD_NOTION_INITIAL_HREF__，阻止 Userscript Proxy 穿透 unsafeWindow
+        const isUserscript = typeof GM_info !== "undefined" && GM_info && GM_info.scriptHandler !== "chrome-extension";
+        if (!snapshot && !explicitHref && !isUserscript && typeof globalThis !== "undefined" && typeof globalThis.__LD_NOTION_INITIAL_HREF__ === "string") {
             const initialHref = globalThis.__LD_NOTION_INITIAL_HREF__;
             globalThis.__LD_NOTION_INITIAL_HREF__ = "";
             snapshot = parseCallbackHref(initialHref);
@@ -865,22 +865,18 @@ const NotionOAuth = {
             createdAt: Date.now(),
         });
 
-        // 诊断日志(三模型共识):仅含 client_id/redirect_uri/state,无任何 secret,符合 REDACT_IN_LOGS 纪律
+        // F-20: 诊断日志不输出活跃 CSRF state 令牌；F-03: 打开授权窗口后同步切断 opener（保留弹窗拦截检测）
         try {
             const parsed = new URL(authUrl);
             console.info("[LD-Notion] Notion OAuth 授权请求参数", {
                 client_id: parsed.searchParams.get("client_id"),
                 redirect_uri: parsed.searchParams.get("redirect_uri"),
-                state: parsed.searchParams.get("state"),
             });
         } catch (_) { /* 日志失败不影响授权 */ }
-        // 单次打开(odyssey-debug 20260913 双授权窗口修复):HTML 规范规定带 noopener 的
-        // window.open 打开成功也返回 null,v3.14.0 R2 的 fallback 链把 null 误判为失败
-        // 再开一窗 → 双授权窗口。授权 URL 为自建 api.notion.com 一方地址,无反向
-        // tabnabbing 风险,无需 noopener;返回 null 仅剩弹窗被拦截一种含义 → 整页跳转兜底。
         let opened = null;
         try {
             opened = window.open(authUrl, "_blank");
+            if (opened) { try { opened.opener = null; } catch (_) {} }
         } catch (_) {
             opened = null;
         }
@@ -1081,42 +1077,36 @@ const NotionOAuth = {
     },
 
     handleRedirectCallback: async () => {
+        if (NotionOAuth._callbackInFlight) return NotionOAuth._callbackInFlight;
+        NotionOAuth._callbackInFlight = (async () => {
         const pending = NotionOAuth.getPendingState();
         if (!pending?.state || !pending?.redirectUri) {
             NotionOAuth.clearCallbackSnapshot();
             return false;
         }
 
-        // OAuth 修复·次要项(用户选定):pending 10 分钟 TTL,防陈旧 code/state 残留重放干扰后续授权
+        const liveHref = typeof window !== "undefined" ? String(window.location?.href || "") : "";
         if (pending.createdAt && Date.now() - pending.createdAt > 10 * 60 * 1000) {
             NotionOAuth.clearPendingState();
             NotionOAuth.clearCallbackSnapshot();
-            Utils.cleanupUrlParams(["code", "state", "error"]);
+            // F-03: 过期分支仅在命中配置 redirectUri 时才清理参数，避免误删第三方网站 ?code&state
+            if (NotionOAuth.matchesRedirectUri(liveHref, pending.redirectUri)) {
+                Utils.cleanupUrlParams(["code", "state", "error"]);
+            }
             return false;
         }
 
-        // Prefer document-start snapshot: Notion SPA may have already wiped live query
         const snapshot = NotionOAuth._callbackSnapshot;
-        const snapshotFresh = !!(
-            snapshot
-            && (snapshot.code || snapshot.error)
-            && snapshot.capturedAt
-            && (Date.now() - snapshot.capturedAt <= 10 * 60 * 1000)
-        );
-
+        const snapshotFresh = !!(snapshot && (snapshot.code || snapshot.error) && snapshot.capturedAt && (Date.now() - snapshot.capturedAt <= 10 * 60 * 1000));
         let callbackHref = "";
         let code = null;
         let error = null;
         let state = null;
-
         if (snapshotFresh) {
-            callbackHref = snapshot.href;
-            code = snapshot.code;
-            error = snapshot.error;
-            state = snapshot.state;
+            callbackHref = snapshot.href; code = snapshot.code; error = snapshot.error; state = snapshot.state;
         } else {
             try {
-                callbackHref = window.location.href;
+                callbackHref = liveHref;
                 const currentUrl = new URL(callbackHref);
                 code = currentUrl.searchParams.get("code");
                 error = currentUrl.searchParams.get("error");
@@ -1126,30 +1116,29 @@ const NotionOAuth = {
                 return false;
             }
         }
-
         if (!code && !error) {
             NotionOAuth.clearCallbackSnapshot();
             return false;
         }
         if (!NotionOAuth.matchesRedirectUri(callbackHref, pending.redirectUri)) {
-            // 诊断化(三模型共识 R1):仅当 URL 携带 code/error 时提示差异,普通页面加载不打扰
             const diff = describeRedirectUriMismatch(callbackHref, pending.redirectUri);
-            NotionOAuth.pushNotice(
-                `回调地址与 Redirect URI 不一致: 期望 ${diff.expected?.origin || "?"}${diff.expected?.pathname || ""} / 实际 ${diff.actual?.origin || "?"}${diff.actual?.pathname || ""}。请检查 Notion 集成后台的 Redirect URI 配置。`,
-                "error"
-            );
+            // F-03: 仅同源路径不一致时推送提示，禁止向无关第三方网站回显用户配置的 Redirect URI
+            if (diff.expected?.origin && diff.actual?.origin && diff.expected.origin === diff.actual.origin) {
+                NotionOAuth.pushNotice(
+                    `回调地址与 Redirect URI 不一致: 期望 ${diff.expected.origin}${diff.expected.pathname || ""} / 实际 ${diff.actual.origin}${diff.actual.pathname || ""}。请检查 Notion 集成后台的 Redirect URI 配置。`,
+                    "error"
+                );
+            }
             NotionOAuth.clearCallbackSnapshot();
             return false;
         }
 
         try {
-            if (error) {
-                throw new Error(`授权被拒绝: ${error}`);
-            }
-            if (!state || state !== pending.state) {
-                throw new Error("OAuth state 校验失败，请重新发起授权");
-            }
-
+            if (error) throw new Error(`授权被拒绝: ${error}`);
+            if (!state || state !== pending.state) throw new Error("OAuth state 校验失败，请重新发起授权");
+            // F-03: 在异步 exchangeToken 前原子消费 pending state 与快照，消除并发重放竞态窗口
+            NotionOAuth.clearPendingState();
+            NotionOAuth.clearCallbackSnapshot();
             const result = await NotionOAuth.exchangeToken({
                 grant_type: "authorization_code",
                 code,
@@ -1158,9 +1147,7 @@ const NotionOAuth = {
             await NotionOAuth.applyTokenResponse(result, { source: "oauth_callback" });
             const workspaceName = result.workspace_name || result.workspace_id || "";
             NotionOAuth.pushNotice(
-                workspaceName
-                    ? `Notion OAuth 授权成功，已连接到 ${workspaceName}`
-                    : "Notion OAuth 授权成功",
+                workspaceName ? `Notion OAuth 授权成功，已连接到 ${workspaceName}` : "Notion OAuth 授权成功",
                 "success"
             );
         } catch (errorObj) {
@@ -1170,8 +1157,9 @@ const NotionOAuth = {
             NotionOAuth.clearCallbackSnapshot();
             Utils.cleanupUrlParams(["code", "state", "error"]);
         }
-
         return true;
+        })();
+        try { return await NotionOAuth._callbackInFlight; } finally { NotionOAuth._callbackInFlight = null; }
     },
 };
 

@@ -213,7 +213,7 @@ const UIEvents = {
         collapseSections.forEach(bindCollapse);
 
         // Obsidian 测试连接
-        refs.obsTestBtn.onclick = async () => {
+        refs.obsTestBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const url = refs.obsApiUrlInput.value.trim();
             const key = getSensitiveValue(refs.obsApiKeyInput, CONFIG.STORAGE_KEYS.OBS_API_KEY, CONFIG.DEFAULTS.obsApiKey);
             if (!url || !key) {
@@ -264,12 +264,12 @@ const UIEvents = {
             UI.showStatus("自检已完成", "info");
         };
 
-        refs.copyDiagBtn.onclick = async () => {
+        refs.copyDiagBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             await UI.copyDiagnostics();
         };
 
         // 导出目标类型切换
-        const handleExportTargetChange = (e) => {
+        const handleExportTargetChange = (e) => { if (e && e.isTrusted === false) return;
             const targetType = e.target.value;
             const parentPageGroup = refs.parentPageGroup
             const manualDbWrap = refs.manualDbWrap
@@ -297,7 +297,7 @@ const UIEvents = {
         refs.exportTargetPageRadio.onchange = handleExportTargetChange;
 
         // 父页面 ID 自动保存
-        refs.parentPageIdInput.onchange = (e) => {
+        refs.parentPageIdInput.onchange = (e) => { if (e && e.isTrusted === false) return;
             UICommandService.execute("set_export_target_state", {
                 targetType: CONFIG.EXPORT_TARGET_TYPES.PAGE,
                 parentPageId: e.target.value.trim(),
@@ -310,7 +310,7 @@ const UIEvents = {
         };
 
         // 验证配置
-        refs.validateConfigBtn.onclick = async () => {
+        refs.validateConfigBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const btn = refs.validateConfigBtn
             const statusSpan = refs.configStatus
             const liveApiKey = refs.apiKeyInput.value.trim();
@@ -383,7 +383,7 @@ const UIEvents = {
         };
 
         // 自动设置数据库属性
-        refs.setupDatabaseBtn.onclick = async () => {
+        refs.setupDatabaseBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const liveApiKey = refs.apiKeyInput.value.trim();
             const apiKey = NotionOAuth.getAccessToken(liveApiKey);
             const databaseId = refs.databaseIdInput.value.trim();
@@ -434,7 +434,7 @@ const UIEvents = {
         };
 
         // 自动导入设置
-        refs.autoImportEnabled.onchange = (e) => {
+        refs.autoImportEnabled.onchange = (e) => { if (e && e.isTrusted === false) return;
             const enabled = e.target.checked;
             const cfg = UI.getAutoImportConfigBySource();
             Storage.set(cfg.enabledKey, enabled);
@@ -546,7 +546,7 @@ const UIEvents = {
         // F-UI-05:各来源「立即导入」按钮(完整同步:拉取 + 写 Notion + 推进水位)
         const bindImportNow = (btn, label, runner) => {
             if (!btn) return;
-            btn.onclick = async () => {
+            btn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 if (btn.disabled) return;
                 const originalText = btn.textContent;
                 btn.disabled = true;
@@ -572,7 +572,7 @@ const UIEvents = {
         bindImportNow(refs.importNowLinuxdoBtn, "Linux.do 导入", () => AutoImporter.run());
         bindImportNow(refs.importNowBookmarkBtn, "书签导入", () => BookmarkAutoImporter.run());
 
-        refs.linuxdoDedupModeSelect.onchange = (e) => {
+        refs.linuxdoDedupModeSelect.onchange = (e) => { if (e && e.isTrusted === false) return;
             const mode = e.target.value === "allow_duplicates" ? "allow_duplicates" : "strict";
             Storage.set(CONFIG.STORAGE_KEYS.LINUXDO_IMPORT_DEDUP_MODE, mode);
             UI.recomputeExportStats();
@@ -582,7 +582,7 @@ const UIEvents = {
 
         if (refs.exportStatusSourceSelect) {
             refs.exportStatusSourceSelect.value = UI.getExportStatusSource();
-            refs.exportStatusSourceSelect.onchange = (e) => {
+            refs.exportStatusSourceSelect.onchange = (e) => { if (e && e.isTrusted === false) return;
                 const source = e.target.value === "notion" ? "notion" : "local";
                 UI.setExportStatusSource(source);
                 UI.recomputeExportStatusFromNotion();
@@ -595,7 +595,7 @@ const UIEvents = {
             };
         }
         if (refs.recomputeExportStatusBtn) {
-            refs.recomputeExportStatusBtn.onclick = () => {
+            refs.recomputeExportStatusBtn.onclick = (e) => { if (e && e.isTrusted === false) return;
                 const result = UI.recomputeExportStatusFromNotion();
                 UI.renderLedgerSnapshotDiffTip?.(result);
                 if (UI.getExportStatusSource() !== "notion") {
@@ -638,7 +638,7 @@ const UIEvents = {
             tip.textContent = `分歧：本地多记 ${diff.ledgerOnly.length} 项（快照缺失）${stale}；快照多记 ${diff.snapshotOnly.length} 项（本地未记）。对齐仅移除当前列表中本地多记项的账本记录，不删 Notion 内容。`;
         };
         if (refs.alignLedgerToSnapshotBtn) {
-            refs.alignLedgerToSnapshotBtn.onclick = async () => {
+            refs.alignLedgerToSnapshotBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 const diff = UI.computeLedgerSnapshotDiff();
                 UI.renderLedgerSnapshotDiffTip?.(diff);
                 if (!diff.hasSnapshot) {
@@ -695,25 +695,25 @@ const UIEvents = {
         }
         UI.updateExportStatusTip?.();
 
-        refs.bookmarkDedupModeSelect.onchange = (e) => {
+        refs.bookmarkDedupModeSelect.onchange = (e) => { if (e && e.isTrusted === false) return;
             const mode = e.target.value === "allow_duplicates" ? "allow_duplicates" : "strict";
             Storage.set(CONFIG.STORAGE_KEYS.BOOKMARK_IMPORT_DEDUP_MODE, mode);
         };
 
-        refs.aiCategoryAutoDedupCheckbox.onchange = (e) => {
+        refs.aiCategoryAutoDedupCheckbox.onchange = (e) => { if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.AI_CATEGORY_AUTO_DEDUP, !!e.target.checked);
         };
 
-        refs.crossSourceModeSelect.onchange = (e) => {
+        refs.crossSourceModeSelect.onchange = (e) => { if (e && e.isTrusted === false) return;
             const mode = e.target.value === "unified" ? "unified" : "separate";
             Storage.set(CONFIG.STORAGE_KEYS.CROSS_SOURCE_MODE, mode);
         };
 
-        refs.updateCheckBtn.onclick = async () => {
+        refs.updateCheckBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             await UpdateChecker.check({ manual: true });
         };
 
-        refs.updateAutoEnabled.onchange = (e) => {
+        refs.updateAutoEnabled.onchange = (e) => { if (e && e.isTrusted === false) return;
             const enabled = e.target.checked;
             const optionsEl = refs.updateAutoOptions
             optionsEl.style.display = enabled ? "block" : "none";
@@ -730,7 +730,7 @@ const UIEvents = {
             }
         };
 
-        refs.updateIntervalHours.onchange = (e) => {
+        refs.updateIntervalHours.onchange = (e) => { if (e && e.isTrusted === false) return;
             const hours = parseInt(e.target.value, 10) || CONFIG.DEFAULTS.updateCheckIntervalHours;
             Storage.set(CONFIG.STORAGE_KEYS.UPDATE_CHECK_INTERVAL_HOURS, hours);
             if (Storage.get(CONFIG.STORAGE_KEYS.UPDATE_AUTO_CHECK_ENABLED, CONFIG.DEFAULTS.updateAutoCheckEnabled)) {
@@ -842,11 +842,11 @@ const UIEvents = {
 
         // F-UI-32:空状态 CTA 复用加载按钮
         if (refs.bookmarkEmptyLoad) {
-            refs.bookmarkEmptyLoad.onclick = () => refs.loadBookmarksBtn.click();
+            refs.bookmarkEmptyLoad.onclick = (e) => { if (e && e.isTrusted === false) return; return refs.loadBookmarksBtn.onclick(); };
         }
 
         // 加载收藏
-        refs.loadBookmarksBtn.onclick = async () => {
+        refs.loadBookmarksBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const btn = refs.loadBookmarksBtn
             btn.disabled = true;
             btn.innerHTML = '<span class="ldb-spin">🔄</span> 加载中...';
@@ -897,7 +897,7 @@ const UIEvents = {
         // F-02 修复：筛选/参数控件变更即时持久化，避免未点导出丢失
         const bindFilterPersistence = (el, key, parse) => {
             if (!el) return;
-            el.addEventListener("change", () => { Storage.set(key, parse(el)); });
+            el.addEventListener("change", (e) => { if (e && e.isTrusted === false) return; Storage.set(key, parse(el)); });
         };
         const numOr = (el, d) => { const n = parseInt(el.value, 10); return Number.isFinite(n) ? n : d; };
         bindFilterPersistence(refs.onlyFirstCheckbox, CONFIG.STORAGE_KEYS.FILTER_ONLY_FIRST, (el) => !!el.checked);
@@ -913,8 +913,7 @@ const UIEvents = {
         bindFilterPersistence(refs.filterExcludeInput, CONFIG.STORAGE_KEYS.FILTER_EXCLUDE, (el) => el.value.trim());
         bindFilterPersistence(refs.filterMinLenInput, CONFIG.STORAGE_KEYS.FILTER_MINLEN, (el) => numOr(el, CONFIG.DEFAULTS.filterMinLen));
 
-        refs.importBrowserBookmarksBtn.onclick = async () => {
-            const btn = refs.importBrowserBookmarksBtn
+        refs.importBrowserBookmarksBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const source = UI.getActiveBookmarkSource();
             if (source !== "linuxdo") {
                 UI.switchBookmarkSource("linuxdo");
@@ -924,17 +923,13 @@ const UIEvents = {
                     toggle.click();
                 }
             }
-
-            const chatInput = panel.querySelector("#ldb-chat-input");
-            if (chatInput && ChatUI.sendMessage) {
-                // F-UI-33:AI 忙时不再给出误导性「正在导入」反馈
+            if (ChatUI && typeof ChatUI.sendMessage === "function") {
                 if (ChatState.isProcessing) {
                     UI.showStatus("AI 正在处理上一条指令，请稍候再试", "info");
                     return;
                 }
                 UI.showStatus("正在导入浏览器书签，请耐心等待...", "info");
-                chatInput.value = "导入浏览器书签";
-                ChatUI.sendMessage();
+                ChatUI.sendMessage("导入浏览器书签");
             } else {
                 UI.showStatus("AI 面板未就绪，请稍后重试", "error");
             }
@@ -948,7 +943,7 @@ const UIEvents = {
         };
         syncUndoOrganizeBtn();
         if (refs.organizeBookmarksBtn) {
-            refs.organizeBookmarksBtn.onclick = async () => {
+            refs.organizeBookmarksBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 if (!BookmarkBridge.isExtensionAvailable()) {
                     UI.showStatus("书签整理需要 LD-Notion 书签桥接扩展（用户脚本模式无浏览器书签写权限）", "error");
                     return;
@@ -1137,7 +1132,7 @@ const UIEvents = {
         }
 
         // 输入框自动保存
-        refs.apiKeyInput.onchange = async (e) => {
+        refs.apiKeyInput.onchange = async (e) => { if (e && e.isTrusted === false) return;
             const value = e.target.value.trim();
             try {
                 if (value) {
@@ -1151,7 +1146,7 @@ const UIEvents = {
             updateExportButtonState();
             UI.updateExportTargetSummary();
         };
-        refs.databaseIdInput.onchange = (e) => {
+        refs.databaseIdInput.onchange = (e) => { if (e && e.isTrusted === false) return;
             UICommandService.execute("apply_workspace_selection", { selectedValue: `database:${e.target.value.trim()}` }).catch((error) => {
                 console.warn("[LD-Notion] 保存数据库 ID 失败:", error);
                 UI.showStatus(`保存数据库 ID 失败: ${error?.message || error}`, "error");
@@ -1183,7 +1178,7 @@ const UIEvents = {
             tip.style.color = "var(--ldb-ui-success)";
         };
 
-        refs.refreshWorkspaceBtn.onclick = async () => {
+        refs.refreshWorkspaceBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const apiKey = NotionOAuth.getAccessToken(refs.apiKeyInput.value.trim());
             const refreshBtn = refs.refreshWorkspaceBtn
             const workspaceTip = refs.workspaceTip
@@ -1232,7 +1227,7 @@ const UIEvents = {
         };
 
         if (refs.viewRefreshWorkspaceBtn) {
-            refs.viewRefreshWorkspaceBtn.onclick = async () => {
+            refs.viewRefreshWorkspaceBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 const apiKey = NotionOAuth.getAccessToken(refs.apiKeyInput.value.trim());
                 if (!apiKey) {
                     UI.showStatus(MSG.NO_NOTION_KEY, "error");
@@ -1249,7 +1244,7 @@ const UIEvents = {
         }
 
         if (refs.viewGenerateWorkspaceInsightBtn) {
-            refs.viewGenerateWorkspaceInsightBtn.onclick = async () => {
+            refs.viewGenerateWorkspaceInsightBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 try {
                     await UI.generateWorkspaceInsight();
                 } catch (error) {
@@ -1259,7 +1254,7 @@ const UIEvents = {
         }
 
         if (refs.viewCopyWorkspaceReportBtn) {
-            refs.viewCopyWorkspaceReportBtn.onclick = async () => {
+            refs.viewCopyWorkspaceReportBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 try {
                     await UI.copyWorkspaceInsightReport();
                 } catch (error) {
@@ -1269,7 +1264,7 @@ const UIEvents = {
         }
 
         if (refs.viewDownloadWorkspaceReportBtn) {
-            refs.viewDownloadWorkspaceReportBtn.onclick = async () => {
+            refs.viewDownloadWorkspaceReportBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 try {
                     await UI.downloadWorkspaceInsightReport();
                 } catch (error) {
@@ -1279,7 +1274,7 @@ const UIEvents = {
         }
 
         if (refs.viewDownloadWorkspacePackageBtn) {
-            refs.viewDownloadWorkspacePackageBtn.onclick = async () => {
+            refs.viewDownloadWorkspacePackageBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 try {
                     await UI.downloadWorkspaceCollaborationPackage();
                 } catch (error) {
@@ -1289,7 +1284,7 @@ const UIEvents = {
         }
 
         if (refs.viewSaveWorkspacePackageBtn) {
-            refs.viewSaveWorkspacePackageBtn.onclick = async () => {
+            refs.viewSaveWorkspacePackageBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 // F-UI-22:loading 态 + 重入保护(与 generateWorkspaceInsight 模式一致)
                 if (refs.viewSaveWorkspacePackageBtn.disabled) return;
                 const originalText = refs.viewSaveWorkspacePackageBtn.textContent;
@@ -1307,7 +1302,7 @@ const UIEvents = {
         }
 
         if (refs.viewSaveWorkspaceReportBtn) {
-            refs.viewSaveWorkspaceReportBtn.onclick = async () => {
+            refs.viewSaveWorkspaceReportBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 // F-UI-22:loading 态 + 重入保护
                 if (refs.viewSaveWorkspaceReportBtn.disabled) return;
                 const originalText = refs.viewSaveWorkspaceReportBtn.textContent;
@@ -1325,7 +1320,7 @@ const UIEvents = {
         }
 
         if (refs.viewSaveWorkspaceCandidatesBtn) {
-            refs.viewSaveWorkspaceCandidatesBtn.onclick = async () => {
+            refs.viewSaveWorkspaceCandidatesBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 // F-UI-22:loading 态 + 重入保护
                 if (refs.viewSaveWorkspaceCandidatesBtn.disabled) return;
                 const originalText = refs.viewSaveWorkspaceCandidatesBtn.textContent;
@@ -1343,7 +1338,7 @@ const UIEvents = {
         }
 
         if (refs.viewSyncNowBtn) {
-            refs.viewSyncNowBtn.onclick = async () => {
+            refs.viewSyncNowBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
                 try {
                     await UI.runUnifiedSyncNow();
                 } catch (error) {
@@ -1353,7 +1348,7 @@ const UIEvents = {
         }
 
         // 从工作区选择页面/数据库
-        refs.workspaceSelect.onchange = (e) => {
+        refs.workspaceSelect.onchange = (e) => { if (e && e.isTrusted === false) return;
             const selected = e.target.value;
             if (selected) {
                 const [type, id] = selected.split(":");

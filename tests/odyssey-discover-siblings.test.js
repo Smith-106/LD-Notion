@@ -57,10 +57,11 @@ describe("S_DISCOVER 兄弟缺陷修复验证 (DISC-01 / DISC-02 / DISC-03)", ()
             expect(sendSpy).not.toHaveBeenCalled();
             expect(input.value).toBe("");
 
-            // 可信点击使用静态白名单命令而非被篡改的 data-cmd
+            // 可信点击直传闭包静态白名单命令而非被篡改的 data-cmd，且不经 DOM 输入框中转（F-10）
             fakeChips[0].onclick({ isTrusted: true });
             expect(sendSpy).toHaveBeenCalledTimes(1);
-            expect(input.value).toBe(AI_WELCOME_ENTRY_POINTS.chips[0].command);
+            expect(sendSpy).toHaveBeenCalledWith(AI_WELCOME_ENTRY_POINTS.chips[0].command);
+            expect(input.value).toBe("");
         } finally {
             NotionSiteUI.panel = origPanel;
         }

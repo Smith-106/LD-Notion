@@ -54,6 +54,20 @@ const AIWelcomeUI = {
 
 // ===========================================
 const ChatUI = {
+    _root: null,
+
+    // F-10: 优先在已挂载面板容器内查询，消除文档级 document.querySelector("#ldb-chat-*") DOM 遮蔽面
+    _q: (selector) => {
+        const root = ChatUI._root;
+        if (root && root.isConnected !== false && typeof root.querySelector === "function") {
+            const scoped = root.querySelector(selector);
+            if (scoped) return scoped;
+        }
+        return typeof document !== "undefined" && typeof document.querySelector === "function"
+            ? document.querySelector(selector)
+            : null;
+    },
+
     // HTML 转义函数，防止 XSS 攻击
     escapeHtml: (text) => {
         const div = document.createElement('div');
@@ -74,7 +88,7 @@ const ChatUI = {
     // 增量更新最后一个气泡 DOM（PERF-006）。
     // 返回 true 表示已成功 patch，false 表示需要回退到全量 renderMessages。
     _patchLastBubble: () => {
-        const container = document.querySelector("#ldb-chat-messages");
+        const container = ChatUI._q("#ldb-chat-messages");
         if (!container) return false;
         const bubbles = container.querySelectorAll(".ldb-chat-message");
         if (bubbles.length !== ChatState().messages.length) return false;
@@ -100,23 +114,19 @@ const ChatUI = {
 
     // 渲染消息列表
     renderMessages: () => {
-        const container = document.querySelector("#ldb-chat-messages");
+        const container = ChatUI._q("#ldb-chat-messages");
         if (!container) return;
 
         if (ChatState().messages.length === 0) {
             const personaName = Storage.get(CONFIG.STORAGE_KEYS.AGENT_PERSONA_NAME, CONFIG.DEFAULTS.agentPersonaName);
             container.innerHTML = AIWelcomeUI.render(personaName);
-            // 绑定 chip 点击：校验 e.isTrusted 并仅使用闭包内静态命令白名单，阻断 Light DOM 篡改 data-cmd 伪造触发
+            // 绑定 chip 点击：校验 e.isTrusted 并直传闭包内静态命令，不再经共享 DOM 输入框中转（F-10）
             container.querySelectorAll(".ldb-chat-chip").forEach((chip, index) => {
                 const staticCmd = AI_WELCOME_ENTRY_POINTS.chips[index]?.command || "";
                 chip.onclick = (e) => {
                     if (e && e.isTrusted === false) return;
                     if (!staticCmd) return;
-                    const input = document.querySelector("#ldb-chat-input");
-                    if (input) {
-                        input.value = staticCmd;
-                        ChatUI.sendMessage();
-                    }
+                    ChatUI.sendMessage(staticCmd);
                 };
             });
             return;
@@ -144,13 +154,14 @@ const ChatUI = {
         container.scrollTop = container.scrollHeight;
     },
 
-    // 发送消息
-    sendMessage: async () => {
-        const input = document.querySelector("#ldb-chat-input");
-        const sendBtn = document.querySelector("#ldb-chat-send");
-        if (!input) return;
+    // 发送消息（F-10: 支持显式直传静态指令 explicitMessage，绕开 DOM 输入框遮蔽）
+    sendMessage: async (explicitMessage) => {
+        const input = ChatUI._q("#ldb-chat-input");
+        const sendBtn = ChatUI._q("#ldb-chat-send");
+        const hasExplicit = typeof explicitMessage === "string" && explicitMessage.trim().length > 0;
+        if (!hasExplicit && !input) return;
 
-        const message = input.value.trim();
+        const message = hasExplicit ? explicitMessage.trim() : input.value.trim();
         if (!message || ChatState().isProcessing) return;
 
         // 禁用输入区域
@@ -160,9 +171,10 @@ const ChatUI = {
         // P4 收敛(c03): 状态变更(存储写入/渲染)纳入 try —— 此前抛错会跳过 finally,
         // 输入框与发送按钮永久禁用、isProcessing 永久 true
         try {
-            // 清空输入框
-            input.value = "";
-            input.style.height = "auto";
+            if (!hasExplicit && input) {
+                input.value = "";
+                if (input.style) input.style.height = "auto";
+            }
 
             // 添加用户消息
             ChatState().addMessage("user", message);
@@ -195,7 +207,7 @@ const ChatUI = {
     // 绑定事件
     bindEvents: () => {
         // 发送按钮
-        const sendBtn = document.querySelector("#ldb-chat-send");
+        const sendBtn = ChatUI._q("#ldb-chat-send");
         if (sendBtn) {
             sendBtn.onclick = (e) => {
                 if (e && e.isTrusted === false) return;
@@ -204,7 +216,7 @@ const ChatUI = {
         }
 
         // Enter 发送
-        const input = document.querySelector("#ldb-chat-input");
+        const input = ChatUI._q("#ldb-chat-input");
         if (input) {
             input.onkeydown = (e) => {
                 // 阻止事件冒泡到 Notion
@@ -231,7 +243,7 @@ const ChatUI = {
         }
 
         // 清空对话
-        const clearBtn = document.querySelector("#ldb-chat-clear");
+        const clearBtn = ChatUI._q("#ldb-chat-clear");
         if (clearBtn) {
             clearBtn.onclick = async (e) => {
                 if (e && e.isTrusted === false) return;
@@ -247,10 +259,11 @@ const ChatUI = {
             };
         }
 
-        // F-03 修复：批量分类暂停/取消控制（三面板共享 ChatUI 在此统一绑定）
-        const classifyPauseBtn = document.querySelector("#ldb-classify-pause");
+        // F-03/F-10 修复：批量分类暂停/取消控制（补齐 e.isTrusted 守卫）
+        const classifyPauseBtn = ChatUI._q("#ldb-classify-pause");
         if (classifyPauseBtn) {
-            classifyPauseBtn.onclick = () => {
+            classifyPauseBtn.onclick = (e) => {
+                if (e && e.isTrusted === false) return;
                 if (AIClassifier().isPaused) {
                     AIClassifier().resume();
                     classifyPauseBtn.textContent = "⏸️ 暂停分类";
@@ -260,7 +273,7 @@ const ChatUI = {
                 }
             };
         }
-        const classifyCancelBtn = document.querySelector("#ldb-classify-cancel");
+        const classifyCancelBtn = ChatUI._q("#ldb-classify-cancel");
         if (classifyCancelBtn) {
             classifyCancelBtn.onclick = async (e) => {
                 if (e && e.isTrusted === false) return;
@@ -277,8 +290,11 @@ const ChatUI = {
         }
     },
 
-    // 初始化
-    init: () => {
+    // 初始化（支持传入面板根容器 root 防止文档级 DOM 遮蔽）
+    init: (root) => {
+        if (root && typeof root.querySelector === "function") {
+            ChatUI._root = root;
+        }
         ChatState().load();
         ChatUI.renderMessages();
         ChatUI.bindEvents();
@@ -298,7 +314,7 @@ on("chat:state-changed", (payload) => {
 
 // 订阅 AIClassifier.reset 事件（Linux.do 与 Notion.so 双站均通过 ai-chat-ui 加载生效）
 on("classifier:reset", () => {
-    const pauseBtn = typeof document !== "undefined" ? document.querySelector("#ldb-classify-pause") : null;
+    const pauseBtn = ChatUI._q("#ldb-classify-pause");
     if (pauseBtn) pauseBtn.textContent = "⏸️ 暂停分类";
 });
 
