@@ -419,7 +419,7 @@ const GenericExporter = {
                     settings.apiKey
                 ),
                 settings,
-                { itemName: meta.title, pageId: settings.parentPageId }
+                { itemName: meta.title, pageId: settings.parentPageId, actor: "user", source: "exporter", trigger: "export" }
             );
         } else {
             const properties = GenericExporter.buildProperties(meta);
@@ -432,7 +432,7 @@ const GenericExporter = {
                     settings.apiKey
                 ),
                 settings,
-                { itemName: meta.title }
+                { itemName: meta.title, actor: "user", source: "exporter", trigger: "export" }
             );
         }
 
@@ -837,7 +837,7 @@ const Exporter = {
                     settings.apiKey
                 ),
                 settings,
-                { itemName: topic.title, pageId: settings.parentPageId }
+                { itemName: topic.title, pageId: settings.parentPageId, actor: "user", source: "exporter", trigger: "export" }
             );
         } else {
             // 创建为数据库条目（默认行为）
@@ -851,7 +851,7 @@ const Exporter = {
                     settings.apiKey
                 ),
                 settings,
-                { itemName: topic.title }
+                { itemName: topic.title, actor: "user", source: "exporter", trigger: "export" }
             );
         }
 

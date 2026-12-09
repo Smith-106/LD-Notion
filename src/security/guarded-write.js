@@ -15,7 +15,10 @@ const GuardedWrite = {
         try {
             return await fn();
         } finally {
-            GuardedWrite._activeContextStack.pop();
+            const idx = GuardedWrite._activeContextStack.lastIndexOf(actorContext);
+            if (idx !== -1) {
+                GuardedWrite._activeContextStack.splice(idx, 1);
+            }
         }
     },
 

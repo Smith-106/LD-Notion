@@ -106,12 +106,15 @@ const ChatUI = {
         if (ChatState().messages.length === 0) {
             const personaName = Storage.get(CONFIG.STORAGE_KEYS.AGENT_PERSONA_NAME, CONFIG.DEFAULTS.agentPersonaName);
             container.innerHTML = AIWelcomeUI.render(personaName);
-            // 绑定 chip 点击
-            container.querySelectorAll(".ldb-chat-chip").forEach(chip => {
-                chip.onclick = () => {
+            // 绑定 chip 点击：校验 e.isTrusted 并仅使用闭包内静态命令白名单，阻断 Light DOM 篡改 data-cmd 伪造触发
+            container.querySelectorAll(".ldb-chat-chip").forEach((chip, index) => {
+                const staticCmd = AI_WELCOME_ENTRY_POINTS.chips[index]?.command || "";
+                chip.onclick = (e) => {
+                    if (e && e.isTrusted === false) return;
+                    if (!staticCmd) return;
                     const input = document.querySelector("#ldb-chat-input");
                     if (input) {
-                        input.value = chip.getAttribute("data-cmd");
+                        input.value = staticCmd;
                         ChatUI.sendMessage();
                     }
                 };

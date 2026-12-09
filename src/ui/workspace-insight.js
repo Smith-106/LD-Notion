@@ -494,8 +494,10 @@ const WorkspaceInsight = {
             {
                 itemName: "统一候选 schema",
                 databaseId,
+                actor: "user",
                 source: "ui",
                 surface: "workspace-visualization",
+                trigger: "user_requested_write",
                 propertyNames: Object.keys(propsToAdd),
             }
         );
@@ -1353,8 +1355,10 @@ const WorkspaceInsight = {
                 {
                     itemName: packageTitle,
                     pageId: parentPageId,
+                    actor: "user",
                     source: "ui",
                     surface: "workspace-visualization",
+                    trigger: "user_requested_write",
                 }
             );
         } else {
@@ -1377,8 +1381,10 @@ const WorkspaceInsight = {
                 {
                     itemName: packageTitle,
                     databaseId,
+                    actor: "user",
                     source: "ui",
                     surface: "workspace-visualization",
+                    trigger: "user_requested_write",
                 }
             );
         }
@@ -1432,8 +1438,10 @@ const WorkspaceInsight = {
                 {
                     itemName: reportTitle,
                     pageId: parentPageId,
+                    actor: "user",
                     source: "ui",
                     surface: "workspace-visualization",
+                    trigger: "user_requested_write",
                 }
             );
         } else {
@@ -1456,8 +1464,10 @@ const WorkspaceInsight = {
                 {
                     itemName: reportTitle,
                     databaseId,
+                    actor: "user",
                     source: "ui",
                     surface: "workspace-visualization",
+                    trigger: "user_requested_write",
                 }
             );
         }
@@ -1538,8 +1548,10 @@ const WorkspaceInsight = {
                         {
                             itemName: candidateTitle,
                             pageId: parentPageId,
+                            actor: "user",
                             source: "ui",
                             surface: "workspace-visualization",
+                            trigger: "user_requested_write",
                         }
                     );
                 } else {
@@ -1558,8 +1570,10 @@ const WorkspaceInsight = {
                         {
                             itemName: candidateTitle,
                             databaseId: exportState.databaseId,
+                            actor: "user",
                             source: "ui",
                             surface: "workspace-visualization",
+                            trigger: "user_requested_write",
                         }
                     );
                 }

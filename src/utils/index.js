@@ -172,7 +172,8 @@ const Utils = {
             if (text) return text;
         }
 
-        const avatar = document.querySelector("img.avatar");
+        // 仅探测当前用户顶栏头像，避免无作用域 img.avatar 误命中帖子作者头像并短路 /session/current.json 兜底
+        const avatar = document.querySelector(".d-header .current-user img.avatar, #current-user img.avatar");
         if (avatar) {
             const alt = (avatar.getAttribute("alt") || "").trim();
             if (alt) return alt;

@@ -1069,6 +1069,7 @@ compound 格式（仅当 intent 为 compound 时使用）：
         extract_to_database: "createDatabase",
         generate_pages: "agentTask",
         bookmark_import: "createDatabasePage",
+        template_output: "appendBlocks",
     }),
 
     _executeGuardedIntentAction: async (guardOperation, intentName, intentResult, runAction) => {
@@ -1134,7 +1135,11 @@ compound 格式（仅当 intent 为 compound 时使用）：
                     if (typeof handler !== "function") {
                         throw new Error(`未实现的意图处理器: ${handlerName}`);
                     }
-                    if (writeGuardOp) {
+                    const needsWriteGuard = writeGuardOp && (
+                        intent !== "template_output"
+                        || Boolean(intentResult?.params?.page_name || intentResult?.params?.page_id)
+                    );
+                    if (needsWriteGuard) {
                         return await AIAssistant._executeGuardedIntentAction(
                             writeGuardOp,
                             intent,

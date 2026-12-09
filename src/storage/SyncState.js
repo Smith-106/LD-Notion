@@ -22,6 +22,7 @@ const SyncStateV2 = {
     _saveTimerId: null,
     _savePending: false,
     _dirty: false,
+    _emitOnFlush: false,
     OUTCOMES: Object.freeze(["idle", "running", "success", "partial", "error"]),
 
     /**
@@ -221,7 +222,7 @@ const SyncStateV2 = {
         this._saveTimerId = null;
         this._savePending = false;
         if (!this._dirty) return;
-        const shouldEmit = this._emitOnFlush !== false;
+        const shouldEmit = this._emitOnFlush === true;
         this._dirty = false;
         this._emitOnFlush = false;
         // 3/3 共识(dsf+glm+qwen): 远端变更已将 _cache 置 null 时不得写出 JSON.stringify(null)
@@ -440,6 +441,7 @@ if (typeof GM_addValueChangeListener === "function") {
             // 本地待写状态已陈旧(LWW), 直接丢弃。
             SyncStateV2._cache = null;
             SyncStateV2._dirty = false;
+            SyncStateV2._emitOnFlush = false;
             SyncStateV2._savePending = false;
             if (SyncStateV2._saveTimerId !== null && SyncStateV2._saveTimerId !== undefined) {
                 globalThis.clearTimeout?.(SyncStateV2._saveTimerId);
