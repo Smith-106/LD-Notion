@@ -908,14 +908,15 @@ const Exporter = {
         // 随后并发 acquireLease 的写-复读仲裁存在 TOCTOU 残留(后写者复读到自己) → 同 tab
         // 双 worker 并发写 Notion。JS 单线程下检查与置位之间无交错点。
         SyncLock.isExporting = true;
-        let lease = null;
+        let activeLease = null;
         let activeRenewTimer = null;
         let batchStarted = false;
         const results = { success: [], failed: [], skipped: [] };
         const remaining = [];
         try {
             Exporter.reset();
-            lease = await SyncLock.acquireLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE);
+            const lease = await SyncLock.acquireLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE);
+            activeLease = lease;
             if (!lease) {
                 return {
                     success: [],
@@ -1067,7 +1068,8 @@ const Exporter = {
             if (activeRenewTimer !== null) {
                 clearInterval(activeRenewTimer);
             }
-            if (lease) {
+            if (activeLease) {
+                const lease = activeLease;
                 try { SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease); } catch (e) { console.warn("[LD-Notion] releaseLease 异常:", e); }
             }
             SyncLock.isExporting = false;
