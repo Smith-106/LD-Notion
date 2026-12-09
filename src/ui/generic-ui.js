@@ -201,7 +201,8 @@ const GenericUI = {
         btn.innerHTML = "📎";
         btn.title = "导出到 Notion";
         btn.setAttribute("aria-label", "导出到 Notion");
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             if (GenericUI.isExporting) return;
             GenericUI.togglePanel();
         });
@@ -382,19 +383,18 @@ const GenericUI = {
         // 绑定事件
         GenericUI.bindEvents();
 
-        // 初始化导出目标 UI
+        // 初始化导出目标 UI（延迟至用户实际打开面板再加载工作区目标列表，
+        // 避免任意第三方网页在页面加载即读取用户 Notion 数据库/页面标题与 UUID）
         panel.querySelector("#gclip-export-type").value = exportType;
         panel.querySelector("#gclip-target-label").textContent = exportType === "page" ? "父页面" : "数据库";
         panel.querySelector("#gclip-target-id").value = targetId;
-
-        const apiKeyForInit = NotionOAuth.getAccessToken();
-        GenericUI.loadTargetOptionsFromCache(apiKeyForInit);
-        if (apiKeyForInit) {
-            GenericUI.refreshWorkspaceTargets(apiKeyForInit, true);
-        }
+        GenericUI._targetsLoaded = false;
         NotionOAuth.syncApiKeyInputs();
         return panel;
     },
+
+    // 拒绝页面脚本合成的不可信事件（isTrusted === false）；单测无 event 桩时放行
+    _isUntrustedEvent: (event) => Boolean(event && event.isTrusted === false),
 
     updateTargetSelectOptions: (databases = [], pages = []) => {
         const panel = GenericUI.panel;
@@ -565,7 +565,8 @@ const GenericUI = {
         });
 
         // 刷新工作区目标列表
-        panel.querySelector("#gclip-refresh-workspace").addEventListener("click", async () => {
+        panel.querySelector("#gclip-refresh-workspace").addEventListener("click", async (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             try {
                 const keyInput = panel.querySelector("#gclip-api-key-input").value.trim();
                 const apiKey = NotionOAuth.getAccessToken(keyInput);
@@ -584,7 +585,8 @@ const GenericUI = {
         });
 
         // 保存 API Key（从面板内密码输入框读取，避免使用可被宿主页面拦截的 prompt()）
-        panel.querySelector("#gclip-save-api-key").addEventListener("click", async () => {
+        panel.querySelector("#gclip-save-api-key").addEventListener("click", async (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             const key = panel.querySelector("#gclip-api-key-input").value.trim();
             if (key) {
                 try {
@@ -602,7 +604,8 @@ const GenericUI = {
 
         // F-UI-08:Obsidian 配置保存/测试(本站直接配置,不再要求跳转 Linux.do 页面)
         const obsStatusEl = panel.querySelector("#gclip-obs-status");
-        panel.querySelector("#gclip-save-obs").addEventListener("click", async () => {
+        panel.querySelector("#gclip-save-obs").addEventListener("click", async (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             const url = panel.querySelector("#gclip-obs-url").value.trim();
             const key = panel.querySelector("#gclip-obs-key").value.trim();
             const dir = panel.querySelector("#gclip-obs-dir").value.trim();
@@ -628,7 +631,8 @@ const GenericUI = {
             obsStatusEl.textContent = "✅ Obsidian 配置已保存";
             obsStatusEl.style.color = "var(--ldb-ui-success)";
         });
-        panel.querySelector("#gclip-test-obs").addEventListener("click", async () => {
+        panel.querySelector("#gclip-test-obs").addEventListener("click", async (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             const url = panel.querySelector("#gclip-obs-url").value.trim();
             const key = panel.querySelector("#gclip-obs-key").value.trim()
                 || Storage.get(CONFIG.STORAGE_KEYS.OBS_API_KEY, "");
@@ -650,7 +654,8 @@ const GenericUI = {
         });
 
         // 保存配置
-        panel.querySelector("#gclip-save-settings").addEventListener("click", async () => {
+        panel.querySelector("#gclip-save-settings").addEventListener("click", async (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             // 仅当用户主动输入了新 key 时才更新（不从 DOM 预填，防止泄漏）
             const liveKey = panel.querySelector("#gclip-api-key-input").value.trim();
             if (liveKey) {
@@ -728,7 +733,8 @@ const GenericUI = {
         }
 
         // 显示设置（不在 DOM 中预填 API Key，防止第三方页面读取）
-        panel.querySelector("#gclip-show-settings").addEventListener("click", () => {
+        panel.querySelector("#gclip-show-settings").addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             const settings = panel.querySelector("#gclip-settings");
             const showing = settings.style.display === "none";
             if (showing) {
@@ -751,23 +757,27 @@ const GenericUI = {
         });
 
         // 导出按钮
-        panel.querySelector("#gclip-export").addEventListener("click", () => {
+        panel.querySelector("#gclip-export").addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             GenericUI.doExport();
         });
 
         // v3.16.0: 存为本地文件（知乎 / linux.do 话题页 / 通用页同口径经 PageFileExporter；
         // 纯本地写不经 Guard，与书签备份/工作区报告下载先例同口径；成功同样落 clipper 账本）
-        panel.querySelector("#gclip-save-file").addEventListener("click", () => {
+        panel.querySelector("#gclip-save-file").addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             GenericUI.saveCurrentPageToFile();
         });
 
         // v3.16.0: 发布到 linux.do（仅 linux.do 域名可用；Guard + 二次确认 + 审计）
-        panel.querySelector("#gclip-publish").addEventListener("click", () => {
+        panel.querySelector("#gclip-publish").addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             GenericUI.publishCurrentPageToLinuxDo();
         });
 
         // 导出到 Obsidian
-        panel.querySelector("#gclip-obs-export").addEventListener("click", async () => {
+        panel.querySelector("#gclip-obs-export").addEventListener("click", async (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             if (GenericUI.isExporting) return;
             GenericUI.isExporting = true;
 
@@ -1096,6 +1106,14 @@ const GenericUI = {
             GenericUI._cancelPendingClose = null;
         }
         if (shouldShow) {
+            if (!GenericUI._targetsLoaded) {
+                GenericUI._targetsLoaded = true;
+                const apiKeyForOpen = NotionOAuth.getAccessToken();
+                GenericUI.loadTargetOptionsFromCache(apiKeyForOpen);
+                if (apiKeyForOpen) {
+                    GenericUI.refreshWorkspaceTargets(apiKeyForOpen, true);
+                }
+            }
             GenericUI.panel.style.display = "block";
             GenericUI.panel.setAttribute("aria-expanded", "true");
             // 触发 reflow 使 transition 生效

@@ -266,7 +266,10 @@ const NotionAPI = {
             const notFoundHint = response.status === 404
                 ? "。该资源对当前集成不可见：OAuth 用户请重新授权并勾选其所在页面（或在该资源页 ••• → 连接 → 勾选本集成）；也可从工作区下拉选择集成可见的资源；并确认未删除、同一工作区"
                 : "";
-            throw ErrorModel.annotateError(new Error(`Notion API 错误: ${result.message || response.status}${notFoundHint}`));
+            const apiError = new Error(`Notion API 错误: ${result.message || response.status}${notFoundHint}`);
+            apiError.statusCode = response.status;
+            if (result?.code) apiError.notionCode = String(result.code);
+            throw ErrorModel.annotateError(apiError);
         };
 
         try {
@@ -291,6 +294,114 @@ const NotionAPI = {
         }
     },
 
+    // 统一数据库属性初始化核心：原型污染防护 + 属性类型冲突校验 + OperationGuard 守卫 + 认证终态透传
+    _ensureDatabaseProperties: async (databaseId, apiKey, requiredProperties, options = {}) => {
+        try {
+            const database = await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
+            const existingProps = (database && database.properties) || {};
+            const propsToAdd = Object.create(null);
+            const propsToUpdate = Object.create(null);
+            const typeConflicts = [];
+
+            for (const [name, { typeName, schema }] of Object.entries(requiredProperties || {})) {
+                const existingProp = Object.prototype.hasOwnProperty.call(existingProps, name)
+                    ? existingProps[name]
+                    : null;
+
+                if (!existingProp) {
+                    if (typeName === "title") {
+                        const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop && prop.type === "title");
+                        if (existingTitle && existingTitle[0] !== name) {
+                            propsToUpdate[existingTitle[0]] = { name };
+                        }
+                    } else {
+                        propsToAdd[name] = schema;
+                    }
+                } else if (existingProp.type !== typeName) {
+                    typeConflicts.push({
+                        name,
+                        expected: typeName,
+                        actual: existingProp.type,
+                    });
+                }
+            }
+
+            if (typeConflicts.length > 0) {
+                const conflictDetails = typeConflicts.map(c =>
+                    `「${c.name}」期望 ${c.expected}，实际 ${c.actual}`
+                ).join("；");
+                const conflictMsg = `属性类型冲突: ${conflictDetails}。请手动修改这些属性的类型后重试。`;
+                return {
+                    success: false,
+                    message: conflictMsg,
+                    error: conflictMsg,
+                };
+            }
+
+            const allChanges = Object.assign(Object.create(null), propsToAdd, propsToUpdate);
+            const addedKeys = Object.keys(propsToAdd);
+            const renamedKeys = Object.keys(propsToUpdate);
+
+            if (Object.keys(allChanges).length === 0) {
+                return {
+                    success: true,
+                    message: options.alreadyConfiguredMessage || "所有属性已正确配置，无需更新",
+                    added: [],
+                    renamed: [],
+                };
+            }
+
+            const guard = options.guard
+                || (typeof NotionAPI._operationGuardAccessor === "function" ? NotionAPI._operationGuardAccessor() : null);
+            if (guard && typeof guard.canExecute === "function" && !guard.canExecute("updateDatabase")) {
+                const deniedReason = "权限不足：无法修改数据库结构（需 level≥1）";
+                if (typeof options.onDenied === "function") {
+                    options.onDenied({ databaseId, changes: Object.keys(allChanges), reason: deniedReason });
+                } else if (typeof guard.auditDenied === "function") {
+                    guard.auditDenied("updateDatabase", {
+                        databaseId,
+                        actor: options.actor || "user",
+                        source: options.source || "api",
+                        changes: Object.keys(allChanges),
+                    }, { phase: "precheck", reason: deniedReason });
+                }
+                return {
+                    success: false,
+                    message: deniedReason,
+                    error: deniedReason,
+                };
+            }
+
+            await NotionAPI.request("PATCH", `/databases/${databaseId}`, {
+                properties: allChanges,
+            }, apiKey);
+
+            if (typeof options.onSuccess === "function") {
+                options.onSuccess({ databaseId, added: addedKeys, renamed: renamedKeys });
+            }
+
+            let message = "";
+            if (addedKeys.length > 0) message += `已添加 ${addedKeys.length} 个属性`;
+            if (renamedKeys.length > 0) message += `${addedKeys.length > 0 ? "，" : ""}已重命名 ${renamedKeys.length} 个属性`;
+
+            return {
+                success: true,
+                message,
+                added: addedKeys,
+                renamed: renamedKeys,
+            };
+        } catch (error) {
+            const errMsg = error && error.message ? error.message : String(error);
+            return {
+                success: false,
+                message: errMsg,
+                error: errMsg,
+                isAuthTerminal: !!(error && error.isAuthTerminal === true),
+                authCode: (error && error.authCode) || undefined,
+            };
+        }
+    },
+
     // 自动设置数据库属性
     setupDatabaseProperties: async (databaseId, apiKey) => {
         // 定义所需的属性结构（名称 -> { 类型名, schema }）
@@ -305,79 +416,10 @@ const NotionAPI = {
             "浏览数": { typeName: "number", schema: { number: { format: "number" } } },
             "点赞数": { typeName: "number", schema: { number: { format: "number" } } },
         };
-
-        try {
-            // 获取当前数据库结构
-            const database = await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
-            const existingProps = database.properties || {};
-
-            // 分析属性状态
-            const propsToAdd = {};
-            const propsToUpdate = {};
-            const typeConflicts = [];
-
-            for (const [name, { typeName, schema }] of Object.entries(requiredProperties)) {
-                const existingProp = existingProps[name];
-
-                if (!existingProp) {
-                    // 属性不存在
-                    if (typeName === "title") {
-                        // 特殊处理：title 属性需要重命名现有的
-                        const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop.type === "title");
-                        if (existingTitle && existingTitle[0] !== name) {
-                            propsToUpdate[existingTitle[0]] = { name: name };
-                        }
-                    } else {
-                        propsToAdd[name] = schema;
-                    }
-                } else if (existingProp.type !== typeName) {
-                    // 属性存在但类型不匹配
-                    typeConflicts.push({
-                        name,
-                        expected: typeName,
-                        actual: existingProp.type
-                    });
-                }
-                // 如果属性存在且类型匹配，无需处理
-            }
-
-            // 如果有类型冲突，返回错误信息
-            if (typeConflicts.length > 0) {
-                const conflictDetails = typeConflicts.map(c =>
-                    `"${c.name}": 期望 ${c.expected}，实际 ${c.actual}`
-                ).join("; ");
-                return {
-                    success: false,
-                    error: `属性类型不匹配: ${conflictDetails}。请手动修改这些属性的类型，或删除后重新运行自动设置。`
-                };
-            }
-
-            const allChanges = { ...propsToAdd, ...propsToUpdate };
-
-            if (Object.keys(allChanges).length === 0) {
-                return { success: true, message: "所有属性已正确配置，无需更新" };
-            }
-
-            // 更新数据库
-            await NotionAPI.request("PATCH", `/databases/${databaseId}`, {
-                properties: allChanges
-            }, apiKey);
-
-            const addedCount = Object.keys(propsToAdd).length;
-            const renamedCount = Object.keys(propsToUpdate).length;
-            let message = "";
-            if (addedCount > 0) message += `已添加 ${addedCount} 个属性`;
-            if (renamedCount > 0) message += `${addedCount > 0 ? "，" : ""}已重命名 ${renamedCount} 个属性`;
-
-            return {
-                success: true,
-                message: message,
-                added: Object.keys(propsToAdd),
-                renamed: Object.keys(propsToUpdate)
-            };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
+        return NotionAPI._ensureDatabaseProperties(databaseId, apiKey, requiredProperties, {
+            source: "linuxdo-export",
+            alreadyConfiguredMessage: "所有属性已正确配置，无需更新",
+        });
     },
 
     // 创建数据库页面（帖子记录）

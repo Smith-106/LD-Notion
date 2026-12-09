@@ -47,34 +47,47 @@ _buildPageCoverPayload: (coverUrl) => {
  */
 _buildPropertyValuePayload: (type, value) => {
     switch (type) {
+        case "title":
+            return { title: [{ type: "text", text: { content: String(value ?? "").slice(0, 2000) } }] };
         case "rich_text":
-            return { rich_text: [{ type: "text", text: { content: String(value || "") } }] };
-        case "select":
-            return value ? { select: { name: String(value) } } : { select: null };
+            return { rich_text: [{ type: "text", text: { content: String(value || "").slice(0, 2000) } }] };
+        case "select": {
+            const name = value !== undefined && value !== null ? String(value).trim().slice(0, 100) : "";
+            return name ? { select: { name } } : { select: null };
+        }
         case "multi_select":
-            return { multi_select: (Array.isArray(value) ? value : [value]).filter(Boolean).map(v => ({ name: String(v) })) };
+            return {
+                multi_select: (Array.isArray(value) ? value : [value])
+                    .map(v => String(v || "").trim())
+                    .filter(Boolean)
+                    .map(v => ({ name: v.slice(0, 100) }))
+            };
         case "number": {
             // P4 收敛(c04): Number("abc")→NaN 会被序列化为 null 静默清空属性 —— 与 schema.js 同口径拒非有限数
             if (value == null || value === "") return { number: null };
             const num = Number(value);
-            return { number: Number.isFinite(num) ? num : null };
+            return { number: Number.isFinite(num) && Math.abs(num) <= 1e15 ? num : null };
         }
         case "checkbox":
             // P4 收敛(c04 2/3): Boolean("false")===true —— 与 schema.js 同口径严格真值
             return { checkbox: value === true || value === 1 || String(value).trim().toLowerCase() === "true" };
         case "date":
-            return value ? { date: { start: String(value) } } : { date: null };
+            return value ? { date: { start: String(value).trim() } } : { date: null };
         case "url":
             // P4 收敛(c04 2/3): 与 schema.js S-07 同口径 —— 拒 javascript:/data:/内网/169.254
             return value && UrlValidator.validatePageExternalUrl(String(value).trim())
-                ? { url: String(value).trim() }
+                ? { url: String(value).trim().slice(0, 2000) }
                 : { url: null };
-        case "email":
-            return value ? { email: String(value) } : { email: null };
-        case "phone_number":
-            return value ? { phone_number: String(value) } : { phone_number: null };
+        case "email": {
+            const email = value !== undefined && value !== null ? String(value).trim().slice(0, 2000) : "";
+            return email ? { email } : { email: null };
+        }
+        case "phone_number": {
+            const phone = value !== undefined && value !== null ? String(value).trim().slice(0, 2000) : "";
+            return phone ? { phone_number: phone } : { phone_number: null };
+        }
         default:
-            return { rich_text: [{ type: "text", text: { content: String(value || "") } }] };
+            return { rich_text: [{ type: "text", text: { content: String(value || "").slice(0, 2000) } }] };
     }
 },
 

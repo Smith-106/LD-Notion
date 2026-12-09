@@ -1056,4 +1056,9 @@ const UndoManager = {
 // ISS-20260728-018 (OBS-002): 业务批量操作结构化 trace —— 泛化 AgentTrace 模式到非 AI 路径
 const { BatchTrace } = require("./BatchTrace");
 
+// 无循环依赖注入：向 NotionAPI 提供 OperationGuard 访问器，使 _ensureDatabaseProperties 始终受权限守卫保护
+if (NotionAPI && typeof NotionAPI === "object") {
+    NotionAPI._operationGuardAccessor = () => OperationGuard;
+}
+
 module.exports = { OperationGuard, OperationLog, ConfirmationDialog, UndoManager, BatchTrace };

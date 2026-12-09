@@ -254,12 +254,14 @@ AutoImporter.run = async () => {
         // 与手动导入路径的 allow 语义对齐。
         const dedupStrict = Utils.isLinuxDoDedupStrict();
         // 20260914: Notion 实际状态对账(与 BookmarkAutoImporter 对账同构) ——
-        // 远端「链接」索引是 ground truth; 查询失败降级本地账本(旧语义)。
+        // 仅数据库导出模式且具备有效 databaseId 时查询远端链接索引；页面模式保持 null 回退本地账本，避免空 Set 误判未导出。
         const settings = AutoImporter.buildSettings();
         let remoteUrls = null;
-        try {
-            remoteUrls = await NotionAPI.collectDatabaseUrls(settings.apiKey, settings.databaseId);
-        } catch (_) { remoteUrls = null; }
+        if (settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.DATABASE && settings.databaseId) {
+            try {
+                remoteUrls = await NotionAPI.collectDatabaseUrls(settings.apiKey, settings.databaseId);
+            } catch (_) { remoteUrls = null; }
+        }
         const newBookmarks = AutoImporter.resolveNewBookmarks({ bookmarks, dedupStrict, remoteUrls });
         AutoImporter.markRemoteExistingTopics({ bookmarks, newBookmarks, remoteUrls, dedupStrict });
 
@@ -321,6 +323,9 @@ AutoImporter.run = async () => {
                     await Exporter.exportTopic(bookmark, settings);
                     success++;
                     successfulBookmarks.push(bookmark);
+                    if (success % 20 === 0) {
+                        DedupStore.flushBatch("linuxdo");
+                    }
                 } catch (error) {
                     console.error(`[LD-Notion] 自动导入失败: ${title}`, error);
                     failed++;
@@ -343,11 +348,14 @@ AutoImporter.run = async () => {
 
         const workerCount = Math.min(concurrency, newBookmarks.length);
         const workers = [];
+        DedupStore.beginBatch("linuxdo");
         for (let w = 0; w < workerCount; w++) {
             workers.push(worker());
             if (w < workerCount - 1) await Utils.sleep(100);
         }
-        await Promise.all(workers);
+        await Promise.all(workers).finally(() => {
+            DedupStore.endBatch("linuxdo");
+        });
 
         const uiRef = null; // 事件总线解耦：不再直接调用 UI.renderBookmarkList
         emit("bookmarks:updated");

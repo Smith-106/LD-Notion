@@ -132,12 +132,15 @@ const Storage = {
 
     markTopicExported: (topicId) => {
         const key = String(topicId);
-        const exported = Storage.getExportedTopics();
-        exported[key] = Date.now();
-        Storage._exportedTopicsCache = exported;
-        // DedupStore 内部维护批量缓存:非 batch 模式直接写回;
-        // linuxdo 为 id 键源, 走容量上限淘汰(非 90 天 TTL)。
-        DedupStore.markSeen("linuxdo", key);
+        Storage._registerExportedTopicsWatcher();
+        Storage._migrateLegacyExportedTopics();
+        // 先经 DedupStore 落账：非 batch 模式下避免此前先触发一次冷 getExportedTopics()
+        // 导致单次写入做两次 JSON.parse；batch 模式下仅修改内存缓存，零 IPC。
+        const now = Date.now();
+        DedupStore.markSeen("linuxdo", key, now);
+        if (Storage._exportedTopicsCache) {
+            Storage._exportedTopicsCache[key] = now;
+        }
     },
 
     unmarkTopicExported: (topicId) => {
@@ -146,10 +149,11 @@ const Storage = {
         if (!Object.prototype.hasOwnProperty.call(exported, key)) {
             return false;
         }
-        delete exported[key];
-        Storage._exportedTopicsCache = exported;
         // 同步到 DedupStore 账本(删除语义,双路径一致)
         DedupStore.unmarkSeen("linuxdo", key);
+        if (Storage._exportedTopicsCache) {
+            delete Storage._exportedTopicsCache[key];
+        }
         return true;
     },
 

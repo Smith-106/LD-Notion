@@ -1193,6 +1193,46 @@
           };
         },
         /**
+         * 在保持批量模式开启的同时将当前脏变更安全刷盘（兼顾崩溃安全性与批量吞吐）。
+         * @param {string} [sourceType]
+         */
+        flushBatch(sourceType) {
+          const targets = sourceType ? [sourceType] : Object.keys(this._batchCaches);
+          for (const src of targets) {
+            const cache = this._batchCaches[src];
+            if (!cache || !cache.dirty) continue;
+            let next;
+            if (cache.wiped) {
+              next = { ...cache.set };
+            } else {
+              next = this._loadSet(src);
+              const dirtyKeys = cache.dirtyKeys || /* @__PURE__ */ new Set();
+              for (const k of dirtyKeys) {
+                if (!Object.prototype.hasOwnProperty.call(cache.set, k)) continue;
+                const ts = cache.set[k];
+                const prev = next[k];
+                if (prev === void 0 || Number(ts) > Number(prev)) next[k] = ts;
+              }
+              if (cache.deleted) {
+                for (const [k, delTs] of cache.deleted) {
+                  if (next[k] === void 0 || Number(next[k]) <= Number(delTs)) delete next[k];
+                }
+              }
+            }
+            if (URL_KEYED_SOURCES.includes(src)) {
+              this._evictExpired(next);
+            } else {
+              this._evictByCapacity(next);
+            }
+            this._saveSet(src, next);
+            cache.set = next;
+            cache.dirty = false;
+            cache.wiped = false;
+            if (cache.dirtyKeys) cache.dirtyKeys.clear();
+            if (cache.deleted) cache.deleted.clear();
+          }
+        },
+        /**
          * 结束批量模式，如有变更则一次写回。
          * 写回前自动淘汰超过 TTL 的过期条目（PERF-001）。
          * v3.14.6 (CC-06): 写回前 rebase —— 重读 fresh set 并集, 同键 max ts,
@@ -1200,37 +1240,7 @@
          * @param {string} [sourceType] 指定源; 省略时 flush 全部缓存
          */
         endBatch(sourceType) {
-          const targets = sourceType ? [sourceType] : Object.keys(this._batchCaches);
-          for (const src of targets) {
-            const cache = this._batchCaches[src];
-            if (cache && cache.dirty) {
-              let next;
-              if (cache.wiped) {
-                next = { ...cache.set };
-              } else {
-                next = this._loadSet(src);
-                const dirtyKeys = cache.dirtyKeys || /* @__PURE__ */ new Set();
-                for (const k of dirtyKeys) {
-                  if (!Object.prototype.hasOwnProperty.call(cache.set, k)) continue;
-                  const ts = cache.set[k];
-                  const prev = next[k];
-                  if (prev === void 0 || Number(ts) > Number(prev)) next[k] = ts;
-                }
-                if (cache.deleted) {
-                  for (const [k, delTs] of cache.deleted) {
-                    if (next[k] === void 0 || Number(next[k]) <= Number(delTs)) delete next[k];
-                  }
-                }
-              }
-              if (URL_KEYED_SOURCES.includes(src)) {
-                this._evictExpired(next);
-              } else {
-                this._evictByCapacity(next);
-              }
-              this._saveSet(src, next);
-              cache.set = next;
-            }
-          }
+          this.flushBatch(sourceType);
           if (sourceType) {
             delete this._batchCaches[sourceType];
           } else {
@@ -1529,10 +1539,13 @@
         },
         markTopicExported: (topicId) => {
           const key = String(topicId);
-          const exported = Storage2.getExportedTopics();
-          exported[key] = Date.now();
-          Storage2._exportedTopicsCache = exported;
-          DedupStore.markSeen("linuxdo", key);
+          Storage2._registerExportedTopicsWatcher();
+          Storage2._migrateLegacyExportedTopics();
+          const now = Date.now();
+          DedupStore.markSeen("linuxdo", key, now);
+          if (Storage2._exportedTopicsCache) {
+            Storage2._exportedTopicsCache[key] = now;
+          }
         },
         unmarkTopicExported: (topicId) => {
           const key = String(topicId);
@@ -1540,9 +1553,10 @@
           if (!Object.prototype.hasOwnProperty.call(exported, key)) {
             return false;
           }
-          delete exported[key];
-          Storage2._exportedTopicsCache = exported;
           DedupStore.unmarkSeen("linuxdo", key);
+          if (Storage2._exportedTopicsCache) {
+            delete Storage2._exportedTopicsCache[key];
+          }
           return true;
         },
         isTopicExported: (topicId) => {
@@ -6352,7 +6366,10 @@ Content-Type: ${safeContentType}\r
               throw ErrorModel.annotateError(authError);
             }
             const notFoundHint = response.status === 404 ? "\u3002\u8BE5\u8D44\u6E90\u5BF9\u5F53\u524D\u96C6\u6210\u4E0D\u53EF\u89C1\uFF1AOAuth \u7528\u6237\u8BF7\u91CD\u65B0\u6388\u6743\u5E76\u52FE\u9009\u5176\u6240\u5728\u9875\u9762\uFF08\u6216\u5728\u8BE5\u8D44\u6E90\u9875 \u2022\u2022\u2022 \u2192 \u8FDE\u63A5 \u2192 \u52FE\u9009\u672C\u96C6\u6210\uFF09\uFF1B\u4E5F\u53EF\u4ECE\u5DE5\u4F5C\u533A\u4E0B\u62C9\u9009\u62E9\u96C6\u6210\u53EF\u89C1\u7684\u8D44\u6E90\uFF1B\u5E76\u786E\u8BA4\u672A\u5220\u9664\u3001\u540C\u4E00\u5DE5\u4F5C\u533A" : "";
-            throw ErrorModel.annotateError(new Error(`Notion API \u9519\u8BEF: ${result.message || response.status}${notFoundHint}`));
+            const apiError = new Error(`Notion API \u9519\u8BEF: ${result.message || response.status}${notFoundHint}`);
+            apiError.statusCode = response.status;
+            if (result == null ? void 0 : result.code) apiError.notionCode = String(result.code);
+            throw ErrorModel.annotateError(apiError);
           };
           try {
             return await doRequest(0);
@@ -6372,30 +6389,19 @@ Content-Type: ${safeContentType}\r
             return { valid: false, error: error.message };
           }
         },
-        // 自动设置数据库属性
-        setupDatabaseProperties: async (databaseId, apiKey) => {
-          const requiredProperties = {
-            "\u6807\u9898": { typeName: "title", schema: { title: {} } },
-            "\u94FE\u63A5": { typeName: "url", schema: { url: {} } },
-            "\u5206\u7C7B": { typeName: "rich_text", schema: { rich_text: {} } },
-            "\u6807\u7B7E": { typeName: "multi_select", schema: { multi_select: { options: [] } } },
-            "\u4F5C\u8005": { typeName: "rich_text", schema: { rich_text: {} } },
-            "\u6536\u85CF\u65F6\u95F4": { typeName: "date", schema: { date: {} } },
-            "\u5E16\u5B50\u6570": { typeName: "number", schema: { number: { format: "number" } } },
-            "\u6D4F\u89C8\u6570": { typeName: "number", schema: { number: { format: "number" } } },
-            "\u70B9\u8D5E\u6570": { typeName: "number", schema: { number: { format: "number" } } }
-          };
+        // 统一数据库属性初始化核心：原型污染防护 + 属性类型冲突校验 + OperationGuard 守卫 + 认证终态透传
+        _ensureDatabaseProperties: async (databaseId, apiKey, requiredProperties, options = {}) => {
           try {
             const database = await NotionAPI2.request("GET", `/databases/${databaseId}`, null, apiKey);
-            const existingProps = database.properties || {};
-            const propsToAdd = {};
-            const propsToUpdate = {};
+            const existingProps = database && database.properties || {};
+            const propsToAdd = /* @__PURE__ */ Object.create(null);
+            const propsToUpdate = /* @__PURE__ */ Object.create(null);
             const typeConflicts = [];
-            for (const [name, { typeName, schema }] of Object.entries(requiredProperties)) {
-              const existingProp = existingProps[name];
+            for (const [name, { typeName, schema }] of Object.entries(requiredProperties || {})) {
+              const existingProp = Object.prototype.hasOwnProperty.call(existingProps, name) ? existingProps[name] : null;
               if (!existingProp) {
                 if (typeName === "title") {
-                  const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop.type === "title");
+                  const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop && prop.type === "title");
                   if (existingTitle && existingTitle[0] !== name) {
                     propsToUpdate[existingTitle[0]] = { name };
                   }
@@ -6412,34 +6418,88 @@ Content-Type: ${safeContentType}\r
             }
             if (typeConflicts.length > 0) {
               const conflictDetails = typeConflicts.map(
-                (c) => `"${c.name}": \u671F\u671B ${c.expected}\uFF0C\u5B9E\u9645 ${c.actual}`
-              ).join("; ");
+                (c) => `\u300C${c.name}\u300D\u671F\u671B ${c.expected}\uFF0C\u5B9E\u9645 ${c.actual}`
+              ).join("\uFF1B");
+              const conflictMsg = `\u5C5E\u6027\u7C7B\u578B\u51B2\u7A81: ${conflictDetails}\u3002\u8BF7\u624B\u52A8\u4FEE\u6539\u8FD9\u4E9B\u5C5E\u6027\u7684\u7C7B\u578B\u540E\u91CD\u8BD5\u3002`;
               return {
                 success: false,
-                error: `\u5C5E\u6027\u7C7B\u578B\u4E0D\u5339\u914D: ${conflictDetails}\u3002\u8BF7\u624B\u52A8\u4FEE\u6539\u8FD9\u4E9B\u5C5E\u6027\u7684\u7C7B\u578B\uFF0C\u6216\u5220\u9664\u540E\u91CD\u65B0\u8FD0\u884C\u81EA\u52A8\u8BBE\u7F6E\u3002`
+                message: conflictMsg,
+                error: conflictMsg
               };
             }
-            const allChanges = { ...propsToAdd, ...propsToUpdate };
+            const allChanges = Object.assign(/* @__PURE__ */ Object.create(null), propsToAdd, propsToUpdate);
+            const addedKeys = Object.keys(propsToAdd);
+            const renamedKeys = Object.keys(propsToUpdate);
             if (Object.keys(allChanges).length === 0) {
-              return { success: true, message: "\u6240\u6709\u5C5E\u6027\u5DF2\u6B63\u786E\u914D\u7F6E\uFF0C\u65E0\u9700\u66F4\u65B0" };
+              return {
+                success: true,
+                message: options.alreadyConfiguredMessage || "\u6240\u6709\u5C5E\u6027\u5DF2\u6B63\u786E\u914D\u7F6E\uFF0C\u65E0\u9700\u66F4\u65B0",
+                added: [],
+                renamed: []
+              };
+            }
+            const guard = options.guard || (typeof NotionAPI2._operationGuardAccessor === "function" ? NotionAPI2._operationGuardAccessor() : null);
+            if (guard && typeof guard.canExecute === "function" && !guard.canExecute("updateDatabase")) {
+              const deniedReason = "\u6743\u9650\u4E0D\u8DB3\uFF1A\u65E0\u6CD5\u4FEE\u6539\u6570\u636E\u5E93\u7ED3\u6784\uFF08\u9700 level\u22651\uFF09";
+              if (typeof options.onDenied === "function") {
+                options.onDenied({ databaseId, changes: Object.keys(allChanges), reason: deniedReason });
+              } else if (typeof guard.auditDenied === "function") {
+                guard.auditDenied("updateDatabase", {
+                  databaseId,
+                  actor: options.actor || "user",
+                  source: options.source || "api",
+                  changes: Object.keys(allChanges)
+                }, { phase: "precheck", reason: deniedReason });
+              }
+              return {
+                success: false,
+                message: deniedReason,
+                error: deniedReason
+              };
             }
             await NotionAPI2.request("PATCH", `/databases/${databaseId}`, {
               properties: allChanges
             }, apiKey);
-            const addedCount = Object.keys(propsToAdd).length;
-            const renamedCount = Object.keys(propsToUpdate).length;
+            if (typeof options.onSuccess === "function") {
+              options.onSuccess({ databaseId, added: addedKeys, renamed: renamedKeys });
+            }
             let message = "";
-            if (addedCount > 0) message += `\u5DF2\u6DFB\u52A0 ${addedCount} \u4E2A\u5C5E\u6027`;
-            if (renamedCount > 0) message += `${addedCount > 0 ? "\uFF0C" : ""}\u5DF2\u91CD\u547D\u540D ${renamedCount} \u4E2A\u5C5E\u6027`;
+            if (addedKeys.length > 0) message += `\u5DF2\u6DFB\u52A0 ${addedKeys.length} \u4E2A\u5C5E\u6027`;
+            if (renamedKeys.length > 0) message += `${addedKeys.length > 0 ? "\uFF0C" : ""}\u5DF2\u91CD\u547D\u540D ${renamedKeys.length} \u4E2A\u5C5E\u6027`;
             return {
               success: true,
               message,
-              added: Object.keys(propsToAdd),
-              renamed: Object.keys(propsToUpdate)
+              added: addedKeys,
+              renamed: renamedKeys
             };
           } catch (error) {
-            return { success: false, error: error.message };
+            const errMsg = error && error.message ? error.message : String(error);
+            return {
+              success: false,
+              message: errMsg,
+              error: errMsg,
+              isAuthTerminal: !!(error && error.isAuthTerminal === true),
+              authCode: error && error.authCode || void 0
+            };
           }
+        },
+        // 自动设置数据库属性
+        setupDatabaseProperties: async (databaseId, apiKey) => {
+          const requiredProperties = {
+            "\u6807\u9898": { typeName: "title", schema: { title: {} } },
+            "\u94FE\u63A5": { typeName: "url", schema: { url: {} } },
+            "\u5206\u7C7B": { typeName: "rich_text", schema: { rich_text: {} } },
+            "\u6807\u7B7E": { typeName: "multi_select", schema: { multi_select: { options: [] } } },
+            "\u4F5C\u8005": { typeName: "rich_text", schema: { rich_text: {} } },
+            "\u6536\u85CF\u65F6\u95F4": { typeName: "date", schema: { date: {} } },
+            "\u5E16\u5B50\u6570": { typeName: "number", schema: { number: { format: "number" } } },
+            "\u6D4F\u89C8\u6570": { typeName: "number", schema: { number: { format: "number" } } },
+            "\u70B9\u8D5E\u6570": { typeName: "number", schema: { number: { format: "number" } } }
+          };
+          return NotionAPI2._ensureDatabaseProperties(databaseId, apiKey, requiredProperties, {
+            source: "linuxdo-export",
+            alreadyConfiguredMessage: "\u6240\u6709\u5C5E\u6027\u5DF2\u6B63\u786E\u914D\u7F6E\uFF0C\u65E0\u9700\u66F4\u65B0"
+          });
         },
         // 创建数据库页面（帖子记录）
         createDatabasePage: async (databaseId, properties, children, apiKey) => {
@@ -7937,6 +7997,9 @@ Content-Type: ${safeContentType}\r
         }
       };
       var { BatchTrace } = require_BatchTrace();
+      if (NotionAPI2 && typeof NotionAPI2 === "object") {
+        NotionAPI2._operationGuardAccessor = () => OperationGuard2;
+      }
       module.exports = { OperationGuard: OperationGuard2, OperationLog: OperationLog2, ConfirmationDialog: ConfirmationDialog2, UndoManager: UndoManager2, BatchTrace };
     }
   });
@@ -13186,7 +13249,7 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
           }
           return props;
         },
-        // 配置数据库属性
+        // 配置数据库属性（统一委托 NotionAPI._ensureDatabaseProperties，自动继承类型冲突检测/原型防护/Guard）
         setupDatabaseProperties: async (databaseId, apiKey) => {
           const requiredProperties = {
             "\u6807\u9898": { typeName: "title", schema: { title: {} } },
@@ -13200,53 +13263,25 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
             "\u5206\u7C7B": { typeName: "rich_text", schema: { rich_text: {} } },
             "\u63CF\u8FF0": { typeName: "rich_text", schema: { rich_text: {} } }
           };
-          try {
-            const database = await NotionAPI2.request("GET", `/databases/${databaseId}`, null, apiKey);
-            const existingProps = database.properties || {};
-            const propsToAdd = {};
-            const propsToUpdate = {};
-            for (const [name, { typeName, schema }] of Object.entries(requiredProperties)) {
-              const existingProp = existingProps[name];
-              if (!existingProp) {
-                if (typeName === "title") {
-                  const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop.type === "title");
-                  if (existingTitle && existingTitle[0] !== name) {
-                    propsToUpdate[existingTitle[0]] = { name };
-                  }
-                } else {
-                  propsToAdd[name] = schema;
-                }
-              }
+          const { OperationGuard: OperationGuard2 } = require_security();
+          return NotionAPI2._ensureDatabaseProperties(databaseId, apiKey, requiredProperties, {
+            guard: OperationGuard2,
+            source: "bookmark-export",
+            onDenied: ({ changes }) => {
+              BookmarkExporter2._auditExport("updateDatabase", "denied", {
+                databaseId,
+                reason: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u5BFC\u51FA\u914D\u7F6E\u6570\u636E\u5E93\u7ED3\u6784\u9700 level\u22651",
+                changes
+              });
+            },
+            onSuccess: ({ added, renamed }) => {
+              BookmarkExporter2._auditExport("updateDatabase", "success", {
+                databaseId,
+                added,
+                renamed
+              });
             }
-            const allChanges = { ...propsToAdd, ...propsToUpdate };
-            if (Object.keys(allChanges).length > 0) {
-              const { OperationGuard: OperationGuard2 } = require_security();
-              if (!OperationGuard2.canExecute("updateDatabase")) {
-                BookmarkExporter2._auditExport(
-                  "updateDatabase",
-                  "denied",
-                  { databaseId, reason: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u5BFC\u51FA\u914D\u7F6E\u6570\u636E\u5E93\u7ED3\u6784\u9700 level\u22651", changes: Object.keys(allChanges) }
-                );
-                return { success: false, error: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u65E0\u6CD5\u4FEE\u6539\u6570\u636E\u5E93\u7ED3\u6784\uFF08\u9700 level\u22651\uFF09" };
-              }
-              await NotionAPI2.request("PATCH", `/databases/${databaseId}`, {
-                properties: allChanges
-              }, apiKey);
-              BookmarkExporter2._auditExport(
-                "updateDatabase",
-                "success",
-                { databaseId, added: Object.keys(propsToAdd), renamed: Object.keys(propsToUpdate) }
-              );
-            }
-            return { success: true, added: Object.keys(propsToAdd) };
-          } catch (error) {
-            return {
-              success: false,
-              error: error && error.message ? error.message : String(error),
-              isAuthTerminal: !!(error && error.isAuthTerminal === true),
-              authCode: error && error.authCode || void 0
-            };
-          }
+          });
         },
         // 获取已导出的书签集合
         // F3 共识(缓存失效): 跨 tab GM storage 变更(清除/迁移/其他 tab 导出)
@@ -14129,21 +14164,53 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
           return PageFileExporter.buildMarkdownFromGeneric(meta, contentEl ? contentEl.innerHTML : "");
         },
         // —— 文件载荷 ——
-        // 独立 HTML：标题/链接头 + 正文原 HTML（本地存档可直接打开）
+        // 独立 HTML 消毒：移除可执行标签/事件属性/危险协议（javascript:/vbscript:/非安全 data:），
+        // 同时保留普通文档标签（p/h1-h6/a/img/pre/code/ul/ol/table/blockquote 等），防本地存档 Stored XSS。
+        sanitizeStandaloneHtml: (rawHtml = "") => {
+          let html = String(rawHtml || "");
+          if (!html) return "";
+          html = html.replace(/<!--[\s\S]*?-->/g, "");
+          html = html.replace(/<\s*(script|iframe|object|embed|style|form|template|noscript|applet|svg|math)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "");
+          html = html.replace(/<\s*\/?\s*(script|iframe|object|embed|style|form|base|meta|link|template|noscript|applet|svg|math)\b[^>]*>/gi, "");
+          const decodeEntities = (str) => String(str || "").replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16) || 0)).replace(/&#(\d+);?/g, (_, dec) => String.fromCharCode(parseInt(dec, 10) || 0)).replace(/&colon;/gi, ":").replace(/&tab;/gi, "	").replace(/&newline;/gi, "\n");
+          const isSafeUrlAttrValue = (rawVal) => {
+            const decoded = decodeEntities(rawVal).replace(/[\x00-\x20\u007f]+/g, "").trim();
+            if (!decoded) return false;
+            if (/^https?:\/\//i.test(decoded)) return true;
+            if (decoded.startsWith("#")) return true;
+            if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(decoded)) return true;
+            return false;
+          };
+          html = html.replace(/<([a-z][a-z0-9:-]*)(\s[^>]*)?>/gi, (fullTag, tagName, rawAttrs) => {
+            if (!rawAttrs) return fullTag;
+            let attrs = rawAttrs;
+            attrs = attrs.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction)\s*(?:=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/gi, "");
+            attrs = attrs.replace(/\s+(href|src|xlink:href|action|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi, (attrMatch, attrName, v1, v2, v3) => {
+              const val = v1 !== void 0 ? v1 : v2 !== void 0 ? v2 : v3 || "";
+              return isSafeUrlAttrValue(val) ? attrMatch : "";
+            });
+            return `<${tagName}${attrs}>`;
+          });
+          return html;
+        },
+        // 独立 HTML：标题/链接头 + 消毒后正文 HTML + CSP 隔离（本地存档可直接安全打开）
         buildStandaloneHtml: (meta = {}, bodyHtml = "") => {
           const title = Utils2.escapeHtml(meta.title || "\u65E0\u6807\u9898");
-          const url = Utils2.escapeHtml(meta.url || "");
+          const rawUrl = String(meta.url || "").trim().replace(/[\x00-\x1f\x7f]/g, "");
+          const sourceHtml = /^https?:\/\//i.test(rawUrl) ? `<a href="${Utils2.escapeHtml(rawUrl)}" rel="noopener noreferrer">${title}</a>` : `<span>${title}</span>`;
+          const safeBody = PageFileExporter.sanitizeStandaloneHtml(bodyHtml || "");
           return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline';">
 <title>${title}</title>
 </head>
 <body>
 <h1>${title}</h1>
-<p>\u6765\u6E90\uFF1A<a href="${url}">${title}</a></p>
+<p>\u6765\u6E90\uFF1A${sourceHtml}</p>
 <article>
-${bodyHtml || ""}
+${safeBody}
 </article>
 </body>
 </html>
@@ -14247,7 +14314,7 @@ ${bodyHtml || ""}
       "use strict";
       var { CONFIG: CONFIG2, MSG: MSG2, getFileCategory: getFileCategory2 } = require_config();
       var { Utils: Utils2 } = require_utils();
-      var { Storage: Storage2, SyncState: SyncState2 } = require_storage();
+      var { Storage: Storage2, SyncState: SyncState2, DedupStore } = require_storage();
       var { CredentialVault: CredentialVault2, NotionOAuth: NotionOAuth2, TargetState: TargetState2 } = require_auth();
       var { NotionAPI: NotionAPI2, DOMToNotion: DOMToNotion2, HTMLToMarkdown: HTMLToMarkdown2, ObsidianAPI: ObsidianAPI2, SiteDetector: SiteDetector2, EMOJI_MAP: EMOJI_MAP2 } = require_api();
       var { OperationGuard: OperationGuard2, UndoManager: UndoManager2, OperationLog: OperationLog2 } = require_security();
@@ -14427,10 +14494,10 @@ ${bodyHtml || ""}
           return { sourceType: "generic", dedupKey: url ? `generic:${url}` : "" };
         },
         isClipperExported: (meta = {}) => {
-          const { DedupStore } = require_storage();
+          const { DedupStore: DedupStore2 } = require_storage();
           const { sourceType, dedupKey } = GenericExporter2.resolveClipperDedup(meta);
           if (!dedupKey) return false;
-          return DedupStore.isDuplicate(sourceType, dedupKey);
+          return DedupStore2.isDuplicate(sourceType, dedupKey);
         },
         // ISS-20260914-001: Clipper(知乎/通用页)远端对账 —— 远端「链接」索引是 ground truth。
         // 与 BookmarkExporter 同构,但 dedupKey 为 `zhihu:<normUrl>`/`generic:<normUrl>`
@@ -14457,10 +14524,10 @@ ${bodyHtml || ""}
           return { remote: remoteUrls, exported, dedupKey };
         },
         markClipperExported: (meta = {}) => {
-          const { DedupStore } = require_storage();
+          const { DedupStore: DedupStore2 } = require_storage();
           const { sourceType, dedupKey } = GenericExporter2.resolveClipperDedup(meta);
           if (!dedupKey) return;
-          DedupStore.markSeen(sourceType, dedupKey);
+          DedupStore2.markSeen(sourceType, dedupKey);
         },
         // 导出当前页面
         exportCurrentPage: async (settings) => {
@@ -14575,6 +14642,17 @@ ${bodyHtml || ""}
             }
           });
           if (settings.imgMode === "upload") {
+            if (!OperationGuard2.canExecute("createDatabasePage")) {
+              OperationGuard2.auditDenied("createDatabasePage", {
+                itemName: meta.title,
+                trigger: "user_requested_write",
+                ...settings.exportTargetType === CONFIG2.EXPORT_TARGET_TYPES.PAGE ? { pageId: settings.parentPageId } : { databaseId: settings.databaseId }
+              }, {
+                phase: "precheck",
+                reason: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u5F53\u524D\u6743\u9650\u7EA7\u522B\u4E0D\u5141\u8BB8\u4E0A\u4F20\u5A92\u4F53\u5E76\u521B\u5EFA Notion \u9875\u9762\uFF08\u9700\u6807\u51C6\u53CA\u4EE5\u4E0A\u6743\u9650\uFF09"
+              });
+              throw new Error("\u6743\u9650\u4E0D\u8DB3\uFF1A\u5F53\u524D\u6743\u9650\u7EA7\u522B\u4E0D\u5141\u8BB8\u4E0A\u4F20\u5A92\u4F53\u5E76\u521B\u5EFA Notion \u9875\u9762\uFF08\u9700\u6807\u51C6\u53CA\u4EE5\u4E0A\u6743\u9650\uFF09");
+            }
             await Exporter2.processImageUploads(blocks, settings.apiKey, null);
           }
           let page;
@@ -14608,7 +14686,7 @@ ${bodyHtml || ""}
           }
           return { page, meta };
         },
-        // 自动设置通用数据库属性
+        // 自动设置通用数据库属性（统一委托 NotionAPI._ensureDatabaseProperties）
         setupDatabaseProperties: async (databaseId, apiKey) => {
           const requiredProperties = {
             "\u6807\u9898": { typeName: "title", schema: { title: {} } },
@@ -14621,44 +14699,11 @@ ${bodyHtml || ""}
             "\u5206\u7C7B": { typeName: "rich_text", schema: { rich_text: {} } },
             "\u6807\u7B7E": { typeName: "multi_select", schema: { multi_select: { options: [] } } }
           };
-          try {
-            const database = await NotionAPI2.request("GET", `/databases/${databaseId}`, null, apiKey);
-            const existingProps = database.properties || {};
-            const propsToAdd = {};
-            const propsToUpdate = /* @__PURE__ */ Object.create(null);
-            const typeConflicts = [];
-            for (const [name, { typeName, schema }] of Object.entries(requiredProperties)) {
-              const existingProp = existingProps[name];
-              if (!existingProp) {
-                if (typeName === "title") {
-                  const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop.type === "title");
-                  if (existingTitle && existingTitle[0] !== name) {
-                    propsToUpdate[existingTitle[0]] = { name };
-                  }
-                } else {
-                  propsToAdd[name] = schema;
-                }
-              } else if (existingProp.type !== typeName) {
-                typeConflicts.push(`\u300C${name}\u300D\u671F\u671B ${typeName}\uFF0C\u5B9E\u9645 ${existingProp.type}`);
-              }
-            }
-            if (typeConflicts.length > 0) {
-              return {
-                success: false,
-                message: `\u5C5E\u6027\u7C7B\u578B\u51B2\u7A81: ${typeConflicts.join("\uFF1B")}\uFF0C\u8BF7\u624B\u52A8\u4FEE\u6539\u6570\u636E\u5E93\u5C5E\u6027\u540E\u91CD\u8BD5`
-              };
-            }
-            const allChanges = { ...propsToAdd, ...propsToUpdate };
-            if (Object.keys(allChanges).length === 0) {
-              return { success: true, message: "\u5C5E\u6027\u5DF2\u6B63\u786E\u914D\u7F6E" };
-            }
-            await NotionAPI2.request("PATCH", `/databases/${databaseId}`, {
-              properties: allChanges
-            }, apiKey);
-            return { success: true, message: `\u5DF2\u6DFB\u52A0 ${Object.keys(propsToAdd).length} \u4E2A\u5C5E\u6027` };
-          } catch (error) {
-            return { success: false, error: error.message };
-          }
+          return NotionAPI2._ensureDatabaseProperties(databaseId, apiKey, requiredProperties, {
+            guard: OperationGuard2,
+            source: "generic-export",
+            alreadyConfiguredMessage: "\u5C5E\u6027\u5DF2\u6B63\u786E\u914D\u7F6E"
+          });
         }
       };
       var { LinuxDoAPI: LinuxDoAPI2 } = require_extract();
@@ -14923,6 +14968,17 @@ ${bodyHtml || ""}
           onProgress == null ? void 0 : onProgress({ stage: "convert", message: "\u8F6C\u6362\u5185\u5BB9\u683C\u5F0F..." });
           const blocks = Exporter2.buildContentBlocks(filteredPosts, topic, settings);
           if (settings.imgMode === "upload") {
+            if (!OperationGuard2.canExecute("createDatabasePage")) {
+              OperationGuard2.auditDenied("createDatabasePage", {
+                itemName: topic.title,
+                trigger: "user_requested_write",
+                ...settings.exportTargetType === CONFIG2.EXPORT_TARGET_TYPES.PAGE ? { pageId: settings.parentPageId } : { databaseId: settings.databaseId }
+              }, {
+                phase: "precheck",
+                reason: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u5F53\u524D\u6743\u9650\u7EA7\u522B\u4E0D\u5141\u8BB8\u4E0A\u4F20\u5A92\u4F53\u5E76\u521B\u5EFA Notion \u9875\u9762\uFF08\u9700\u6807\u51C6\u53CA\u4EE5\u4E0A\u6743\u9650\uFF09"
+              });
+              throw new Error("\u6743\u9650\u4E0D\u8DB3\uFF1A\u5F53\u524D\u6743\u9650\u7EA7\u522B\u4E0D\u5141\u8BB8\u4E0A\u4F20\u5A92\u4F53\u5E76\u521B\u5EFA Notion \u9875\u9762\uFF08\u9700\u6807\u51C6\u53CA\u4EE5\u4E0A\u6743\u9650\uFF09");
+            }
             onProgress == null ? void 0 : onProgress({ stage: "upload", message: "\u4E0A\u4F20\u56FE\u7247..." });
             await Exporter2.processImageUploads(blocks, settings.apiKey, (current, total) => {
               onProgress == null ? void 0 : onProgress({ stage: "upload", message: `\u4E0A\u4F20\u56FE\u7247 ${current}/${total}` });
@@ -15111,6 +15167,9 @@ ${bodyHtml || ""}
               }
               completedCount++;
               Exporter2.currentIndex = completedCount + startIndex;
+              if (completedCount % 20 === 0) {
+                DedupStore.flushBatch("linuxdo");
+              }
               if (delay > 0 && remaining.length > 0 && !Exporter2.isCancelled) {
                 await Utils2.sleep(delay);
               }
@@ -15118,6 +15177,7 @@ ${bodyHtml || ""}
           };
           const workerCount = Math.min(concurrency, bookmarks.length - startIndex);
           const workers = [];
+          DedupStore.beginBatch("linuxdo");
           try {
             for (let w = 0; w < workerCount; w++) {
               workers.push(worker());
@@ -15125,6 +15185,7 @@ ${bodyHtml || ""}
             }
             await Promise.all(workers);
           } finally {
+            DedupStore.endBatch("linuxdo");
             clearInterval(renewTimer);
             SyncLock.releaseLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
             SyncLock.isExporting = false;
@@ -15562,10 +15623,12 @@ ${bodyHtml || ""}
           const dedupStrict = Utils2.isLinuxDoDedupStrict();
           const settings = AutoImporter2.buildSettings();
           let remoteUrls = null;
-          try {
-            remoteUrls = await NotionAPI2.collectDatabaseUrls(settings.apiKey, settings.databaseId);
-          } catch (_) {
-            remoteUrls = null;
+          if (settings.exportTargetType === CONFIG2.EXPORT_TARGET_TYPES.DATABASE && settings.databaseId) {
+            try {
+              remoteUrls = await NotionAPI2.collectDatabaseUrls(settings.apiKey, settings.databaseId);
+            } catch (_) {
+              remoteUrls = null;
+            }
           }
           const newBookmarks = AutoImporter2.resolveNewBookmarks({ bookmarks, dedupStrict, remoteUrls });
           AutoImporter2.markRemoteExistingTopics({ bookmarks, newBookmarks, remoteUrls, dedupStrict });
@@ -15614,6 +15677,9 @@ ${bodyHtml || ""}
                 await Exporter2.exportTopic(bookmark, settings);
                 success++;
                 successfulBookmarks.push(bookmark);
+                if (success % 20 === 0) {
+                  DedupStore.flushBatch("linuxdo");
+                }
               } catch (error) {
                 console.error(`[LD-Notion] \u81EA\u52A8\u5BFC\u5165\u5931\u8D25: ${title}`, error);
                 failed++;
@@ -15629,11 +15695,14 @@ ${bodyHtml || ""}
           };
           const workerCount = Math.min(concurrency, newBookmarks.length);
           const workers = [];
+          DedupStore.beginBatch("linuxdo");
           for (let w = 0; w < workerCount; w++) {
             workers.push(worker());
             if (w < workerCount - 1) await Utils2.sleep(100);
           }
-          await Promise.all(workers);
+          await Promise.all(workers).finally(() => {
+            DedupStore.endBatch("linuxdo");
+          });
           const uiRef = null;
           emit("bookmarks:updated");
           const statePatch = {
@@ -16321,6 +16390,7 @@ ${bodyHtml || ""}
               let pageMeta = pageIndex.byBookmarkId.get(bookmarkId) || pageIndex.byUrl.get(bookmark.url) || ((snapshotEntry == null ? void 0 : snapshotEntry.pageId) ? pageIndex.byPageId.get(snapshotEntry.pageId) : null);
               let claimResolve = null;
               let auditOp = "createDatabasePage";
+              let performedNetwork = false;
               try {
                 settings.apiKey = NotionOAuth2.getAccessToken("");
                 if (pageMeta == null ? void 0 : pageMeta.archived) {
@@ -16366,6 +16436,7 @@ ${bodyHtml || ""}
                     if (snapshotEntry) nextSnapshot[bookmarkId] = snapshotEntry;
                     return;
                   }
+                  performedNetwork = true;
                   const enriched = await BookmarkExporter2.enrichBookmark(bookmark, settings, enrichContext);
                   const page = await NotionAPI2.request("POST", "/pages", {
                     parent: { database_id: settings.databaseId },
@@ -16403,6 +16474,7 @@ ${bodyHtml || ""}
                     nextSnapshot[bookmarkId] = snapshotEntry || BookmarkAutoImporter2.buildSnapshotEntry(bookmark, pageMeta.pageId);
                     return;
                   }
+                  performedNetwork = true;
                   const properties = BookmarkAutoImporter2.needsFullRefresh(bookmark, snapshotEntry, pageMeta) ? BookmarkExporter2.buildProperties(await BookmarkExporter2.enrichBookmark(bookmark, settings, enrichContext)) : BookmarkAutoImporter2.buildMinimalProperties(bookmark);
                   await NotionAPI2.updatePage(pageMeta.pageId, properties, settings.apiKey);
                   BookmarkAutoImporter2._auditAutoSync(
@@ -16445,7 +16517,7 @@ ${bodyHtml || ""}
                   nextSnapshot[bookmarkId] = snapshotEntry;
                 }
               }
-              if (delay > 0 && itemIndex < currentBookmarks.length - 1) {
+              if (performedNetwork && delay > 0 && itemIndex < currentBookmarks.length - 1) {
                 await Utils2.sleep(delay);
               }
             };
@@ -17087,7 +17159,7 @@ ${bodyHtml || ""}
           try {
             let dbId = database_id;
             if (!dbId && database_name) {
-              const searchResp = await NotionAPI2.search(database_name, "database", settings.notionApiKey);
+              const searchResp = await NotionAPI2.search(database_name, { property: "object", value: "database" }, settings.notionApiKey);
               const db = (searchResp.results || []).find((r) => !r.archived);
               if (!db) return `\u274C \u627E\u4E0D\u5230\u6570\u636E\u5E93\u300C${database_name}\u300D\u3002`;
               dbId = db.id;
@@ -17351,13 +17423,13 @@ ${structure_prompt ? `\u8865\u5145\u8981\u6C42\uFF1A${AI().isolateContent(struct
               ...c,
               title: AISchema.validatePropertyValue(c == null ? void 0 : c.title, "title"),
               icon: AISchema.validateEmoji(c == null ? void 0 : c.icon),
-              description: AISchema.validatePropertyValue(c == null ? void 0 : c.description, "rich_text").slice(0, MAX_CHILD_DESC)
+              description: (AISchema.validatePropertyValue(c == null ? void 0 : c.description, "rich_text") || "").slice(0, MAX_CHILD_DESC)
             })).filter((c) => c.title);
             if (plan.children.length === 0) {
               return `\u274C AI \u89C4\u5212\u7684\u5B50\u9875\u9762\u6807\u9898\u65E0\u6548\u3002`;
             }
-            plan.parent_title = AISchema.validatePropertyValue(plan.parent_title, "title");
-            plan.parent_summary = AISchema.validatePropertyValue(plan.parent_summary, "rich_text");
+            plan.parent_title = AISchema.validatePropertyValue(plan.parent_title, "title") || String(topic || "\u672A\u547D\u540D\u9875\u9762").slice(0, 200);
+            plan.parent_summary = AISchema.validatePropertyValue(plan.parent_summary, "rich_text") || "";
             const pageList = plan.children.map((c) => `${c.icon || "\u{1F4C4}"} ${c.title}`).join("\n");
             const confirmed = await ConfirmationDialog2.show({
               title: "\u{1F4D1} \u591A\u9875\u9762\u751F\u6210\u786E\u8BA4",
@@ -17470,7 +17542,7 @@ ${plan.children.map((c, i) => `${i + 1}. ${c.icon || "\u{1F4C4}"} **${c.title}**
           try {
             let dbId = database_id || (database_name ? null : settings.notionDatabaseId);
             if (!dbId && database_name) {
-              const searchResp = await NotionAPI2.search(database_name, "database", settings.notionApiKey);
+              const searchResp = await NotionAPI2.search(database_name, { property: "object", value: "database" }, settings.notionApiKey);
               const db = (searchResp.results || []).find((r) => !r.archived);
               if (!db) return `\u274C \u627E\u4E0D\u5230\u6570\u636E\u5E93\u300C${database_name}\u300D\u3002`;
               dbId = db.id;
@@ -18142,6 +18214,253 @@ ${systemText}
         }
       };
       module.exports = { AIService: AIService2, isolateContent };
+    }
+  });
+
+  // src/ai/utils/payload-builders.js
+  var require_payload_builders = __commonJS({
+    "src/ai/utils/payload-builders.js"(exports, module) {
+      "use strict";
+      var { Utils: Utils2 } = require_utils();
+      var { UrlValidator } = require_UrlValidator();
+      module.exports = {
+        /**
+         * 构建页面图标 payload
+         * @param {string} iconType - emoji|external
+         * @param {string} iconValue - emoji 字符或 URL
+         */
+        _buildPageIconPayload: (iconType, iconValue) => {
+          if (!iconType || !iconValue) return null;
+          if (iconType === "emoji") {
+            return { type: "emoji", emoji: iconValue };
+          }
+          if (iconType === "external") {
+            return UrlValidator.validatePageExternalUrl(String(iconValue).trim()) ? { type: "external", external: { url: String(iconValue).trim() } } : null;
+          }
+          return null;
+        },
+        /**
+         * 构建页面封面 payload
+         * @param {string} coverUrl - 封面图片 URL
+         */
+        _buildPageCoverPayload: (coverUrl) => {
+          if (!coverUrl) return null;
+          return UrlValidator.validatePageExternalUrl(String(coverUrl).trim()) ? { type: "external", external: { url: String(coverUrl).trim() } } : null;
+        },
+        /**
+         * 构建属性值 payload（根据属性类型自动适配）
+         * @param {string} type - rich_text|select|multi_select|number|checkbox|date|url|email|phone_number
+         * @param {*} value - 属性值
+         */
+        _buildPropertyValuePayload: (type, value) => {
+          switch (type) {
+            case "title":
+              return { title: [{ type: "text", text: { content: String(value ?? "").slice(0, 2e3) } }] };
+            case "rich_text":
+              return { rich_text: [{ type: "text", text: { content: String(value || "").slice(0, 2e3) } }] };
+            case "select": {
+              const name = value !== void 0 && value !== null ? String(value).trim().slice(0, 100) : "";
+              return name ? { select: { name } } : { select: null };
+            }
+            case "multi_select":
+              return {
+                multi_select: (Array.isArray(value) ? value : [value]).map((v) => String(v || "").trim()).filter(Boolean).map((v) => ({ name: v.slice(0, 100) }))
+              };
+            case "number": {
+              if (value == null || value === "") return { number: null };
+              const num = Number(value);
+              return { number: Number.isFinite(num) && Math.abs(num) <= 1e15 ? num : null };
+            }
+            case "checkbox":
+              return { checkbox: value === true || value === 1 || String(value).trim().toLowerCase() === "true" };
+            case "date":
+              return value ? { date: { start: String(value).trim() } } : { date: null };
+            case "url":
+              return value && UrlValidator.validatePageExternalUrl(String(value).trim()) ? { url: String(value).trim().slice(0, 2e3) } : { url: null };
+            case "email": {
+              const email = value !== void 0 && value !== null ? String(value).trim().slice(0, 2e3) : "";
+              return email ? { email } : { email: null };
+            }
+            case "phone_number": {
+              const phone = value !== void 0 && value !== null ? String(value).trim().slice(0, 2e3) : "";
+              return phone ? { phone_number: phone } : { phone_number: null };
+            }
+            default:
+              return { rich_text: [{ type: "text", text: { content: String(value || "").slice(0, 2e3) } }] };
+          }
+        },
+        /**
+         * 构建 block 更新 payload
+         * @param {Object} block - Notion block 对象
+         * @param {string} newContent - 新的文本内容
+         */
+        _buildBlockUpdatePayload: (block, newContent) => {
+          const type = block.type;
+          if (!type) return null;
+          const existing = block[type] || {};
+          const richText = existing.rich_text || [];
+          const firstText = richText[0] || {};
+          const annotations = firstText.annotations || {};
+          return {
+            [type]: {
+              rich_text: [{
+                type: "text",
+                text: { content: newContent },
+                annotations
+              }]
+            }
+          };
+        }
+      };
+    }
+  });
+
+  // src/ai/utils/block-helpers.js
+  var require_block_helpers = __commonJS({
+    "src/ai/utils/block-helpers.js"(exports, module) {
+      "use strict";
+      module.exports = {
+        /**
+         * 提取 block 的纯文本内容
+         * @param {Object} block - Notion block 对象
+         */
+        _extractBlockPlainText: (block) => {
+          if (!block || !block.type) return "";
+          const content = block[block.type];
+          if (!content || typeof content !== "object") return "";
+          const collect = (arr) => Array.isArray(arr) ? arr.map((item) => {
+            var _a;
+            return (item == null ? void 0 : item.plain_text) || ((_a = item == null ? void 0 : item.text) == null ? void 0 : _a.content) || "";
+          }).join("") : "";
+          const richText = collect(content.rich_text);
+          if (richText) return richText;
+          const titleText = collect(content.title);
+          if (titleText) return titleText;
+          const captionText = collect(content.caption);
+          if (captionText) return captionText;
+          if (typeof content.expression === "string") return content.expression;
+          if (typeof content.url === "string") return content.url;
+          return "";
+        },
+        /**
+         * 递归收集 block 树（包括子 block）
+         * @param {Array} blocks - Notion blocks 数组
+         * @param {Function} fetchChildren - 获取子 block 的函数 (blockId) => Promise<blocks[]>
+         */
+        _collectBlockTree: async (blocks, fetchChildren) => {
+          const result = [];
+          for (const block of blocks) {
+            const node = { ...block };
+            if (block.has_children && fetchChildren) {
+              node.children = await fetchChildren(block.id);
+            }
+            result.push(node);
+          }
+          return result;
+        }
+      };
+    }
+  });
+
+  // src/ai/utils/format-helpers.js
+  var require_format_helpers = __commonJS({
+    "src/ai/utils/format-helpers.js"(exports, module) {
+      "use strict";
+      module.exports = {
+        /**
+         * 格式化用户摘要信息
+         * @param {Object} user - Notion user 对象
+         */
+        _formatUserSummary: (user) => {
+          var _a, _b, _c, _d, _e;
+          if (!user) return "\u672A\u77E5\u7528\u6237";
+          const kind = user.type === "bot" ? "bot" : "person";
+          const name = user.name || ((_b = (_a = user.bot) == null ? void 0 : _a.owner) == null ? void 0 : _b.workspace_name) || ((_c = user.person) == null ? void 0 : _c.email) || "\u672A\u547D\u540D\u7528\u6237";
+          const email = ((_d = user.person) == null ? void 0 : _d.email) ? ` <${user.person.email}>` : "";
+          const id = ((_e = user.id) == null ? void 0 : _e.replace(/-/g, "")) || "";
+          return `${name}${email} [${kind}]${id ? ` (ID: ${id})` : ""}`;
+        },
+        /**
+         * 格式化评论摘要
+         * @param {Object} comment - Notion comment 对象
+         */
+        _formatCommentSummary: (comment) => {
+          var _a;
+          if (!comment) return "\u65E0\u8BC4\u8BBA";
+          const author = ((_a = comment.created_by) == null ? void 0 : _a.name) || "\u672A\u77E5\u7528\u6237";
+          const time = comment.created_time ? new Date(comment.created_time).toLocaleString("zh-CN") : "";
+          const text = (comment.rich_text || []).map((t) => t.plain_text).join("") || "\uFF08\u65E0\u5185\u5BB9\uFF09";
+          return `${author} (${time}): ${text}`;
+        },
+        /**
+         * 格式化评论行（带 discussion/id 元数据，供 AI 工具输出使用）
+         * @param {Object} comment - Notion comment 对象
+         */
+        _formatCommentBullet: (comment) => {
+          var _a, _b, _c, _d, _e, _f;
+          if (!comment) return "- \u672A\u77E5\u7528\u6237: (\u7A7A\u8BC4\u8BBA)";
+          const author = ((_a = comment.created_by) == null ? void 0 : _a.name) || ((_c = (_b = comment.created_by) == null ? void 0 : _b.person) == null ? void 0 : _c.email) || ((_d = comment.created_by) == null ? void 0 : _d.id) || "\u672A\u77E5\u7528\u6237";
+          const text = (comment.rich_text || []).map((rt) => rt.plain_text || "").join("").trim() || "(\u7A7A\u8BC4\u8BBA)";
+          const commentId = ((_e = comment.id) == null ? void 0 : _e.replace(/-/g, "")) || "";
+          const discussionId = ((_f = comment.discussion_id) == null ? void 0 : _f.replace(/-/g, "")) || "";
+          const created = comment.created_time || "";
+          return `- ${author}: ${text}${created ? ` [${created}]` : ""}${discussionId ? ` (discussion: ${discussionId})` : ""}${commentId ? ` (id: ${commentId})` : ""}`;
+        }
+      };
+    }
+  });
+
+  // src/ai/utils/result-helpers.js
+  var require_result_helpers = __commonJS({
+    "src/ai/utils/result-helpers.js"(exports, module) {
+      "use strict";
+      module.exports = {
+        /**
+         * 构建结构化结果文本
+         * @param {Object} result - 结构化结果对象
+         */
+        _buildStructuredResultText: (result) => {
+          if (!result) return "";
+          if (Object.prototype.hasOwnProperty.call(result, "details")) {
+            const parts = [];
+            if (result.title) parts.push(`**${result.title}**`);
+            if (result.summary) parts.push(result.summary);
+            if (result.details) parts.push(result.details);
+            return parts.join("\n\n");
+          }
+          const { title, summary = "", fields = [], bullets = [] } = result;
+          const lines = [];
+          if (title) lines.push(`**${title}**`);
+          if (summary) lines.push(summary);
+          if (Array.isArray(fields) && fields.length > 0) {
+            fields.forEach(({ label, value }) => {
+              lines.push(`- ${label}: ${value}`);
+            });
+          }
+          if (Array.isArray(bullets) && bullets.length > 0) {
+            bullets.forEach((item) => lines.push(`- ${item}`));
+          }
+          return lines.join("\n").trim();
+        },
+        /**
+         * 判断是否为结构化结果
+         * @param {*} result - 任意结果
+         */
+        _isStructuredResult: (result) => {
+          return result && typeof result === "object" && !Array.isArray(result) && result.__structured === true;
+        },
+        /**
+         * 推断结构化结果状态
+         * @param {Object} result - 结构化结果对象
+         */
+        _inferStructuredResultStatus: (result) => {
+          if (!result) return "unknown";
+          if (result.success === true) return "success";
+          if (result.success === false) return "error";
+          if (result.error) return "error";
+          return "success";
+        }
+      };
     }
   });
 
@@ -19860,6 +20179,7 @@ ${systemText}
         _persistProvidedSensitiveEntries: async (entries = {}) => {
           for (const [key, value] of Object.entries(entries)) {
             if (!CredentialVault2.REDACT_IN_LOGS.has(key)) continue;
+            if (value === void 0) continue;
             const normalized = String(value || "").trim();
             if (!normalized) {
               Storage2.remove(key);
@@ -23427,7 +23747,7 @@ ${systemText}
       "use strict";
       var { CONFIG: CONFIG2 } = require_config();
       var { Utils: Utils2 } = require_utils();
-      var { Storage: Storage2 } = require_storage();
+      var { Storage: Storage2, DedupStore } = require_storage();
       var { ChatUI: ChatUI2 } = require_ai();
       var _UI = null;
       var UI2 = () => {
@@ -23722,16 +24042,21 @@ ${systemText}
           const diff = UI2().computeLedgerSnapshotDiff();
           let aligned = 0;
           const alignedKeys = [];
-          for (const { key } of diff.ledgerOnly) {
-            const k = String(key);
-            if (wanted && !wanted.has(k)) continue;
-            if (!inList.has(k)) continue;
-            if (k.startsWith("gh:")) continue;
-            const removed = Storage2.unmarkTopicExported(k);
-            if (removed) {
-              aligned++;
-              alignedKeys.push(k);
+          DedupStore.beginBatch("linuxdo");
+          try {
+            for (const { key } of diff.ledgerOnly) {
+              const k = String(key);
+              if (wanted && !wanted.has(k)) continue;
+              if (!inList.has(k)) continue;
+              if (k.startsWith("gh:")) continue;
+              const removed = Storage2.unmarkTopicExported(k);
+              if (removed) {
+                aligned++;
+                alignedKeys.push(k);
+              }
             }
+          } finally {
+            DedupStore.endBatch("linuxdo");
           }
           if (aligned > 0) {
             (_c = (_b = UI2()).recomputeExportStats) == null ? void 0 : _c.call(_b);
@@ -26703,6 +27028,7 @@ ${AIService2.isolateContent(JSON.stringify({
             filterExclude: refs.filterExcludeInput.value.trim(),
             filterMinLen: parseInt(refs.filterMinLenInput.value) || 0
           };
+          const liveAiApiKey = getInputValue(refs.aiApiKeyInput);
           const settingsSaved = await UICommandService2.execute("save_command_boundary_settings", {
             scope: "main-export-session",
             liveApiKey,
@@ -26725,9 +27051,9 @@ ${AIService2.isolateContent(JSON.stringify({
               [CONFIG2.STORAGE_KEYS.REQUEST_DELAY]: parseInt(refs.requestDelaySelect.value),
               [CONFIG2.STORAGE_KEYS.EXPORT_CONCURRENCY]: settings.concurrency
             },
-            sensitiveEntries: {
-              [CONFIG2.STORAGE_KEYS.AI_API_KEY]: getInputValue(refs.aiApiKeyInput)
-            }
+            sensitiveEntries: liveAiApiKey ? {
+              [CONFIG2.STORAGE_KEYS.AI_API_KEY]: liveAiApiKey
+            } : {}
           }).then(() => true, (error) => {
             UI2.showStatus(`\u4FDD\u5B58\u8BBE\u7F6E\u5931\u8D25: ${error.message}`, "error");
             return false;
@@ -26818,6 +27144,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           UI2.refs.reportContainer.innerHTML = "";
           const results = { success: [], failed: [], skipped: [] };
           let imageFailures = 0;
+          DedupStore.beginBatch("linuxdo");
           try {
             for (let i = 0; i < selected.length; i++) {
               if (Exporter2.isCancelled) break;
@@ -26986,6 +27313,9 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                   title: topic.title,
                   url: topic.url
                 });
+                if (results.success.length % 20 === 0) {
+                  DedupStore.flushBatch("linuxdo");
+                }
               } catch (error) {
                 results.failed.push({
                   title: bookmark.title || `\u5E16\u5B50 ${topicId}`,
@@ -27015,6 +27345,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           } catch (error) {
             UI2.showStatus(`Obsidian \u5BFC\u51FA\u51FA\u9519: ${error.message}`, "error");
           } finally {
+            DedupStore.endBatch("linuxdo");
             refs.obsExportBtn.disabled = false;
             refs.exportBtns.style.display = "flex";
             refs.controlBtns.style.display = "none";
@@ -28031,8 +28362,8 @@ ${preview}${more}
                 countdown: 0
               });
               if (!goOn) return;
-              if (!OperationGuard2.canExecute("notion.queryDatabase")) {
-                OperationGuard2.auditDenied("notion.queryDatabase", { action: "alignLedgerToSnapshot", count: diff.ledgerOnly.length }, { phase: "execute", reason: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u5BF9\u9F50\u9700 query \u6743\u9650" });
+              if (!OperationGuard2.canExecute("queryDatabase")) {
+                OperationGuard2.auditDenied("queryDatabase", { action: "alignLedgerToSnapshot", count: diff.ledgerOnly.length }, { phase: "execute", reason: "\u6743\u9650\u4E0D\u8DB3\uFF1A\u5BF9\u9F50\u9700 query \u6743\u9650" });
                 UI2.showStatus("\u6743\u9650\u4E0D\u8DB3\uFF1A\u5BF9\u9F50\u672C\u5730\u8D26\u672C\u9700\u8981\u67E5\u8BE2\u6743\u9650\uFF08level\u22650\uFF09", "error");
                 return;
               }
@@ -28852,7 +29183,8 @@ ${preview}${more}
           btn.innerHTML = "\u{1F4CE}";
           btn.title = "\u5BFC\u51FA\u5230 Notion";
           btn.setAttribute("aria-label", "\u5BFC\u51FA\u5230 Notion");
-          btn.addEventListener("click", () => {
+          btn.addEventListener("click", (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             if (GenericUI2.isExporting) return;
             GenericUI2.togglePanel();
           });
@@ -29022,14 +29354,12 @@ ${preview}${more}
           panel.querySelector("#gclip-export-type").value = exportType;
           panel.querySelector("#gclip-target-label").textContent = exportType === "page" ? "\u7236\u9875\u9762" : "\u6570\u636E\u5E93";
           panel.querySelector("#gclip-target-id").value = targetId;
-          const apiKeyForInit = NotionOAuth2.getAccessToken();
-          GenericUI2.loadTargetOptionsFromCache(apiKeyForInit);
-          if (apiKeyForInit) {
-            GenericUI2.refreshWorkspaceTargets(apiKeyForInit, true);
-          }
+          GenericUI2._targetsLoaded = false;
           NotionOAuth2.syncApiKeyInputs();
           return panel;
         },
+        // 拒绝页面脚本合成的不可信事件（isTrusted === false）；单测无 event 桩时放行
+        _isUntrustedEvent: (event) => Boolean(event && event.isTrusted === false),
         updateTargetSelectOptions: (databases = [], pages = []) => {
           var _a;
           const panel = GenericUI2.panel;
@@ -29166,7 +29496,8 @@ ${preview}${more}
             panel.querySelector("#gclip-target-id").value = "";
             GenericUI2.loadTargetOptionsFromCache(NotionOAuth2.getAccessToken(panel.querySelector("#gclip-api-key-input").value.trim()));
           });
-          panel.querySelector("#gclip-refresh-workspace").addEventListener("click", async () => {
+          panel.querySelector("#gclip-refresh-workspace").addEventListener("click", async (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             try {
               const keyInput = panel.querySelector("#gclip-api-key-input").value.trim();
               const apiKey = NotionOAuth2.getAccessToken(keyInput);
@@ -29181,7 +29512,8 @@ ${preview}${more}
             const visible = wrap.style.display !== "none";
             wrap.style.display = visible ? "none" : "block";
           });
-          panel.querySelector("#gclip-save-api-key").addEventListener("click", async () => {
+          panel.querySelector("#gclip-save-api-key").addEventListener("click", async (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             const key = panel.querySelector("#gclip-api-key-input").value.trim();
             if (key) {
               try {
@@ -29197,7 +29529,8 @@ ${preview}${more}
             }
           });
           const obsStatusEl = panel.querySelector("#gclip-obs-status");
-          panel.querySelector("#gclip-save-obs").addEventListener("click", async () => {
+          panel.querySelector("#gclip-save-obs").addEventListener("click", async (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             const url = panel.querySelector("#gclip-obs-url").value.trim();
             const key = panel.querySelector("#gclip-obs-key").value.trim();
             const dir = panel.querySelector("#gclip-obs-dir").value.trim();
@@ -29219,7 +29552,8 @@ ${preview}${more}
             obsStatusEl.textContent = "\u2705 Obsidian \u914D\u7F6E\u5DF2\u4FDD\u5B58";
             obsStatusEl.style.color = "var(--ldb-ui-success)";
           });
-          panel.querySelector("#gclip-test-obs").addEventListener("click", async () => {
+          panel.querySelector("#gclip-test-obs").addEventListener("click", async (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             const url = panel.querySelector("#gclip-obs-url").value.trim();
             const key = panel.querySelector("#gclip-obs-key").value.trim() || Storage2.get(CONFIG2.STORAGE_KEYS.OBS_API_KEY, "");
             if (!url || !key) {
@@ -29233,13 +29567,14 @@ ${preview}${more}
               const result = await ObsidianAPI2.testConnection(url, key);
               obsStatusEl.textContent = result.ok ? "\u2705 \u8FDE\u63A5\u6210\u529F" : `\u274C ${result.error}`;
               obsStatusEl.style.color = result.ok ? "var(--ldb-ui-success)" : "var(--ldb-ui-danger)";
-            } catch (e) {
-              obsStatusEl.textContent = `\u274C ${e.message}`;
+            } catch (e2) {
+              obsStatusEl.textContent = `\u274C ${e2.message}`;
               obsStatusEl.style.color = "var(--ldb-ui-danger)";
             }
           });
-          panel.querySelector("#gclip-save-settings").addEventListener("click", async () => {
+          panel.querySelector("#gclip-save-settings").addEventListener("click", async (e) => {
             var _a;
+            if (GenericUI2._isUntrustedEvent(e)) return;
             const liveKey = panel.querySelector("#gclip-api-key-input").value.trim();
             if (liveKey) {
               try {
@@ -29306,7 +29641,8 @@ ${preview}${more}
             const names = { 0: "\u53EA\u8BFB", 1: "\u6807\u51C6", 2: "\u9AD8\u7EA7", 3: "\u7BA1\u7406\u5458" };
             permEl.textContent = `\u{1F6E1}\uFE0F \u6743\u9650\u7EA7\u522B ${level}\uFF08${names[level] || "\u672A\u77E5"}\uFF09`;
           }
-          panel.querySelector("#gclip-show-settings").addEventListener("click", () => {
+          panel.querySelector("#gclip-show-settings").addEventListener("click", (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             const settings = panel.querySelector("#gclip-settings");
             const showing = settings.style.display === "none";
             if (showing) {
@@ -29324,16 +29660,20 @@ ${preview}${more}
             }
             settings.style.display = showing ? "block" : "none";
           });
-          panel.querySelector("#gclip-export").addEventListener("click", () => {
+          panel.querySelector("#gclip-export").addEventListener("click", (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             GenericUI2.doExport();
           });
-          panel.querySelector("#gclip-save-file").addEventListener("click", () => {
+          panel.querySelector("#gclip-save-file").addEventListener("click", (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             GenericUI2.saveCurrentPageToFile();
           });
-          panel.querySelector("#gclip-publish").addEventListener("click", () => {
+          panel.querySelector("#gclip-publish").addEventListener("click", (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             GenericUI2.publishCurrentPageToLinuxDo();
           });
-          panel.querySelector("#gclip-obs-export").addEventListener("click", async () => {
+          panel.querySelector("#gclip-obs-export").addEventListener("click", async (e) => {
+            if (GenericUI2._isUntrustedEvent(e)) return;
             if (GenericUI2.isExporting) return;
             GenericUI2.isExporting = true;
             let btn = null;
@@ -29652,6 +29992,14 @@ ${preview}${more}
             GenericUI2._cancelPendingClose = null;
           }
           if (shouldShow) {
+            if (!GenericUI2._targetsLoaded) {
+              GenericUI2._targetsLoaded = true;
+              const apiKeyForOpen = NotionOAuth2.getAccessToken();
+              GenericUI2.loadTargetOptionsFromCache(apiKeyForOpen);
+              if (apiKeyForOpen) {
+                GenericUI2.refreshWorkspaceTargets(apiKeyForOpen, true);
+              }
+            }
             GenericUI2.panel.style.display = "block";
             GenericUI2.panel.setAttribute("aria-expanded", "true");
             GenericUI2.panel.offsetHeight;
@@ -30655,6 +31003,10 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
       var { AI_AGENT_TOOLS: AI_AGENT_TOOLS2 } = require_AgentTools();
       var { AIHandlers: AIHandlers2 } = require_Handlers();
       var { AIService: AIService2 } = require_ai_service();
+      var payloadBuilders = require_payload_builders();
+      var blockHelpers = require_block_helpers();
+      var formatHelpers = require_format_helpers();
+      var resultHelpers = require_result_helpers();
       var ChatState2 = {
         messages: [],
         isProcessing: false,
@@ -30773,15 +31125,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           UNKNOWN: "unknown"
           // 未知
         },
-        _formatUserSummary: (user) => {
-          var _a, _b, _c, _d, _e;
-          if (!user) return "\u672A\u77E5\u7528\u6237";
-          const kind = user.type === "bot" ? "bot" : "person";
-          const name = user.name || ((_b = (_a = user.bot) == null ? void 0 : _a.owner) == null ? void 0 : _b.workspace_name) || ((_c = user.person) == null ? void 0 : _c.email) || "\u672A\u547D\u540D\u7528\u6237";
-          const email = ((_d = user.person) == null ? void 0 : _d.email) ? ` <${user.person.email}>` : "";
-          const id = ((_e = user.id) == null ? void 0 : _e.replace(/-/g, "")) || "";
-          return `${name}${email} [${kind}]${id ? ` (ID: ${id})` : ""}`;
-        },
+        _formatUserSummary: formatHelpers._formatUserSummary,
         _collectWorkspaceUsers: async (apiKey, limit = 20) => {
           const users = [];
           let cursor = null;
@@ -30812,29 +31156,8 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           }
           return partial;
         },
-        _formatCommentSummary: (comment) => {
-          var _a, _b, _c, _d, _e, _f;
-          const author = ((_a = comment.created_by) == null ? void 0 : _a.name) || ((_c = (_b = comment.created_by) == null ? void 0 : _b.person) == null ? void 0 : _c.email) || ((_d = comment.created_by) == null ? void 0 : _d.id) || "\u672A\u77E5\u7528\u6237";
-          const text = (comment.rich_text || []).map((rt) => rt.plain_text || "").join("").trim() || "(\u7A7A\u8BC4\u8BBA)";
-          const commentId = ((_e = comment.id) == null ? void 0 : _e.replace(/-/g, "")) || "";
-          const discussionId = ((_f = comment.discussion_id) == null ? void 0 : _f.replace(/-/g, "")) || "";
-          const created = comment.created_time || "";
-          return `- ${author}: ${text}${created ? ` [${created}]` : ""}${discussionId ? ` (discussion: ${discussionId})` : ""}${commentId ? ` (id: ${commentId})` : ""}`;
-        },
-        _buildStructuredResultText: ({ title, summary = "", fields = [], bullets = [] } = {}) => {
-          const lines = [];
-          if (title) lines.push(`**${title}**`);
-          if (summary) lines.push(summary);
-          if (fields.length > 0) {
-            fields.forEach(({ label, value }) => {
-              lines.push(`- ${label}: ${value}`);
-            });
-          }
-          if (bullets.length > 0) {
-            bullets.forEach((item) => lines.push(`- ${item}`));
-          }
-          return lines.join("\n").trim();
-        },
+        _formatCommentSummary: formatHelpers._formatCommentBullet,
+        _buildStructuredResultText: (payload = {}) => resultHelpers._buildStructuredResultText(payload),
         _isStructuredResult: (value) => !!(value && typeof value === "object" && value.type === "assistant_result"),
         _inferStructuredResultStatus: (text) => {
           const raw = String(text || "").trim();
@@ -30904,13 +31227,14 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           const iconUrlRaw = String(args.icon_url || "").trim();
           const clearIcon = !!args.clear_icon;
           if (clearIcon) return null;
-          if (iconEmoji) return { type: "emoji", emoji: iconEmoji };
+          if (iconEmoji) return payloadBuilders._buildPageIconPayload("emoji", iconEmoji);
           if (iconUrlRaw) {
-            if (!AISchema.validatePageExternalUrl(iconUrlRaw)) {
+            const payload = payloadBuilders._buildPageIconPayload("external", iconUrlRaw);
+            if (!payload) {
               console.warn("[LD-Notion] AI \u8FD4\u56DE\u7684 icon_url \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C\uFF0C\u5DF2\u8DF3\u8FC7:", iconUrlRaw.slice(0, 80));
               return void 0;
             }
-            return { type: "external", external: { url: iconUrlRaw } };
+            return payload;
           }
           return void 0;
         },
@@ -30919,11 +31243,12 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           const clearCover = !!args.clear_cover;
           if (clearCover) return null;
           if (coverUrlRaw) {
-            if (!AISchema.validatePageExternalUrl(coverUrlRaw)) {
+            const payload = payloadBuilders._buildPageCoverPayload(coverUrlRaw);
+            if (!payload) {
               console.warn("[LD-Notion] AI \u8FD4\u56DE\u7684 cover_url \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C\uFF0C\u5DF2\u8DF3\u8FC7:", coverUrlRaw.slice(0, 80));
               return void 0;
             }
-            return { type: "external", external: { url: coverUrlRaw } };
+            return payload;
           }
           return void 0;
         },
@@ -30974,24 +31299,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
         },
         _buildPropertyValuePayload: (value, type = "text") => {
           const v = AISchema.validatePropertyValue(value, type);
-          switch (type) {
-            case "title":
-              return { title: [{ type: "text", text: { content: v !== null ? String(v) : "" } }] };
-            case "select":
-              return { select: { name: v !== null ? String(v) : "" } };
-            case "multi_select": {
-              const arr = Array.isArray(v) ? v : v !== null ? [String(v)] : [];
-              return { multi_select: arr.map((name) => ({ name })) };
-            }
-            case "number":
-              return { number: v !== null ? v : 0 };
-            case "date":
-              return { date: { start: v !== null ? String(v) : "" } };
-            case "checkbox":
-              return { checkbox: v === true };
-            default:
-              return { rich_text: [{ type: "text", text: { content: String(value).slice(0, 2e3) } }] };
-          }
+          return payloadBuilders._buildPropertyValuePayload(type, v);
         },
         _buildPageMetaPayload: (args = {}) => {
           const payload = {};
@@ -31062,24 +31370,7 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
           }
           return { success, failed, propertyUpdates, metaPayload };
         },
-        _extractBlockPlainText: (block) => {
-          if (!block || !block.type) return "";
-          const content = block[block.type];
-          if (!content || typeof content !== "object") return "";
-          const collect = (arr) => Array.isArray(arr) ? arr.map((item) => {
-            var _a;
-            return (item == null ? void 0 : item.plain_text) || ((_a = item == null ? void 0 : item.text) == null ? void 0 : _a.content) || "";
-          }).join("") : "";
-          const richText = collect(content.rich_text);
-          if (richText) return richText;
-          const titleText = collect(content.title);
-          if (titleText) return titleText;
-          const captionText = collect(content.caption);
-          if (captionText) return captionText;
-          if (typeof content.expression === "string") return content.expression;
-          if (typeof content.url === "string") return content.url;
-          return "";
-        },
+        _extractBlockPlainText: blockHelpers._extractBlockPlainText,
         _formatBlockSummary: (block, depth = 0) => {
           var _a;
           const id = ((_a = block.id) == null ? void 0 : _a.replace(/-/g, "")) || "";

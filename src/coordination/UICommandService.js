@@ -53,6 +53,7 @@ const UICommandService = Object.freeze({
         // 审计日志仍由 REDACT_IN_LOGS 统一脱敏。
         for (const [key, value] of Object.entries(entries)) {
             if (!CredentialVault.REDACT_IN_LOGS.has(key)) continue;
+            if (value === undefined) continue;
             const normalized = String(value || "").trim();
             if (!normalized) {
                 Storage.remove(key);

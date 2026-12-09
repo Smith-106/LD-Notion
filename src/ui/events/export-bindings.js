@@ -99,7 +99,8 @@ const bindExport = (ctx) => {
                 filterMinLen: parseInt(refs.filterMinLenInput.value) || 0,
             };
 
-            // 保存设置
+            // 保存设置（AI API Key 输入框初始化后会清空仅显示 placeholder，仅用户输入新值时才写入，避免点击导出误删已存密钥）
+            const liveAiApiKey = getInputValue(refs.aiApiKeyInput);
             const settingsSaved = await UICommandService.execute("save_command_boundary_settings", {
                 scope: "main-export-session",
                 liveApiKey,
@@ -122,9 +123,9 @@ const bindExport = (ctx) => {
                     [CONFIG.STORAGE_KEYS.REQUEST_DELAY]: parseInt(refs.requestDelaySelect.value),
                     [CONFIG.STORAGE_KEYS.EXPORT_CONCURRENCY]: settings.concurrency,
                 },
-                sensitiveEntries: {
-                    [CONFIG.STORAGE_KEYS.AI_API_KEY]: getInputValue(refs.aiApiKeyInput),
-                },
+                sensitiveEntries: liveAiApiKey ? {
+                    [CONFIG.STORAGE_KEYS.AI_API_KEY]: liveAiApiKey,
+                } : {},
             }).then(() => true, (error) => {
                 // P4 收敛(c13): 保存失败不得使导出按钮永久禁用(异常此前直接逃逸 onclick)
                 UI.showStatus(`保存设置失败: ${error.message}`, "error");
@@ -245,6 +246,7 @@ const bindExport = (ctx) => {
             const results = { success: [], failed: [], skipped: [] };
             let imageFailures = 0;
 
+            DedupStore.beginBatch("linuxdo");
             try {
                 // v3.17: GitHub 收藏源已移除,Obsidian 导出恒走 Linux.do 路径。
                 for (let i = 0; i < selected.length; i++) {
@@ -430,6 +432,9 @@ const bindExport = (ctx) => {
                         title: topic.title,
                         url: topic.url,
                     });
+                    if (results.success.length % 20 === 0) {
+                        DedupStore.flushBatch("linuxdo");
+                    }
                 } catch (error) {
                     results.failed.push({
                         title: bookmark.title || `帖子 ${topicId}`,
@@ -467,6 +472,7 @@ const bindExport = (ctx) => {
             } catch (error) {
                 UI.showStatus(`Obsidian 导出出错: ${error.message}`, "error");
             } finally {
+                DedupStore.endBatch("linuxdo");
                 refs.obsExportBtn.disabled = false;
                 refs.exportBtns.style.display = "flex";
                 refs.controlBtns.style.display = "none";

@@ -2,7 +2,7 @@
 
 const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
-const { Storage } = require("../storage");
+const { Storage, DedupStore } = require("../storage");
 const { ChatUI } = require("../ai");
 
 // 因这些函数内部引用了 UI 自身方法与状态（如 UI.refs、UI.selectedBookmarks、
@@ -352,14 +352,19 @@ const BookmarkList = {
         const diff = UI().computeLedgerSnapshotDiff();
         let aligned = 0;
         const alignedKeys = [];
-        for (const { key } of diff.ledgerOnly) {
-            const k = String(key);
-            if (wanted && !wanted.has(k)) continue;
-            if (!inList.has(k)) continue; // 仅动当前列表交集
-            // v3.17: GitHub 收藏源已移除,历史 gh: 键无账本可对齐,仅处理 Linux.do 项。
-            if (k.startsWith("gh:")) continue;
-            const removed = Storage.unmarkTopicExported(k);
-            if (removed) { aligned++; alignedKeys.push(k); }
+        DedupStore.beginBatch("linuxdo");
+        try {
+            for (const { key } of diff.ledgerOnly) {
+                const k = String(key);
+                if (wanted && !wanted.has(k)) continue;
+                if (!inList.has(k)) continue; // 仅动当前列表交集
+                // v3.17: GitHub 收藏源已移除,历史 gh: 键无账本可对齐,仅处理 Linux.do 项。
+                if (k.startsWith("gh:")) continue;
+                const removed = Storage.unmarkTopicExported(k);
+                if (removed) { aligned++; alignedKeys.push(k); }
+            }
+        } finally {
+            DedupStore.endBatch("linuxdo");
         }
         if (aligned > 0) {
             // v3.16.1: 对齐后计数/列表/分歧条强制同步刷新 —— renderBookmarkList 内首帧即调

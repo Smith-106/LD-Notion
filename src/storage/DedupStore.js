@@ -98,6 +98,47 @@ const DedupStore = {
     },
 
     /**
+     * 在保持批量模式开启的同时将当前脏变更安全刷盘（兼顾崩溃安全性与批量吞吐）。
+     * @param {string} [sourceType]
+     */
+    flushBatch(sourceType) {
+        const targets = sourceType ? [sourceType] : Object.keys(this._batchCaches);
+        for (const src of targets) {
+            const cache = this._batchCaches[src];
+            if (!cache || !cache.dirty) continue;
+            let next;
+            if (cache.wiped) {
+                next = { ...cache.set };
+            } else {
+                next = this._loadSet(src);
+                const dirtyKeys = cache.dirtyKeys || new Set();
+                for (const k of dirtyKeys) {
+                    if (!Object.prototype.hasOwnProperty.call(cache.set, k)) continue;
+                    const ts = cache.set[k];
+                    const prev = next[k];
+                    if (prev === undefined || Number(ts) > Number(prev)) next[k] = ts;
+                }
+                if (cache.deleted) {
+                    for (const [k, delTs] of cache.deleted) {
+                        if (next[k] === undefined || Number(next[k]) <= Number(delTs)) delete next[k];
+                    }
+                }
+            }
+            if (URL_KEYED_SOURCES.includes(src)) {
+                this._evictExpired(next);
+            } else {
+                this._evictByCapacity(next);
+            }
+            this._saveSet(src, next);
+            cache.set = next;
+            cache.dirty = false;
+            cache.wiped = false;
+            if (cache.dirtyKeys) cache.dirtyKeys.clear();
+            if (cache.deleted) cache.deleted.clear();
+        }
+    },
+
+    /**
      * 结束批量模式，如有变更则一次写回。
      * 写回前自动淘汰超过 TTL 的过期条目（PERF-001）。
      * v3.14.6 (CC-06): 写回前 rebase —— 重读 fresh set 并集, 同键 max ts,
@@ -105,43 +146,7 @@ const DedupStore = {
      * @param {string} [sourceType] 指定源; 省略时 flush 全部缓存
      */
     endBatch(sourceType) {
-        const targets = sourceType ? [sourceType] : Object.keys(this._batchCaches);
-        for (const src of targets) {
-            const cache = this._batchCaches[src];
-            if (cache && cache.dirty) {
-                let next;
-                // clearSeen 整本清空(#18 wiped): 不可再与盘上 fresh 并集, 否则已清除键复活
-                if (cache.wiped) {
-                    next = { ...cache.set }; // 通常为空; 清后若又 markSeen 则仅保留清后新写入
-                } else {
-                    // 仅合并本 batch 触及的 dirtyKeys + 应用 deleted 墓碑。
-                    // 旧逻辑把 cache.set 全量并入 fresh → 快照里未改动的键会覆盖他处
-                    // 已 unmark 的落盘删除(「重新导出」后仍显示已导出)。
-                    next = this._loadSet(src);
-                    const dirtyKeys = cache.dirtyKeys || new Set();
-                    for (const k of dirtyKeys) {
-                        if (!Object.prototype.hasOwnProperty.call(cache.set, k)) continue;
-                        const ts = cache.set[k];
-                        const prev = next[k];
-                        if (prev === undefined || Number(ts) > Number(prev)) next[k] = ts;
-                    }
-                    if (cache.deleted) {
-                        // glm P2 共识: 墓碑带时间戳 —— 盘上更新(他 tab 在删除后重新标记)不得被抹除
-                        for (const [k, delTs] of cache.deleted) {
-                            if (next[k] === undefined || Number(next[k]) <= Number(delTs)) delete next[k];
-                        }
-                    }
-                }
-                // v3.14.3: 与 _saveSet 同规则——URL 键源时间 TTL, id 键源容量上限
-                if (URL_KEYED_SOURCES.includes(src)) {
-                    this._evictExpired(next);
-                } else {
-                    this._evictByCapacity(next);
-                }
-                this._saveSet(src, next);   // 内含 storage:state-committed 事件
-                cache.set = next;
-            }
-        }
+        this.flushBatch(sourceType);
         if (sourceType) {
             delete this._batchCaches[sourceType];
         } else {

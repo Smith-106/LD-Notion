@@ -666,8 +666,8 @@ const UIEvents = {
                     countdown: 0,
                 });
                 if (!goOn) return;
-                if (!OperationGuard.canExecute("notion.queryDatabase")) {
-                    OperationGuard.auditDenied("notion.queryDatabase", { action: "alignLedgerToSnapshot", count: diff.ledgerOnly.length }, { phase: "execute", reason: "权限不足：对齐需 query 权限" });
+                if (!OperationGuard.canExecute("queryDatabase")) {
+                    OperationGuard.auditDenied("queryDatabase", { action: "alignLedgerToSnapshot", count: diff.ledgerOnly.length }, { phase: "execute", reason: "权限不足：对齐需 query 权限" });
                     UI.showStatus("权限不足：对齐本地账本需要查询权限（level≥0）", "error");
                     return;
                 }

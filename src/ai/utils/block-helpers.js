@@ -12,8 +12,19 @@ module.exports = {
 _extractBlockPlainText: (block) => {
     if (!block || !block.type) return "";
     const content = block[block.type];
-    if (!content || !content.rich_text) return "";
-    return content.rich_text.map(t => t.plain_text).join("");
+    if (!content || typeof content !== "object") return "";
+    const collect = (arr) => Array.isArray(arr)
+        ? arr.map(item => item?.plain_text || item?.text?.content || "").join("")
+        : "";
+    const richText = collect(content.rich_text);
+    if (richText) return richText;
+    const titleText = collect(content.title);
+    if (titleText) return titleText;
+    const captionText = collect(content.caption);
+    if (captionText) return captionText;
+    if (typeof content.expression === "string") return content.expression;
+    if (typeof content.url === "string") return content.url;
+    return "";
 },
 
 /**

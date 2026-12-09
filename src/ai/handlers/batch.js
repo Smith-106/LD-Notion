@@ -131,7 +131,7 @@ handleBatchTranslate: async (params, settings, explanation) => {
         // 查找数据库
         let dbId = database_id;
         if (!dbId && database_name) {
-            const searchResp = await NotionAPI.search(database_name, "database", settings.notionApiKey);
+            const searchResp = await NotionAPI.search(database_name, { property: "object", value: "database" }, settings.notionApiKey);
             const db = (searchResp.results || []).find(r => !r.archived);
             if (!db) return `❌ 找不到数据库「${database_name}」。`;
             dbId = db.id;
@@ -432,13 +432,13 @@ ${structure_prompt ? `补充要求：${AI().isolateContent(structure_prompt)}` :
             ...c,
             title: AISchema.validatePropertyValue(c?.title, "title"),
             icon: AISchema.validateEmoji(c?.icon),
-            description: AISchema.validatePropertyValue(c?.description, "rich_text").slice(0, MAX_CHILD_DESC),
+            description: (AISchema.validatePropertyValue(c?.description, "rich_text") || "").slice(0, MAX_CHILD_DESC),
         })).filter((c) => c.title);
         if (plan.children.length === 0) {
             return `❌ AI 规划的子页面标题无效。`;
         }
-        plan.parent_title = AISchema.validatePropertyValue(plan.parent_title, "title");
-        plan.parent_summary = AISchema.validatePropertyValue(plan.parent_summary, "rich_text");
+        plan.parent_title = AISchema.validatePropertyValue(plan.parent_title, "title") || String(topic || "未命名页面").slice(0, 200);
+        plan.parent_summary = AISchema.validatePropertyValue(plan.parent_summary, "rich_text") || "";
 
         // 确认
         const pageList = plan.children.map(c => `${c.icon || "📄"} ${c.title}`).join("\n");
@@ -556,7 +556,7 @@ handleBatchAnalyze: async (params, settings, explanation) => {
         // P4 共识(glm): 显式指定 database_name 时应优先按名搜索, 不被默认库 ID 覆盖
         let dbId = database_id || (database_name ? null : settings.notionDatabaseId);
         if (!dbId && database_name) {
-            const searchResp = await NotionAPI.search(database_name, "database", settings.notionApiKey);
+            const searchResp = await NotionAPI.search(database_name, { property: "object", value: "database" }, settings.notionApiKey);
             const db = (searchResp.results || []).find(r => !r.archived);
             if (!db) return `❌ 找不到数据库「${database_name}」。`;
             dbId = db.id;

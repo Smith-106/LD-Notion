@@ -27,6 +27,11 @@ const { AI_AGENT_TOOLS } = require("./AgentTools");
 // (见下方)，32 方法仍经 mixin 进 AIAssistant，38 处调用点零改动。
 const { AIHandlers } = require("./Handlers");
 const { AIService } = require("./ai-service"); // M3: 提取自本文件(ai/ai-service.js),反向 require 再导出
+// 单一事实源：接入 src/ai/utils 4 个纯函数工具模块，消除运行时与工具模块的影子分叉
+const payloadBuilders = require("./utils/payload-builders");
+const blockHelpers = require("./utils/block-helpers");
+const formatHelpers = require("./utils/format-helpers");
+const resultHelpers = require("./utils/result-helpers");
 
 // ═══════════════════════════════════════════════════════
 // 🤖 AI Service — LLM 客户端（OpenAI / Claude / Gemini）
@@ -163,14 +168,7 @@ const AIAssistant = {
         UNKNOWN: "unknown"        // 未知
     },
 
-    _formatUserSummary: (user) => {
-        if (!user) return "未知用户";
-        const kind = user.type === "bot" ? "bot" : "person";
-        const name = user.name || user.bot?.owner?.workspace_name || user.person?.email || "未命名用户";
-        const email = user.person?.email ? ` <${user.person.email}>` : "";
-        const id = user.id?.replace(/-/g, "") || "";
-        return `${name}${email} [${kind}]${id ? ` (ID: ${id})` : ""}`;
-    },
+    _formatUserSummary: formatHelpers._formatUserSummary,
 
     _collectWorkspaceUsers: async (apiKey, limit = 20) => {
         const users = [];
@@ -210,29 +208,9 @@ const AIAssistant = {
         return partial;
     },
 
-    _formatCommentSummary: (comment) => {
-        const author = comment.created_by?.name || comment.created_by?.person?.email || comment.created_by?.id || "未知用户";
-        const text = (comment.rich_text || []).map(rt => rt.plain_text || "").join("").trim() || "(空评论)";
-        const commentId = comment.id?.replace(/-/g, "") || "";
-        const discussionId = comment.discussion_id?.replace(/-/g, "") || "";
-        const created = comment.created_time || "";
-        return `- ${author}: ${text}${created ? ` [${created}]` : ""}${discussionId ? ` (discussion: ${discussionId})` : ""}${commentId ? ` (id: ${commentId})` : ""}`;
-    },
+    _formatCommentSummary: formatHelpers._formatCommentBullet,
 
-    _buildStructuredResultText: ({ title, summary = "", fields = [], bullets = [] } = {}) => {
-        const lines = [];
-        if (title) lines.push(`**${title}**`);
-        if (summary) lines.push(summary);
-        if (fields.length > 0) {
-            fields.forEach(({ label, value }) => {
-                lines.push(`- ${label}: ${value}`);
-            });
-        }
-        if (bullets.length > 0) {
-            bullets.forEach((item) => lines.push(`- ${item}`));
-        }
-        return lines.join("\n").trim();
-    },
+    _buildStructuredResultText: (payload = {}) => resultHelpers._buildStructuredResultText(payload),
 
     _isStructuredResult: (value) => !!(value && typeof value === "object" && value.type === "assistant_result"),
 
@@ -321,16 +299,15 @@ const AIAssistant = {
         const clearIcon = !!args.clear_icon;
 
         if (clearIcon) return null;
-        if (iconEmoji) return { type: "emoji", emoji: iconEmoji };
-        // icon_url 来自 AI 输出（prompt injection 面），必须经 schema 校验：
-        // 限定 http(s) + 拒内网/169.254（防 Notion 服务端抓取 SSRF，ISS-20260723-009 H1）。
-        // 校验失败跳过该字段（icon 非必需，页面仍可创建），返回 undefined。
+        if (iconEmoji) return payloadBuilders._buildPageIconPayload("emoji", iconEmoji);
+        // icon_url 来自 AI 输出（prompt injection 面），经共享 payloadBuilders + UrlValidator 校验
         if (iconUrlRaw) {
-            if (!AISchema.validatePageExternalUrl(iconUrlRaw)) {
+            const payload = payloadBuilders._buildPageIconPayload("external", iconUrlRaw);
+            if (!payload) {
                 console.warn("[LD-Notion] AI 返回的 icon_url 未通过安全校验，已跳过:", iconUrlRaw.slice(0, 80));
                 return undefined;
             }
-            return { type: "external", external: { url: iconUrlRaw } };
+            return payload;
         }
         return undefined;
     },
@@ -340,13 +317,14 @@ const AIAssistant = {
         const clearCover = !!args.clear_cover;
 
         if (clearCover) return null;
-        // cover_url 同 icon_url，经 schema 校验防 SSRF。校验失败跳过。
+        // cover_url 同 icon_url，经共享 payloadBuilders + UrlValidator 校验防 SSRF。校验失败跳过。
         if (coverUrlRaw) {
-            if (!AISchema.validatePageExternalUrl(coverUrlRaw)) {
+            const payload = payloadBuilders._buildPageCoverPayload(coverUrlRaw);
+            if (!payload) {
                 console.warn("[LD-Notion] AI 返回的 cover_url 未通过安全校验，已跳过:", coverUrlRaw.slice(0, 80));
                 return undefined;
             }
-            return { type: "external", external: { url: coverUrlRaw } };
+            return payload;
         }
         return undefined;
     },
@@ -412,27 +390,9 @@ const AIAssistant = {
     },
 
     _buildPropertyValuePayload: (value, type = "text") => {
-        // 经 schema 校验+截断（ISS-20260723-009 M1）：title/rich_text ≤2000、select ≤100、
-        // number isFinite+有限范围、date ISO8601。校验返回 null 则回退 rich_text 兜底。
+        // 经 schema 校验+截断后统一委托 payloadBuilders（含 url SSRF 校验 / email / phone_number）
         const v = AISchema.validatePropertyValue(value, type);
-        switch (type) {
-            case "title":
-                return { title: [{ type: "text", text: { content: v !== null ? String(v) : "" } }] };
-            case "select":
-                return { select: { name: v !== null ? String(v) : "" } };
-            case "multi_select": {
-                const arr = Array.isArray(v) ? v : (v !== null ? [String(v)] : []);
-                return { multi_select: arr.map(name => ({ name })) };
-            }
-            case "number":
-                return { number: v !== null ? v : 0 };
-            case "date":
-                return { date: { start: v !== null ? String(v) : "" } };
-            case "checkbox":
-                return { checkbox: v === true };
-            default:
-                return { rich_text: [{ type: "text", text: { content: String(value).slice(0, 2000) } }] };
-        }
+        return payloadBuilders._buildPropertyValuePayload(type, v);
     },
 
     _buildPageMetaPayload: (args = {}) => {
@@ -511,23 +471,7 @@ const AIAssistant = {
         return { success, failed, propertyUpdates, metaPayload };
     },
 
-    _extractBlockPlainText: (block) => {
-        if (!block || !block.type) return "";
-        const content = block[block.type];
-        if (!content || typeof content !== "object") return "";
-
-        const collect = (arr) => Array.isArray(arr) ? arr.map(item => item?.plain_text || item?.text?.content || "").join("") : "";
-
-        const richText = collect(content.rich_text);
-        if (richText) return richText;
-        const titleText = collect(content.title);
-        if (titleText) return titleText;
-        const captionText = collect(content.caption);
-        if (captionText) return captionText;
-        if (typeof content.expression === "string") return content.expression;
-        if (typeof content.url === "string") return content.url;
-        return "";
-    },
+    _extractBlockPlainText: blockHelpers._extractBlockPlainText,
 
     _formatBlockSummary: (block, depth = 0) => {
         const id = block.id?.replace(/-/g, "") || "";

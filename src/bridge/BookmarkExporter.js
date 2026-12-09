@@ -448,7 +448,7 @@ const BookmarkExporter = {
         return props;
     },
 
-    // 配置数据库属性
+    // 配置数据库属性（统一委托 NotionAPI._ensureDatabaseProperties，自动继承类型冲突检测/原型防护/Guard）
     setupDatabaseProperties: async (databaseId, apiKey) => {
         const requiredProperties = {
             "标题": { typeName: "title", schema: { title: {} } },
@@ -462,56 +462,25 @@ const BookmarkExporter = {
             "分类": { typeName: "rich_text", schema: { rich_text: {} } },
             "描述": { typeName: "rich_text", schema: { rich_text: {} } },
         };
-
-        try {
-            const database = await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
-            const existingProps = database.properties || {};
-            const propsToAdd = {};
-            const propsToUpdate = {};
-
-            for (const [name, { typeName, schema }] of Object.entries(requiredProperties)) {
-                const existingProp = existingProps[name];
-                if (!existingProp) {
-                    if (typeName === "title") {
-                        const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop.type === "title");
-                        if (existingTitle && existingTitle[0] !== name) {
-                            propsToUpdate[existingTitle[0]] = { name: name };
-                        }
-                    } else {
-                        propsToAdd[name] = schema;
-                    }
-                }
-            }
-
-            const allChanges = { ...propsToAdd, ...propsToUpdate };
-            if (Object.keys(allChanges).length > 0) {
-                // updateDatabase 是 level 1 写操作（schema 变更），用户触发的导出前置不可裸调（ISS-20260724-011）。
-                // 自动同步路径调用 setup 时夹在 _auditAutoSync 的 system 审计范围内（间接可观测），
-                // 此处补 user 审计 + canExecute 闸门覆盖用户触发导出路径的可观测性缺口。
-                const { OperationGuard } = require("../security");
-                if (!OperationGuard.canExecute("updateDatabase")) {
-                    BookmarkExporter._auditExport("updateDatabase", "denied",
-                        { databaseId, reason: "权限不足：导出配置数据库结构需 level≥1", changes: Object.keys(allChanges) });
-                    return { success: false, error: "权限不足：无法修改数据库结构（需 level≥1）" };
-                }
-                await NotionAPI.request("PATCH", `/databases/${databaseId}`, {
-                    properties: allChanges,
-                }, apiKey);
-                BookmarkExporter._auditExport("updateDatabase", "success",
-                    { databaseId, added: Object.keys(propsToAdd), renamed: Object.keys(propsToUpdate) });
-            }
-
-            return { success: true, added: Object.keys(propsToAdd) };
-        } catch (error) {
-            // v3.14.13 (M3): 透传认证终态标记 + authCode——自动导入器据此 fail-fast 与场景文案分支
-            // (token 失效最常见首触点: GET /databases 401)。
-            return {
-                success: false,
-                error: error && error.message ? error.message : String(error),
-                isAuthTerminal: !!(error && error.isAuthTerminal === true),
-                authCode: (error && error.authCode) || undefined,
-            };
-        }
+        const { OperationGuard } = require("../security");
+        return NotionAPI._ensureDatabaseProperties(databaseId, apiKey, requiredProperties, {
+            guard: OperationGuard,
+            source: "bookmark-export",
+            onDenied: ({ changes }) => {
+                BookmarkExporter._auditExport("updateDatabase", "denied", {
+                    databaseId,
+                    reason: "权限不足：导出配置数据库结构需 level≥1",
+                    changes,
+                });
+            },
+            onSuccess: ({ added, renamed }) => {
+                BookmarkExporter._auditExport("updateDatabase", "success", {
+                    databaseId,
+                    added,
+                    renamed,
+                });
+            },
+        });
     },
 
     // 获取已导出的书签集合

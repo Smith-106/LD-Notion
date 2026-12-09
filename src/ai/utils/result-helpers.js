@@ -11,11 +11,26 @@ module.exports = {
  */
 _buildStructuredResultText: (result) => {
     if (!result) return "";
-    const parts = [];
-    if (result.title) parts.push(`**${result.title}**`);
-    if (result.summary) parts.push(result.summary);
-    if (result.details) parts.push(result.details);
-    return parts.join("\n\n");
+    if (Object.prototype.hasOwnProperty.call(result, "details")) {
+        const parts = [];
+        if (result.title) parts.push(`**${result.title}**`);
+        if (result.summary) parts.push(result.summary);
+        if (result.details) parts.push(result.details);
+        return parts.join("\n\n");
+    }
+    const { title, summary = "", fields = [], bullets = [] } = result;
+    const lines = [];
+    if (title) lines.push(`**${title}**`);
+    if (summary) lines.push(summary);
+    if (Array.isArray(fields) && fields.length > 0) {
+        fields.forEach(({ label, value }) => {
+            lines.push(`- ${label}: ${value}`);
+        });
+    }
+    if (Array.isArray(bullets) && bullets.length > 0) {
+        bullets.forEach((item) => lines.push(`- ${item}`));
+    }
+    return lines.join("\n").trim();
 },
 
 /**

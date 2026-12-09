@@ -457,6 +457,7 @@ BookmarkAutoImporter.run = async () => {
             // P4 收敛(c06): 失败审计操作名随分支变化(默认建页, 更新分支改 updatePage)
             let auditOp = "createDatabasePage";
 
+            let performedNetwork = false;
             try {
                 // v3.14.13 (P1-3): 每项开工前重读 token——buildSettings 快照在 OAuth 续签后
                 // 失效, 快照整轮复用导致后续项 401+续签风暴(对齐 export/index.js:886 模式)。
@@ -508,6 +509,7 @@ BookmarkAutoImporter.run = async () => {
                         if (snapshotEntry) nextSnapshot[bookmarkId] = snapshotEntry;
                         return;
                     }
+                    performedNetwork = true;
                     const enriched = await BookmarkExporter.enrichBookmark(bookmark, settings, enrichContext);
                     const page = await NotionAPI.request("POST", "/pages", {
                         parent: { database_id: settings.databaseId },
@@ -546,6 +548,7 @@ BookmarkAutoImporter.run = async () => {
                         nextSnapshot[bookmarkId] = snapshotEntry || BookmarkAutoImporter.buildSnapshotEntry(bookmark, pageMeta.pageId);
                         return;
                     }
+                    performedNetwork = true;
                     const properties = BookmarkAutoImporter.needsFullRefresh(bookmark, snapshotEntry, pageMeta)
                         ? BookmarkExporter.buildProperties(await BookmarkExporter.enrichBookmark(bookmark, settings, enrichContext))
                         : BookmarkAutoImporter.buildMinimalProperties(bookmark);
@@ -592,7 +595,7 @@ BookmarkAutoImporter.run = async () => {
                 }
             }
 
-            if (delay > 0 && itemIndex < currentBookmarks.length - 1) {
+            if (performedNetwork && delay > 0 && itemIndex < currentBookmarks.length - 1) {
                 await Utils.sleep(delay);
             }
         };

@@ -2,7 +2,7 @@
 
 const { CONFIG, MSG, getFileCategory } = require("../config");
 const { Utils } = require("../utils");
-const { Storage, SyncState } = require("../storage");
+const { Storage, SyncState, DedupStore } = require("../storage");
 const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI, DOMToNotion, HTMLToMarkdown, ObsidianAPI, SiteDetector, EMOJI_MAP } = require("../api");
 const { OperationGuard, UndoManager, OperationLog } = require("../security");
@@ -387,8 +387,21 @@ const GenericExporter = {
             },
         });
 
-        // 处理图片上传
+        // 处理图片上传（须先经 OperationGuard 权限前置校验，禁止只读模式先上传文件再拒绝建页）
         if (settings.imgMode === "upload") {
+            if (!OperationGuard.canExecute("createDatabasePage")) {
+                OperationGuard.auditDenied("createDatabasePage", {
+                    itemName: meta.title,
+                    trigger: "user_requested_write",
+                    ...(settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.PAGE
+                        ? { pageId: settings.parentPageId }
+                        : { databaseId: settings.databaseId }),
+                }, {
+                    phase: "precheck",
+                    reason: "权限不足：当前权限级别不允许上传媒体并创建 Notion 页面（需标准及以上权限）",
+                });
+                throw new Error("权限不足：当前权限级别不允许上传媒体并创建 Notion 页面（需标准及以上权限）");
+            }
             await Exporter.processImageUploads(blocks, settings.apiKey, null);
         }
 
@@ -423,7 +436,7 @@ const GenericExporter = {
         return { page, meta };
     },
 
-    // 自动设置通用数据库属性
+    // 自动设置通用数据库属性（统一委托 NotionAPI._ensureDatabaseProperties）
     setupDatabaseProperties: async (databaseId, apiKey) => {
         const requiredProperties = {
             "标题": { typeName: "title", schema: { title: {} } },
@@ -436,51 +449,11 @@ const GenericExporter = {
             "分类": { typeName: "rich_text", schema: { rich_text: {} } },
             "标签": { typeName: "multi_select", schema: { multi_select: { options: [] } } },
         };
-
-        try {
-            const database = await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
-            const existingProps = database.properties || {};
-            const propsToAdd = {};
-            // P4 收敛(c08): null 原型 —— 标题属性名若为 __proto__ 时普通对象赋值会改原型而非自有属性
-            const propsToUpdate = Object.create(null);
-
-            const typeConflicts = [];
-            for (const [name, { typeName, schema }] of Object.entries(requiredProperties)) {
-                const existingProp = existingProps[name];
-                if (!existingProp) {
-                    if (typeName === "title") {
-                        const existingTitle = Object.entries(existingProps).find(([_, prop]) => prop.type === "title");
-                        if (existingTitle && existingTitle[0] !== name) {
-                            propsToUpdate[existingTitle[0]] = { name: name };
-                        }
-                    } else {
-                        propsToAdd[name] = schema;
-                    }
-                } else if (existingProp.type !== typeName) {
-                    typeConflicts.push(`「${name}」期望 ${typeName}，实际 ${existingProp.type}`);
-                }
-            }
-
-            if (typeConflicts.length > 0) {
-                return {
-                    success: false,
-                    message: `属性类型冲突: ${typeConflicts.join("；")}，请手动修改数据库属性后重试`
-                };
-            }
-
-            const allChanges = { ...propsToAdd, ...propsToUpdate };
-            if (Object.keys(allChanges).length === 0) {
-                return { success: true, message: "属性已正确配置" };
-            }
-
-            await NotionAPI.request("PATCH", `/databases/${databaseId}`, {
-                properties: allChanges
-            }, apiKey);
-
-            return { success: true, message: `已添加 ${Object.keys(propsToAdd).length} 个属性` };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
+        return NotionAPI._ensureDatabaseProperties(databaseId, apiKey, requiredProperties, {
+            guard: OperationGuard,
+            source: "generic-export",
+            alreadyConfiguredMessage: "属性已正确配置",
+        });
     },
 };
 
@@ -812,8 +785,21 @@ const Exporter = {
         // 构建内容
         const blocks = Exporter.buildContentBlocks(filteredPosts, topic, settings);
 
-        // 处理图片上传
+        // 处理图片上传（须先经 OperationGuard 权限前置校验，禁止只读模式先上传文件再拒绝建页）
         if (settings.imgMode === "upload") {
+            if (!OperationGuard.canExecute("createDatabasePage")) {
+                OperationGuard.auditDenied("createDatabasePage", {
+                    itemName: topic.title,
+                    trigger: "user_requested_write",
+                    ...(settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.PAGE
+                        ? { pageId: settings.parentPageId }
+                        : { databaseId: settings.databaseId }),
+                }, {
+                    phase: "precheck",
+                    reason: "权限不足：当前权限级别不允许上传媒体并创建 Notion 页面（需标准及以上权限）",
+                });
+                throw new Error("权限不足：当前权限级别不允许上传媒体并创建 Notion 页面（需标准及以上权限）");
+            }
             onProgress?.({ stage: "upload", message: "上传图片..." });
             await Exporter.processImageUploads(blocks, settings.apiKey, (current, total) => {
                 onProgress?.({ stage: "upload", message: `上传图片 ${current}/${total}` });
@@ -1042,6 +1028,10 @@ const Exporter = {
 
                 completedCount++;
                 Exporter.currentIndex = completedCount + startIndex;
+                // 批量导出每 20 条周期性刷盘一次，兼顾崩溃安全与 O(N) 存储吞吐
+                if (completedCount % 20 === 0) {
+                    DedupStore.flushBatch("linuxdo");
+                }
 
                 // 请求间隔
                 if (delay > 0 && remaining.length > 0 && !Exporter.isCancelled) {
@@ -1050,9 +1040,10 @@ const Exporter = {
             }
         };
 
-        // 启动 N 个 worker
+        // 启动 N 个 worker（外层开启 DedupStore 批量模式避免逐条 JSON 序列化 O(N*M)）
         const workerCount = Math.min(concurrency, bookmarks.length - startIndex);
         const workers = [];
+        DedupStore.beginBatch("linuxdo");
         try {
             for (let w = 0; w < workerCount; w++) {
                 workers.push(worker());
@@ -1061,6 +1052,7 @@ const Exporter = {
             }
             await Promise.all(workers);
         } finally {
+            DedupStore.endBatch("linuxdo");
             // worker 内 onProgress 抛错/任意异常都必须释放互斥锁, 否则自动同步永久瘫痪
             clearInterval(renewTimer);
             SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);

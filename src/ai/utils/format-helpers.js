@@ -28,6 +28,20 @@ _formatCommentSummary: (comment) => {
     const time = comment.created_time ? new Date(comment.created_time).toLocaleString("zh-CN") : "";
     const text = (comment.rich_text || []).map(t => t.plain_text).join("") || "（无内容）";
     return `${author} (${time}): ${text}`;
+},
+
+/**
+ * 格式化评论行（带 discussion/id 元数据，供 AI 工具输出使用）
+ * @param {Object} comment - Notion comment 对象
+ */
+_formatCommentBullet: (comment) => {
+    if (!comment) return "- 未知用户: (空评论)";
+    const author = comment.created_by?.name || comment.created_by?.person?.email || comment.created_by?.id || "未知用户";
+    const text = (comment.rich_text || []).map(rt => rt.plain_text || "").join("").trim() || "(空评论)";
+    const commentId = comment.id?.replace(/-/g, "") || "";
+    const discussionId = comment.discussion_id?.replace(/-/g, "") || "";
+    const created = comment.created_time || "";
+    return `- ${author}: ${text}${created ? ` [${created}]` : ""}${discussionId ? ` (discussion: ${discussionId})` : ""}${commentId ? ` (id: ${commentId})` : ""}`;
 }
 
 };

@@ -131,11 +131,59 @@ const PageFileExporter = {
 
     // —— 文件载荷 ——
 
-    // 独立 HTML：标题/链接头 + 正文原 HTML（本地存档可直接打开）
+    // 独立 HTML 消毒：移除可执行标签/事件属性/危险协议（javascript:/vbscript:/非安全 data:），
+    // 同时保留普通文档标签（p/h1-h6/a/img/pre/code/ul/ol/table/blockquote 等），防本地存档 Stored XSS。
+    sanitizeStandaloneHtml: (rawHtml = "") => {
+        let html = String(rawHtml || "");
+        if (!html) return "";
+        // 移除 HTML 注释
+        html = html.replace(/<!--[\s\S]*?-->/g, "");
+        // 移除可执行或嵌入外部文档的成对标签及内部内容
+        html = html.replace(/<\s*(script|iframe|object|embed|style|form|template|noscript|applet|svg|math)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "");
+        // 移除未闭合或自闭合的危险标签
+        html = html.replace(/<\s*\/?\s*(script|iframe|object|embed|style|form|base|meta|link|template|noscript|applet|svg|math)\b[^>]*>/gi, "");
+
+        const decodeEntities = (str) => String(str || "")
+            .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16) || 0))
+            .replace(/&#(\d+);?/g, (_, dec) => String.fromCharCode(parseInt(dec, 10) || 0))
+            .replace(/&colon;/gi, ":")
+            .replace(/&tab;/gi, "\t")
+            .replace(/&newline;/gi, "\n");
+
+        const isSafeUrlAttrValue = (rawVal) => {
+            const decoded = decodeEntities(rawVal).replace(/[\x00-\x20\u007f]+/g, "").trim();
+            if (!decoded) return false;
+            if (/^https?:\/\//i.test(decoded)) return true;
+            if (decoded.startsWith("#")) return true;
+            if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(decoded)) return true;
+            return false;
+        };
+
+        // 净化剩余标签上的事件属性与 URL 属性
+        html = html.replace(/<([a-z][a-z0-9:-]*)(\s[^>]*)?>/gi, (fullTag, tagName, rawAttrs) => {
+            if (!rawAttrs) return fullTag;
+            let attrs = rawAttrs;
+            // 移除所有 on* 事件属性与 srcdoc/formaction
+            attrs = attrs.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction)\s*(?:=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/gi, "");
+            // 校验 href/src/xlink:href/action/poster 协议白名单
+            attrs = attrs.replace(/\s+(href|src|xlink:href|action|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi, (attrMatch, attrName, v1, v2, v3) => {
+                const val = v1 !== undefined ? v1 : (v2 !== undefined ? v2 : (v3 || ""));
+                return isSafeUrlAttrValue(val) ? attrMatch : "";
+            });
+            return `<${tagName}${attrs}>`;
+        });
+        return html;
+    },
+
+    // 独立 HTML：标题/链接头 + 消毒后正文 HTML + CSP 隔离（本地存档可直接安全打开）
     buildStandaloneHtml: (meta = {}, bodyHtml = "") => {
         const title = Utils.escapeHtml(meta.title || "无标题");
-        const url = Utils.escapeHtml(meta.url || "");
-        return `<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<title>${title}</title>\n</head>\n<body>\n<h1>${title}</h1>\n<p>来源：<a href="${url}">${title}</a></p>\n<article>\n${bodyHtml || ""}\n</article>\n</body>\n</html>\n`;
+        const rawUrl = String(meta.url || "").trim().replace(/[\x00-\x1f\x7f]/g, "");
+        const sourceHtml = /^https?:\/\//i.test(rawUrl)
+            ? `<a href="${Utils.escapeHtml(rawUrl)}" rel="noopener noreferrer">${title}</a>`
+            : `<span>${title}</span>`;
+        const safeBody = PageFileExporter.sanitizeStandaloneHtml(bodyHtml || "");
+        return `<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline';">\n<title>${title}</title>\n</head>\n<body>\n<h1>${title}</h1>\n<p>来源：${sourceHtml}</p>\n<article>\n${safeBody}\n</article>\n</body>\n</html>\n`;
     },
 
     // JSON 载荷：meta + markdown（可再生，机器可读）

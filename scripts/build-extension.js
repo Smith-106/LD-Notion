@@ -480,12 +480,21 @@ const ALLOWED_HOSTS = [
     "127.0.0.1", "localhost"
 ];
 
+function isLocalUrl(url) {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host === "127.0.0.1" || host === "localhost";
+    } catch { return false; }
+}
+
 function isUrlAllowed(url) {
     try {
         const parsed = new URL(url);
-        const host = parsed.hostname;
+        const host = parsed.hostname.toLowerCase();
         const isLocal = host === "127.0.0.1" || host === "localhost";
-        if (!isLocal) {
+        if (isLocal) {
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+        } else {
             if (parsed.protocol !== "https:") return false;
             if (parsed.port && parsed.port !== "443") return false;
         }
@@ -497,6 +506,27 @@ function isUrlAllowed(url) {
         });
     } catch { return false; }
 }
+
+function _bytesToBase64(bytes) {
+    let binary = "";
+    const chunkSize = 0x2000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+        binary += String.fromCharCode.apply(null, chunk);
+    }
+    return btoa(binary);
+}
+
+function _base64ToUint8(b64) {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+}
+
+const MAX_PROXY_REDIRECTS = 5;
 
 function isTrustedBookmarkSender(sender) {
     const rawUrl = sender && (sender.url || (sender.tab && sender.tab.url));
@@ -591,21 +621,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     if (message.type !== "GM_xmlhttpRequest") return false;
 
-    const { method, url, headers, data, timeout } = message.payload;
+    const { method, url, headers, data, bodyEncoding, responseType, timeout } = message.payload || {};
 
-    // URL 白名单校验
+    // URL 白名单校验（畸形 URL 不抛未捕获异常，防止 sendResponse 悬挂）
     if (!isUrlAllowed(url)) {
-        sendResponse({ success: false, error: "Domain not allowed: " + (new URL(url).hostname || url) });
+        let hostLabel = String(url || "");
+        try { hostLabel = new URL(url).hostname || hostLabel; } catch (_) {}
+        sendResponse({ success: false, error: "Domain not allowed: " + hostLabel });
         return true;
     }
 
-    const fetchOptions = {
-        method: method || "GET",
-        headers: headers || {},
-    };
-
-    if (data && method !== "GET") {
-        fetchOptions.body = data;
+    const baseHeaders = Object.assign({}, headers || {});
+    let reqMethod = method || "GET";
+    let reqBody;
+    if (data !== undefined && data !== null && reqMethod !== "GET" && reqMethod !== "HEAD") {
+        reqBody = bodyEncoding === "base64" && typeof data === "string"
+            ? _base64ToUint8(data)
+            : data;
     }
 
     // 超时透传（REL-002）：userscript 侧 GM_xmlhttpRequest 的 timeout/ontimeout 原本被垫片丢弃，
@@ -613,25 +645,105 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const ctrl = new AbortController();
     let timer = null;
     if (timeout && timeout > 0) {
-        fetchOptions.signal = ctrl.signal;
         timer = setTimeout(() => ctrl.abort(), timeout);
     }
 
-    fetch(url, fetchOptions)
-        .then(async (response) => {
-            const text = await response.text();
+    const initialIsLocal = isLocalUrl(url);
+    const runFetchWithRedirects = async () => {
+        let currentUrl = url;
+        let currentMethod = reqMethod;
+        let currentHeaders = Object.assign({}, baseHeaders);
+        let currentBody = reqBody;
+        for (let hop = 0; hop <= MAX_PROXY_REDIRECTS; hop++) {
+            const fetchOptions = {
+                method: currentMethod,
+                headers: currentHeaders,
+                redirect: "manual",
+            };
+            if (currentBody !== undefined && currentMethod !== "GET" && currentMethod !== "HEAD") {
+                fetchOptions.body = currentBody;
+            }
+            if (timer) {
+                fetchOptions.signal = ctrl.signal;
+            }
+            const response = await fetch(currentUrl, fetchOptions);
+            if ([301, 302, 303, 307, 308].includes(response.status)) {
+                const locationHeader = response.headers && response.headers.get ? response.headers.get("location") : "";
+                if (!locationHeader) {
+                    return { response, finalUrl: response.url || currentUrl };
+                }
+                if (hop >= MAX_PROXY_REDIRECTS) {
+                    throw new Error("Too many redirects");
+                }
+                let nextUrl;
+                try {
+                    nextUrl = new URL(locationHeader, currentUrl).toString();
+                } catch (_) {
+                    throw new Error("Invalid redirect URL");
+                }
+                // 逐跳重校验白名单，且禁止公网请求重定向至本地环回地址
+                if (!isUrlAllowed(nextUrl) || (!initialIsLocal && isLocalUrl(nextUrl))) {
+                    throw new Error("Redirect domain not allowed: " + nextUrl);
+                }
+                try {
+                    if (new URL(nextUrl).origin !== new URL(currentUrl).origin) {
+                        for (const hKey of Object.keys(currentHeaders)) {
+                            const lower = hKey.toLowerCase();
+                            if (lower === "authorization" || lower === "cookie") {
+                                delete currentHeaders[hKey];
+                            }
+                        }
+                    }
+                } catch (_) {}
+                if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === "POST")) {
+                    currentMethod = "GET";
+                    currentBody = undefined;
+                }
+                currentUrl = nextUrl;
+                continue;
+            }
+            const finalUrl = response.url || currentUrl;
+            if (finalUrl && !isUrlAllowed(finalUrl)) {
+                throw new Error("Final response domain not allowed: " + finalUrl);
+            }
+            return { response, finalUrl };
+        }
+        throw new Error("Too many redirects");
+    };
+
+    runFetchWithRedirects()
+        .then(async ({ response, finalUrl }) => {
             // 提取 response headers
             const respHeaders = [];
-            response.headers.forEach((value, key) => {
-                respHeaders.push(key + ": " + value);
-            });
+            if (response.headers && typeof response.headers.forEach === "function") {
+                response.headers.forEach((value, key) => {
+                    respHeaders.push(key + ": " + value);
+                });
+            }
+            const contentType = (response.headers && response.headers.get && response.headers.get("content-type")) || "";
+            if (responseType === "blob" || responseType === "arraybuffer") {
+                const buf = await response.arrayBuffer();
+                sendResponse({
+                    success: true,
+                    status: response.status,
+                    statusText: response.statusText,
+                    responseBase64: _bytesToBase64(new Uint8Array(buf)),
+                    contentType,
+                    responseText: "",
+                    responseHeaders: respHeaders.join("\\r\\n"),
+                    finalUrl
+                });
+                return;
+            }
+            const text = await response.text();
             sendResponse({
                 success: true,
                 status: response.status,
                 statusText: response.statusText,
                 responseText: text,
+                contentType,
                 responseHeaders: respHeaders.join("\\r\\n"),
-                finalUrl: response.url
+                finalUrl
             });
         })
         .catch((error) => {
@@ -640,7 +752,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             } else {
                 sendResponse({
                     success: false,
-                    error: error.message
+                    error: (error && error.message) || String(error)
                 });
             }
         })
@@ -929,39 +1041,105 @@ if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged)
     });
 }
 
-// HTTP 请求垫片 — 通过 background service worker 代理
-function GM_xmlhttpRequest(details) {
-    const { method, url, headers, data, onload, onerror, timeout, ontimeout } = details;
+function _gmBytesToBase64(bytes) {
+    let binary = "";
+    const chunkSize = 0x2000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+        binary += String.fromCharCode.apply(null, chunk);
+    }
+    return btoa(binary);
+}
 
-    chrome.runtime.sendMessage(
-        {
-            type: "GM_xmlhttpRequest",
-            payload: { method, url, headers, data, timeout }
-        },
-        (response) => {
-            if (chrome.runtime.lastError) {
-                if (onerror) onerror({ error: chrome.runtime.lastError.message });
-                return;
+function _gmBase64ToUint8(b64) {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+}
+
+// HTTP 请求垫片 — 通过 background service worker 代理（完整支持二进制请求体与 blob/arraybuffer/json responseType）
+function GM_xmlhttpRequest(details) {
+    const { method, url, headers, data, responseType, onload, onerror, timeout, ontimeout } = details || {};
+
+    const dispatch = (serializedData, bodyEncoding) => {
+        chrome.runtime.sendMessage(
+            {
+                type: "GM_xmlhttpRequest",
+                payload: {
+                    method,
+                    url,
+                    headers,
+                    data: serializedData,
+                    bodyEncoding: bodyEncoding || "",
+                    responseType: responseType || "",
+                    timeout
+                }
+            },
+            (response) => {
+                if (chrome.runtime.lastError) {
+                    if (onerror) onerror({ error: chrome.runtime.lastError.message });
+                    return;
+                }
+                if (response && response.success) {
+                    let responseVal = response.responseText;
+                    let responseText = response.responseText;
+                    if (response.responseBase64 !== undefined && response.responseBase64 !== null) {
+                        const bytes = _gmBase64ToUint8(response.responseBase64);
+                        responseText = "";
+                        if (responseType === "arraybuffer") {
+                            responseVal = bytes.buffer;
+                        } else if (responseType === "blob" && typeof Blob !== "undefined") {
+                            responseVal = new Blob([bytes], { type: response.contentType || "application/octet-stream" });
+                        } else {
+                            responseVal = bytes.buffer;
+                        }
+                    } else if (responseType === "json") {
+                        try {
+                            responseVal = JSON.parse(response.responseText);
+                        } catch (_) {
+                            responseVal = null;
+                        }
+                    }
+                    if (onload) onload({
+                        status: response.status,
+                        statusText: response.statusText || "",
+                        responseText,
+                        responseHeaders: response.responseHeaders || "",
+                        response: responseVal,
+                        finalUrl: response.finalUrl || url
+                    });
+                } else if (response && response.timedOut && ontimeout) {
+                    // background 用 AbortController 实现超时，透传回 ontimeout（REL-002）
+                    ontimeout();
+                } else {
+                    if (onerror) onerror({
+                        error: (response && response.error) || "Unknown error"
+                    });
+                }
             }
-            if (response && response.success) {
-                if (onload) onload({
-                    status: response.status,
-                    statusText: response.statusText || "",
-                    responseText: response.responseText,
-                    responseHeaders: response.responseHeaders || "",
-                    response: response.responseText,
-                    finalUrl: response.finalUrl || url
-                });
-            } else if (response && response.timedOut && ontimeout) {
-                // background 用 AbortController 实现超时，透传回 ontimeout（REL-002）
-                ontimeout();
-            } else {
-                if (onerror) onerror({
-                    error: (response && response.error) || "Unknown error"
-                });
-            }
-        }
-    );
+        );
+    };
+
+    if (data instanceof ArrayBuffer) {
+        dispatch(_gmBytesToBase64(new Uint8Array(data)), "base64");
+        return;
+    }
+    if (ArrayBuffer.isView(data)) {
+        dispatch(_gmBytesToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)), "base64");
+        return;
+    }
+    if (typeof Blob !== "undefined" && data instanceof Blob) {
+        data.arrayBuffer()
+            .then((buf) => dispatch(_gmBytesToBase64(new Uint8Array(buf)), "base64"))
+            .catch((err) => {
+                if (onerror) onerror({ error: (err && err.message) || String(err) });
+            });
+        return;
+    }
+    dispatch(data, "");
 }
 
 // 通知垫片
