@@ -6,7 +6,7 @@ const { Storage, SyncState, DedupStore } = require("../storage");
 const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI, DOMToNotion, HTMLToMarkdown, ObsidianAPI, SiteDetector, EMOJI_MAP } = require("../api");
 const { OperationGuard, UndoManager, OperationLog } = require("../security");
-const { BookmarkExporter } = require("../bridge");
+const { normalizeText, inferCategoryHeuristic, generateAICategory } = require("./text-classify");
 const { ZhihuAPI, GenericExtractor } = require("../extract");
 const { GuardedWrite } = require("../security/guarded-write");
 const { SyncLock } = require("../sync-lock");
@@ -20,7 +20,7 @@ const GenericExporter = {
     },
 
     normalizeSourceLabel: (value) => {
-        const raw = BookmarkExporter.normalizeText(String(value || "").trim(), 100);
+        const raw = normalizeText(String(value || "").trim(), 100);
         if (!raw) return "";
         const lower = raw.toLowerCase();
         if (lower.includes("zhihu") || raw.includes("知乎")) return "知乎";
@@ -28,7 +28,7 @@ const GenericExporter = {
     },
 
     normalizeSourceTypeLabel: (value, source = "") => {
-        const raw = BookmarkExporter.normalizeText(String(value || "").trim(), 40);
+        const raw = normalizeText(String(value || "").trim(), 40);
         if (!raw) {
             if (source === "知乎") return "网页";
             return "网页";
@@ -42,7 +42,7 @@ const GenericExporter = {
         return raw;
     },
 
-    stripHtml: (html) => BookmarkExporter.normalizeText(
+    stripHtml: (html) => normalizeText(
         String(html || "")
             .replace(/<script[\s\S]*?<\/script>/gi, " ")
             .replace(/<style[\s\S]*?<\/style>/gi, " ")
@@ -81,12 +81,12 @@ const GenericExporter = {
         if (source) tags.push(source);
         if (sourceType) tags.push(sourceType);
         if (meta.siteName && meta.siteName !== source) {
-            tags.push(BookmarkExporter.normalizeText(meta.siteName, 60));
+            tags.push(normalizeText(meta.siteName, 60));
         }
 
         const uniq = [];
         for (const tag of tags) {
-            const clean = BookmarkExporter.normalizeText(tag, 80);
+            const clean = normalizeText(tag, 80);
             if (!clean || uniq.includes(clean)) continue;
             uniq.push(clean);
             if (uniq.length >= 8) break;
@@ -96,17 +96,17 @@ const GenericExporter = {
 
     enrichMeta: async (meta = {}, settings = {}) => {
         const source = GenericExporter.resolveUnifiedSource(meta);
-        const siteName = BookmarkExporter.normalizeText(meta.siteName || "", 100) || source;
+        const siteName = normalizeText(meta.siteName || "", 100) || source;
         const sourceType = GenericExporter.normalizeSourceTypeLabel(meta.sourceType || "", source);
         const description = GenericExporter.extractSummaryText(meta);
 
         const enriched = {
             ...meta,
-            title: BookmarkExporter.normalizeText(meta.title || "无标题", 200) || "无标题",
+            title: normalizeText(meta.title || "无标题", 200) || "无标题",
             // Canonicalize clipper URL (strip hash + tracking query) so DedupStore / Notion 链接 share one key
             url: Utils.normalizeDedupUrl(String(meta.url || (typeof location !== "undefined" ? location.href : "") || "").trim()),
-            author: BookmarkExporter.normalizeText(meta.author || "", 100),
-            publishDate: BookmarkExporter.normalizeText(meta.publishDate || "", 40),
+            author: normalizeText(meta.author || "", 100),
+            publishDate: normalizeText(meta.publishDate || "", 40),
             siteName,
             source,
             sourceType,
@@ -124,7 +124,7 @@ const GenericExporter = {
             folderPath: `${enriched.source} ${enriched.sourceType}`.trim(),
         };
 
-        let inferredCategory = BookmarkExporter.inferCategoryHeuristic(
+        let inferredCategory = inferCategoryHeuristic(
             bookmarkLike,
             insight,
             settings?.categories || []
@@ -136,7 +136,7 @@ const GenericExporter = {
             && settings.categories.length > 0
         );
         if (canUseAI) {
-            const aiCategory = await BookmarkExporter.generateAICategory(bookmarkLike, insight, settings);
+            const aiCategory = await generateAICategory(bookmarkLike, insight, settings);
             if (aiCategory) inferredCategory = aiCategory;
         }
 
@@ -188,14 +188,14 @@ const GenericExporter = {
         }
         if (meta.inferredCategory) {
             props["分类"] = {
-                rich_text: [{ text: { content: BookmarkExporter.normalizeText(meta.inferredCategory, 300) } }]
+                rich_text: [{ text: { content: normalizeText(meta.inferredCategory, 300) } }]
             };
         }
         const tags = Array.isArray(meta.inferredTags) ? meta.inferredTags : [];
         if (tags.length > 0) {
             props["标签"] = {
                 multi_select: tags
-                    .map((tag) => BookmarkExporter.normalizeText(tag, 100))
+                    .map((tag) => normalizeText(tag, 100))
                     .filter(Boolean)
                     .map((name) => ({ name }))
                     .slice(0, 8)

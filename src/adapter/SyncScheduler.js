@@ -3,7 +3,7 @@
 const { CONFIG } = require("../config");
 const { Storage } = require("../storage");
 const { AdapterRegistry } = require("./AdapterRegistry");
-const { SyncCoordinator } = require("./SyncCoordinator");
+const { SyncCoordinator, ensureAdaptersRegistered } = require("./SyncCoordinator");
 const { SyncStateV2 } = require("../storage/SyncState");
 
 /**
@@ -149,6 +149,7 @@ const SyncScheduler = {
      * 启动所有已启用源的定时同步
      */
     startAll() {
+        ensureAdaptersRegistered();
         for (const sourceType of AdapterRegistry.listAdapters()) {
             if (this.isEnabled(sourceType)) {
                 this.start(sourceType);

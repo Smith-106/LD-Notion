@@ -169,4 +169,31 @@ describe("odyssey-improve High Architecture & Maintainability fixes", () => {
             }
         });
     });
+
+    describe("IMP-H23: eliminate bridge->adapter and export->bridge edges and auto-register adapters in SyncScheduler.startAll", () => {
+        it("removes reverse static imports and re-exports text-classify helpers on BookmarkExporter", () => {
+            const fs = require("fs");
+            const autoImpSrc = fs.readFileSync("src/bridge/BookmarkAutoImporter.js", "utf8");
+            const exportSrc = fs.readFileSync("src/export/index.js", "utf8");
+            expect(autoImpSrc).not.toMatch(/require\(["']\.\.\/adapter\/SyncCoordinator["']\)/);
+            expect(exportSrc).not.toMatch(/require\(["']\.\.\/bridge["']\)/);
+
+            const textClassify = require("../src/export/text-classify");
+            const { BookmarkExporter } = require("../src/bridge");
+            expect(BookmarkExporter.normalizeText).toBe(textClassify.normalizeText);
+            expect(BookmarkExporter.inferCategoryHeuristic).toBe(textClassify.inferCategoryHeuristic);
+            expect(BookmarkExporter.generateAICategory).toBe(textClassify.generateAICategory);
+        });
+
+        it("SyncScheduler.startAll ensures built-in adapters are registered before listing", () => {
+            const { AdapterRegistry } = require("../src/adapter/AdapterRegistry");
+            const { SyncScheduler } = require("../src/adapter/SyncScheduler");
+            const startSpy = vi.spyOn(SyncScheduler, "start").mockImplementation(() => {});
+            vi.spyOn(SyncScheduler, "isEnabled").mockReturnValue(false);
+
+            SyncScheduler.startAll();
+            expect(AdapterRegistry.listAdapters().length).toBeGreaterThanOrEqual(2);
+            expect(startSpy).not.toHaveBeenCalled();
+        });
+    });
 });

@@ -138,4 +138,4 @@ const SyncCoordinator = {
     },
 };
 
-module.exports = { SyncCoordinator };
+module.exports = { SyncCoordinator, ensureAdaptersRegistered };

@@ -2,11 +2,10 @@
 
 const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
-const { Storage, SyncState } = require("../storage");
+const { Storage, SyncState, DedupStore } = require("../storage");
 const { NotionOAuth } = require("../auth");
 const { NotionAPI } = require("../api");
 const { SyncLock } = require("../sync-lock");
-const { SyncCoordinator } = require("../adapter/SyncCoordinator");
 
 const { BookmarkExporter } = require("./BookmarkExporter");
 const { emit } = require("../coordination/event-bus");
@@ -548,9 +547,9 @@ BookmarkAutoImporter.run = async () => {
                     // F10 共识(自动不污染手动): 仅新创建页才写入手动导入去重集合;
                     // updated/unchanged 分支不标记 → 用户清除手动记录后不会被下一轮自动同步重新填满。
                     BookmarkExporter.markExported(bookmark.url);
-                    // F6 落账补全(全盘审计 find 8): SyncCoordinator 过滤层查 DedupStore("bookmark")——
-                    // 此前 bookmarks 从不在此落账 → 过滤层恒空、每轮全量拉取。此处与手动集合解耦, 不污染手动语义。
-                    SyncCoordinator.markItemSeen("bookmark", `bookmark:${bookmarkId}`);
+                    // F6 落账补全(全盘审计 find 8) & IMP-H23: 直接调用 DedupStore.markSeen 落账，
+                    // 消除 bridge -> adapter 循环依赖边且与 SyncCoordinator.markItemSeen 语义完全等价。
+                    DedupStore.markSeen("bookmark", `bookmark:${bookmarkId}`);
                     created++;
                     successfulIds.add(bookmarkId);
                 } else if (!BookmarkAutoImporter.isSharedWithLiveBookmark(bookmark, pageMeta, currentMap)
