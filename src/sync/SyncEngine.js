@@ -43,13 +43,19 @@ const SyncEngine = {
         if (SyncEngine._pushTimer) clearTimeout(SyncEngine._pushTimer);
         SyncEngine._pushTimer = setTimeout(async () => {
             SyncEngine._pushTimer = null;
-            const result = await SyncEngine.push({ reason: "state-committed" });
-            if (result?.outcome === "busy") {
-                if (attempt < 3) {
-                    SyncEngine._schedulePush(delay, attempt + 1);
-                } else {
-                    console.warn("[LD-Notion] 多端同步推送持续繁忙，本次变更待下次状态提交时投影");
+            try {
+                const result = await SyncEngine.push({ reason: "state-committed" });
+                if (result?.outcome === "busy") {
+                    if (attempt < 3) {
+                        SyncEngine._schedulePush(delay, attempt + 1);
+                    } else {
+                        console.warn("[LD-Notion] 多端同步推送持续繁忙，本次变更待下次状态提交时投影");
+                    }
+                } else if (result?.outcome === "error") {
+                    console.warn("[LD-Notion] 多端同步防抖推送失败:", result.error || "unknown");
                 }
+            } catch (err) {
+                console.warn("[LD-Notion] 多端同步防抖推送异常:", err?.message || err);
             }
         }, delay);
     },
@@ -267,8 +273,10 @@ const SyncEngine = {
             SyncConfig.setLastOutcome("success");
             return { ok: true, outcome: "success" };
         } catch (error) {
-            SyncConfig.setLastOutcome(`error:${String(error?.message || error).slice(0, 200)}`);
-            return { ok: false, outcome: "error", error: String(error?.message || error) };
+            const msg = String(error?.message || error);
+            console.warn("[LD-Notion] 多端同步 push 失败:", msg);
+            SyncConfig.setLastOutcome(`error:${msg.slice(0, 200)}`);
+            return { ok: false, outcome: "error", error: msg };
         } finally {
             SyncEngine._running = false;
         }
@@ -504,14 +512,41 @@ const SyncEngine = {
             // 行 → payload union(同 kind:key 去重, version 大者胜)
             let mergedRemote = { schemaVersion: SyncConstants.SCHEMA_VERSION, deviceId: "", updatedAt: "", version: 0, dedup: {}, watermarks: {}, settings: {} };
             let validRows = 0;
+            let corruptRows = 0;
+            let mergeSkipped = 0;
             for (const page of rows) {
                 const row = SyncLedger.pageToRow(page);
-                if (!row || !row.payload || typeof row.payload !== "object") continue;
+                if (!row || !row.payload || typeof row.payload !== "object") {
+                    corruptRows++;
+                    console.warn("[LD-Notion] 多端同步跳过损坏介质行:", page?.id || "unknown");
+                    continue;
+                }
                 validRows++;
-                const rowPayload = { schemaVersion: 1, deviceId: row.deviceId || "", updatedAt: row.updatedAt || "", version: row.version || 0, ...row.payload };
+                const rowPayload = {
+                    schemaVersion: 1,
+                    deviceId: row.deviceId || "",
+                    updatedAt: row.updatedAt || "",
+                    version: row.version || 0,
+                    dedup: {},
+                    watermarks: {},
+                    settings: {},
+                    ...row.payload,
+                };
                 try {
                     mergedRemote = SyncPayload.merge(mergedRemote, rowPayload);
-                } catch { /* 版本不匹配行跳过 */ }
+                } catch (mergeErr) {
+                    mergeSkipped++;
+                    console.warn("[LD-Notion] 多端同步跳过合并失败行:", `${row.kind}:${row.key}`, mergeErr?.message || mergeErr);
+                }
+            }
+            if (corruptRows > 0 || mergeSkipped > 0) {
+                try {
+                    OperationLog.add({
+                        audit_event: "sync.row.skipped", actor: "system", source: "sync-engine",
+                        operationName: "sync.state.pull", status: "warning",
+                        context: { reason, corruptRows, mergeSkipped },
+                    }, { force: true });
+                } catch { /* 审计不可用不阻断 pull */ }
             }
             if (validRows === 0) {
                 SyncConfig.setLastPullAt(Date.now());
@@ -566,8 +601,11 @@ const SyncEngine = {
                 OperationLog.add({
                     audit_event: "sync.state.pulled", actor: "system", source: "sync-engine",
                     operationName: "sync.state.pull", status: "failed",
+                    error: validation.error,
+                    result: { status: "failed", reason: validation.error },
                     context: { reason, error: validation.error },
                 }, { force: true });
+                console.warn("[LD-Notion] 多端同步 pull 远端数据校验拒绝:", validation.error);
                 SyncConfig.setLastOutcome(`rejected:${validation.error}`);
                 return { ok: false, outcome: "rejected", error: validation.error };
             }
@@ -583,8 +621,10 @@ const SyncEngine = {
             SyncConfig.setLastOutcome(`success(applied:${applied.dedupEntries}/${applied.watermarkWinners}/${applied.settingsWinners})`);
             return { ok: true, outcome: "success", applied };
         } catch (error) {
-            SyncConfig.setLastOutcome(`error:${String(error?.message || error).slice(0, 200)}`);
-            return { ok: false, outcome: "error", error: String(error?.message || error) };
+            const msg = String(error?.message || error);
+            console.warn("[LD-Notion] 多端同步 pull 失败:", msg);
+            SyncConfig.setLastOutcome(`error:${msg.slice(0, 200)}`);
+            return { ok: false, outcome: "error", error: msg };
         } finally {
             SyncEngine._running = false;
         }
@@ -599,6 +639,10 @@ const SyncEngine = {
         const Dedup = DedupStore || deps.DedupStore;
 
         SyncEngine._applyingRemote = true;
+        let dedupApplied = 0;
+        let watermarkApplied = 0;
+        let settingsApplied = 0;
+        let permissionSkipped = 0;
         try {
             // ① dedup 胜出项 → 按源分批写回（beginBatch/endBatch 消除 O(N^2) 逐条序列化）
             const dedupBySource = new Map();
@@ -615,6 +659,7 @@ const SyncEngine = {
                     for (const entry of entries) {
                         // v3.14.6 (DC-008): 传远端 ts 保留 TTL 起点(此前默认 now 使远端条目标记"新鲜")
                         Dedup.markSeen(entry.source, entry.key, entry.ts);
+                        dedupApplied++;
                     }
                 } finally {
                     if (hasBatchApi) Dedup.endBatch(src);
@@ -634,10 +679,11 @@ const SyncEngine = {
                     epoch: Math.max(localEpoch, remoteEpoch),
                     lastOutcome: "success",
                 });
+                watermarkApplied++;
             }
 
             // ③ settings 胜出项(高价值键 L2 确认, H-4: 首次应用需 confirmLevel)
-            const { Storage, OperationGuard } = deps;
+            const { Storage, OperationGuard, OperationLog } = deps;
             for (const { key, entry } of winners.settingsWinners || []) {
                 const def = SyncSerializer.WHITELIST.settings[key];
                 if (!def) continue;
@@ -647,11 +693,23 @@ const SyncEngine = {
                 // 全盘审计修复(find 9): 此前闸门用 canExecute("updatePage")(level 1), 与
                 // confirmLevel=2 声明不符 → 标准权限设备可被远端改写数据库配置。现按声明级别校验。
                 if (def.confirmLevel && OperationGuard.getLevel() < def.confirmLevel) {
-                    continue; // 权限不足不应用高价值键(记审计由调用方)
+                    permissionSkipped++;
+                    continue;
                 }
                 const coerce = SyncSerializer._coerceSetting(entry.value, def.kind);
                 if (coerce === undefined) continue;
                 Storage.set(key, coerce);
+                settingsApplied++;
+            }
+            if (permissionSkipped > 0) {
+                console.warn(`[LD-Notion] 多端同步有 ${permissionSkipped} 项高价值设置因权限等级不足未应用`);
+                try {
+                    OperationLog?.add?.({
+                        audit_event: "sync.settings.permission_skipped", actor: "system", source: "sync-engine",
+                        operationName: "sync.state.pull", status: "warning",
+                        context: { permissionSkipped, level: OperationGuard.getLevel() },
+                    }, { force: true });
+                } catch { /* 审计不可用不阻断 applyRemote */ }
             }
             // 在 _applyingRemote 置回 false 前同步刷盘，避免 queueMicrotask 延后触发 storage:state-committed 绕过回声抑制
             if (typeof State.forceFlush === "function") {
@@ -665,9 +723,10 @@ const SyncEngine = {
         // 此前此处只改内存副本不写回 → 90 天记录永存 + 旧 ts 随 push 出介质致对端校验拒绝)
 
         return {
-            dedupEntries: (winners.dedupEntries || []).length,
-            watermarkWinners: (winners.watermarkWinners || []).length,
-            settingsWinners: (winners.settingsWinners || []).length,
+            dedupEntries: dedupApplied,
+            watermarkWinners: watermarkApplied,
+            settingsWinners: settingsApplied,
+            permissionSkipped,
         };
     },
 

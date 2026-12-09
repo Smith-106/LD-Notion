@@ -53,4 +53,77 @@ describe("odyssey-improve Medium Observability fixes (IMP-M15..M19)", () => {
             expect(persisted[0].extra).toEqual({ created: 0, updated: 0, archived: 0, unchanged: 0, failed: 0, denied: 0 });
         });
     });
+
+    describe("IMP-M16: SyncEngine corrupt row audit, top-level validation error & actual applied vs permissionSkipped counts", () => {
+        it("audits corrupt/merge-failed rows, emits top-level error/result on validation reject, and reports real applied vs permissionSkipped", async () => {
+            const { SyncEngine } = require("../src/sync/SyncEngine");
+            const { SyncConfig } = require("../src/sync/SyncConfig");
+            const { SyncLedger } = require("../src/sync/SyncLedger");
+            const { SyncSerializer } = require("../src/sync/SyncSerializer");
+            const { CONFIG } = require("../src/config");
+
+            const auditEntries = [];
+            const warns = [];
+            vi.spyOn(console, "warn").mockImplementation((...a) => warns.push(a.join(" ")));
+            vi.spyOn(SyncConfig, "isEnabled").mockReturnValue(true);
+            vi.spyOn(SyncConfig, "getDatabaseId").mockReturnValue("db1");
+            vi.spyOn(SyncConfig, "getMode").mockReturnValue("personal");
+            vi.spyOn(SyncConfig, "setLastOutcome").mockImplementation(() => {});
+            vi.spyOn(SyncConfig, "setLastPullAt").mockImplementation(() => {});
+
+            const storageMap = new Map();
+            SyncEngine._deps = {
+                Storage: { get: (k, d) => (storageMap.has(k) ? storageMap.get(k) : d), set: (k, v) => storageMap.set(k, v) },
+                SyncStateV2: {
+                    getSourceState: () => ({ epoch: 0, watermark: null }),
+                    updateSourceState: () => {},
+                    getSettingsStamps: () => ({}),
+                    setSettingsStamps: () => {},
+                    forceFlush: () => {},
+                },
+                DedupStore: { getSeen: () => ({}), markSeen: () => {} },
+                NotionAPI: {},
+                OperationGuard: { canExecute: () => true, getLevel: () => 1 },
+                OperationLog: { add: (e) => auditEntries.push(e) },
+                apiKeyProvider: () => "secret_k",
+            };
+            SyncEngine._running = false;
+
+            // 1. Corrupt row + validation rejection puts error & result.reason at top level
+            vi.spyOn(SyncLedger, "pullRows").mockResolvedValue([
+                { id: "bad-row", properties: {} },
+                {
+                    id: "valid-row",
+                    properties: {
+                        键: { title: [{ plain_text: "settings" }] },
+                        类型: { rich_text: [{ plain_text: "settings" }] },
+                        版本: { number: 1 },
+                        更新时间: { rich_text: [{ plain_text: new Date().toISOString() }] },
+                        设备: { rich_text: [{ plain_text: "dev1" }] },
+                        数据: { rich_text: [{ plain_text: JSON.stringify({ settings: { [CONFIG.STORAGE_KEYS.THEME_PREFERENCE]: { value: "dark", updatedAt: new Date().toISOString() } } }) }] },
+                    },
+                },
+            ]);
+            vi.spyOn(SyncSerializer, "validateRemote").mockReturnValue({ ok: false, error: "bad_schema" });
+
+            const pullRes = await SyncEngine.pull({ reason: "test" });
+            expect(pullRes.outcome).toBe("rejected");
+            expect(auditEntries.some((e) => e.audit_event === "sync.row.skipped" && e.context.corruptRows === 1)).toBe(true);
+            const rejectedLog = auditEntries.find((e) => e.audit_event === "sync.state.pulled" && e.status === "failed");
+            expect(rejectedLog.error).toBe("bad_schema");
+            expect(rejectedLog.result).toEqual({ status: "failed", reason: "bad_schema" });
+            expect(warns.some((w) => w.includes("[LD-Notion]"))).toBe(true);
+
+            // 2. applyRemote counts actual applied vs permissionSkipped (confirmLevel=2 skipped at level 1)
+            const applied = SyncEngine.applyRemote({
+                dedupEntries: [{ source: "linuxdo", key: "1", ts: Date.now() }, { source: "", key: "bad", ts: Date.now() }],
+                watermarkWinners: [{ source: "unknown_source", watermark: { epoch: 0, time: new Date().toISOString() } }],
+                settingsWinners: [
+                    { key: CONFIG.STORAGE_KEYS.NOTION_DATABASE_ID, entry: { value: "new-db" } },
+                    { key: CONFIG.STORAGE_KEYS.THEME_PREFERENCE, entry: { value: "dark" } },
+                ],
+            });
+            expect(applied).toEqual({ dedupEntries: 1, watermarkWinners: 0, settingsWinners: 1, permissionSkipped: 1 });
+        });
+    });
 });
