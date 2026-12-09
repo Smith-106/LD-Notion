@@ -478,6 +478,23 @@ function isLocalUrl(url) {
     } catch { return false; }
 }
 
+const NO_REDIRECT_HOSTS = new Set([
+    "api.notion.com",
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "api.github.com",
+    "127.0.0.1",
+    "localhost"
+]);
+
+function isNoRedirectHost(url) {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return NO_REDIRECT_HOSTS.has(host);
+    } catch { return true; }
+}
+
 function isUrlAllowed(url) {
     try {
         const parsed = new URL(url);
@@ -640,19 +657,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     const initialIsLocal = isLocalUrl(url);
-    const hasSensitiveHeaders = Object.keys(baseHeaders).some((k) => {
-        const lower = String(k || "").toLowerCase();
-        return lower === "authorization" || lower === "cookie";
-    });
+    const hasSensitiveHeaders = Object.keys(baseHeaders).some((k) =>
+        /(authorization|cookie|api[-_]?key|auth|token|secret)/i.test(String(k || ""))
+    );
     const isReadOnlyMethod = reqMethod === "GET" || reqMethod === "HEAD";
-    // S_CONFIRM (RES-01): Chrome MV3 Service Worker 下 WHATWG Fetch 对 redirect:"manual"
+    const forceNoRedirect = initialIsLocal || isNoRedirectHost(url) || hasSensitiveHeaders || !isReadOnlyMethod;
+    // S_CONFIRM (RES-01) & IMP-H03: Chrome MV3 Service Worker 下 WHATWG Fetch 对 redirect:"manual"
     // 恒返回 opaqueredirect(status=0/空头/空体)。改为：
-    // - 携带 Authorization/Cookie 或写操作请求统一使用 redirect:"error"（网络层硬拒跳转，杜绝凭据外泄与盲打内网）
-    // - 无凭据只读 GET/HEAD 使用 redirect:"follow" 兼容合法 CDN/站点跳转，并在读 body 前强校验 response.type 与 finalUrl
+    // - API/AI/本地主机、携带任意敏感鉴权头（Authorization/Cookie/x-api-key/x-goog-api-key 等）或写操作请求统一使用 redirect:"error"
+    // - 无凭据只读普通站点 GET/HEAD 使用 redirect:"follow" 兼容合法 CDN/站点跳转，并在读 body 前强校验 response.type 与 finalUrl
     const fetchOptions = {
         method: reqMethod,
         headers: baseHeaders,
-        redirect: (!hasSensitiveHeaders && isReadOnlyMethod) ? "follow" : "error",
+        redirect: forceNoRedirect ? "error" : "follow",
     };
     if (reqBody !== undefined && !isReadOnlyMethod) {
         fetchOptions.body = reqBody;

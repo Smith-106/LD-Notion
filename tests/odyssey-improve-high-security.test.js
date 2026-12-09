@@ -263,4 +263,59 @@ describe("odyssey-improve High Security fixes", () => {
             expect(writeLogs.every((e) => e.actor === "ai")).toBe(true);
         });
     });
+
+    describe("IMP-H03: MV3 background fetch forces redirect:error on sensitive headers and API/AI/local hosts", () => {
+        it("enforces redirect:error for x-goog-api-key, x-api-key, API/AI/local GET, and allows follow for plain GET on linux.do", async () => {
+            const vm = require("vm");
+            const { buildBackgroundScript } = require("../scripts/build-extension.js");
+            const bgSource = buildBackgroundScript();
+
+            let listener = null;
+            const capturedFetches = [];
+            const sandbox = {
+                URL,
+                AbortController,
+                setTimeout,
+                clearTimeout,
+                atob: (s) => Buffer.from(s, "base64").toString("binary"),
+                btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+                Uint8Array,
+                fetch: async (url, opts) => {
+                    capturedFetches.push({ url, opts });
+                    return {
+                        status: 200,
+                        statusText: "OK",
+                        type: "basic",
+                        url,
+                        headers: new Map([["content-type", "application/json"]]),
+                        text: async () => "{}",
+                    };
+                },
+                chrome: {
+                    runtime: { onMessage: { addListener: (fn) => { listener = fn; } } },
+                    notifications: { create: () => {} },
+                    bookmarks: {},
+                },
+            };
+            vm.runInNewContext(bgSource, sandbox);
+
+            const sendReq = (payload) => new Promise((resolve) => {
+                listener({ type: "GM_xmlhttpRequest", payload }, {}, resolve);
+            });
+
+            await sendReq({ method: "GET", url: "https://linux.do/u/test.json", headers: { "x-goog-api-key": "AIzaSecret" } });
+            await sendReq({ method: "GET", url: "https://linux.do/u/test.json", headers: { "x-api-key": "sk-ant-123" } });
+            await sendReq({ method: "GET", url: "https://generativelanguage.googleapis.com/v1/models?key=AIza123", headers: {} });
+            await sendReq({ method: "GET", url: "https://api.notion.com/v1/users/me", headers: {} });
+            await sendReq({ method: "GET", url: "http://127.0.0.1:27124/vault/test.md", headers: {} });
+            await sendReq({ method: "GET", url: "https://linux.do/t/123.json", headers: { Accept: "application/json" } });
+
+            expect(capturedFetches[0].opts.redirect).toBe("error");
+            expect(capturedFetches[1].opts.redirect).toBe("error");
+            expect(capturedFetches[2].opts.redirect).toBe("error");
+            expect(capturedFetches[3].opts.redirect).toBe("error");
+            expect(capturedFetches[4].opts.redirect).toBe("error");
+            expect(capturedFetches[5].opts.redirect).toBe("follow");
+        });
+    });
 });
