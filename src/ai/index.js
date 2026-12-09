@@ -217,15 +217,9 @@ const AIAssistant = {
 
     _buildStructuredResultText: (payload = {}) => resultHelpers._buildStructuredResultText(payload),
 
-    _isStructuredResult: (value) => !!(value && typeof value === "object" && value.type === "assistant_result"),
+    _isStructuredResult: (value) => resultHelpers._isStructuredResult(value),
 
-    _inferStructuredResultStatus: (text) => {
-        const raw = String(text || "").trim();
-        if (!raw) return "success";
-        if (/^(❌|错误[:：])/u.test(raw)) return "error";
-        if (/^(没有找到|未找到|工作区中没有|数据库中没有|页面或块.+没有|暂无)/u.test(raw)) return "empty";
-        return "success";
-    },
+    _inferStructuredResultStatus: (text) => resultHelpers._inferStructuredResultStatus(String(text || "")),
 
     _createStructuredResult: ({ status = "success", title = "", summary = "", fields = [], bullets = [], text = "", source = "intent", name = "" } = {}) => {
         const normalizedFields = Array.isArray(fields)

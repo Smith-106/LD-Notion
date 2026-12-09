@@ -122,24 +122,91 @@ const EMOJI_MAP = {
 // ===========================================
 
 const NOTION_LANGUAGES = new Set([
-    "javascript", "typescript", "python", "java", "c", "c++", "c#", "go", "rust",
-    "ruby", "php", "swift", "kotlin", "scala", "html", "css", "sql", "shell",
-    "bash", "powershell", "json", "yaml", "xml", "markdown", "plain text"
+    "abap", "arduino", "bash", "basic", "c", "clojure", "coffeescript",
+    "c++", "c#", "css", "dart", "diff", "docker", "elixir", "elm",
+    "erlang", "flow", "fortran", "f#", "gherkin", "glsl", "go", "graphql",
+    "groovy", "haskell", "html", "java", "javascript", "json", "julia",
+    "kotlin", "latex", "less", "lisp", "livescript", "lua", "makefile",
+    "markdown", "markup", "matlab", "mermaid", "nix", "objective-c",
+    "ocaml", "pascal", "perl", "php", "plain text", "powershell",
+    "prolog", "protobuf", "python", "r", "reason", "ruby", "rust",
+    "sass", "scala", "scheme", "scss", "shell", "sql", "swift",
+    "toml", "typescript", "vb.net", "verilog", "vhdl", "visual basic",
+    "webassembly", "xml", "yaml", "java/c/c++/c#",
 ]);
+
+const LANGUAGE_ALIASES = {
+    js: "javascript", jsx: "javascript", ts: "typescript", tsx: "typescript",
+    py: "python", rb: "ruby", sh: "shell", bash: "shell", zsh: "shell",
+    yml: "yaml", md: "markdown", cpp: "c++", csharp: "c#", cs: "c#",
+    golang: "go", rs: "rust", kt: "kotlin", objc: "objective-c",
+    dockerfile: "docker",
+};
 
 const normalizeLanguage = (lang) => {
     // P4 共识(3/3): 仅拦假值 —— 数字/数组等非字符串真值调 toLowerCase 抛 TypeError
     if (typeof lang !== "string" || !lang) return "plain text";
     const lower = lang.toLowerCase().trim();
-    if (NOTION_LANGUAGES.has(lower)) return lower;
-
-    const aliases = {
-        js: "javascript", ts: "typescript", py: "python",
-        rb: "ruby", sh: "shell", yml: "yaml", md: "markdown",
-        cpp: "c++", csharp: "c#", cs: "c#", golang: "go", rs: "rust",
-    };
+    if (!lower) return "plain text";
     // P4 共识(3/3): 普通对象下标会走原型链 —— "constructor"/"__proto__" 返回非字符串真值
-    return Object.prototype.hasOwnProperty.call(aliases, lower) ? aliases[lower] : "plain text";
+    if (Object.prototype.hasOwnProperty.call(LANGUAGE_ALIASES, lower)) return LANGUAGE_ALIASES[lower];
+    if (NOTION_LANGUAGES.has(lower)) return lower;
+    return "plain text";
 };
 
-module.exports = { SiteDetector, InstallHelper, EMOJI_MAP, NOTION_LANGUAGES, normalizeLanguage };
+// P4 收敛(c05): 上界处若落在代理对中间(emoji 前半), 回退一个码元 —— 切出孤立代理字符
+// 会被 Notion 拒绝(400)或渲染为乱码。软切/截断标记两处共用同一口径。
+const safeCutIndex = (text, index) => {
+    const cut = Math.max(0, Math.min(index, text.length));
+    if (cut > 0 && cut < text.length) {
+        const code = text.charCodeAt(cut - 1);
+        if (code >= 0xd800 && code <= 0xdbff) return cut - 1;
+    }
+    return cut;
+};
+
+// Notion 单个 text.content 上限 2000 且 rich_text 数组上限 100 项（DOMToNotion 与 BlockConverter 单源共用）
+const splitLongText = (text, annotations) => {
+    const str = String(text ?? "");
+    const maxLength = 2000;
+    const maxItems = 100; // Notion API 限制
+    const makeChunk = (content) => (
+        annotations !== undefined
+            ? { type: "text", text: { content }, annotations: { ...annotations } }
+            : { type: "text", text: { content } }
+    );
+    const chunks = [];
+    if (str.length <= maxLength) {
+        chunks.push(makeChunk(str));
+    } else {
+        let remaining = str;
+        while (remaining.length > 0 && chunks.length < maxItems) {
+            // P4 收敛(c05): 按 UTF-16 码元硬切会拆散代理对(emoji) → 孤立代理对触发 Notion 400/乱码
+            const cut = safeCutIndex(remaining, maxLength);
+            const chunk = remaining.substring(0, cut);
+            chunks.push(makeChunk(chunk));
+            remaining = remaining.substring(cut);
+        }
+        // P4 共识(glm+qwen): 达 100 项上限后剩余文本此前静默丢弃——末块尾插入截断标记,
+        // 保留用户可见状态(项目约定: 不静默丢弃)
+        if (remaining.length > 0 && chunks.length > 0) {
+            const marker = `…（内容过长，已截断 ${remaining.length} 字符）`;
+            const last = chunks[chunks.length - 1];
+            // P4 收敛(c05): 截断点同样需避让代理对(与上方分块同口径)
+            last.text.content = last.text.content.slice(0, safeCutIndex(last.text.content, maxLength - marker.length)) + marker;
+            console.warn(`[LD-Notion] rich_text 达 ${maxItems} 项上限, 已截断 ${remaining.length} 字符`);
+        }
+    }
+    return chunks;
+};
+
+module.exports = {
+    SiteDetector,
+    InstallHelper,
+    EMOJI_MAP,
+    NOTION_LANGUAGES,
+    LANGUAGE_ALIASES,
+    normalizeLanguage,
+    safeCutIndex,
+    splitLongText,
+};

@@ -38,15 +38,28 @@ _buildStructuredResultText: (result) => {
  * @param {*} result - 任意结果
  */
 _isStructuredResult: (result) => {
-    return result && typeof result === "object" && !Array.isArray(result) && result.__structured === true;
+    return !!(
+        result
+        && typeof result === "object"
+        && !Array.isArray(result)
+        && (result.type === "assistant_result" || result.__structured === true)
+    );
 },
 
 /**
- * 推断结构化结果状态
- * @param {Object} result - 结构化结果对象
+ * 推断结构化结果状态（同时支持结果对象与助手回复文本）
+ * @param {Object|string} result - 结构化结果对象或文本
  */
 _inferStructuredResultStatus: (result) => {
+    if (typeof result === "string") {
+        const raw = result.trim();
+        if (!raw) return "success";
+        if (/^(❌|错误[:：])/u.test(raw)) return "error";
+        if (/^(没有找到|未找到|工作区中没有|数据库中没有|页面或块.+没有|暂无)/u.test(raw)) return "empty";
+        return "success";
+    }
     if (!result) return "unknown";
+    if (typeof result === "object" && typeof result.status === "string" && result.status) return result.status;
     if (result.success === true) return "success";
     if (result.success === false) return "error";
     if (result.error) return "error";

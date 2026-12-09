@@ -8,28 +8,7 @@
 
 const { Utils } = require("../utils");
 const { UrlValidator } = require("../security/UrlValidator");
-
-// Notion 单个 text.content 上限 2000 —— 文本/更新两条路径共用切分器
-const splitLongText = (str) => {
-    const maxLen = 2000;
-    const chunks = [];
-    if (str.length <= maxLen) {
-        chunks.push({ type: "text", text: { content: str } });
-    } else {
-        let remaining = str;
-        while (remaining.length > 0) {
-            // P4 收敛(c01): 不得在高代理与低代理之间切断——否则 rich_text 含孤立代理, Notion 拒写
-            let cut = Math.min(maxLen, remaining.length);
-            if (cut < remaining.length) {
-                const code = remaining.charCodeAt(cut - 1);
-                if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
-            }
-            chunks.push({ type: "text", text: { content: remaining.substring(0, cut) } });
-            remaining = remaining.substring(cut);
-        }
-    }
-    return chunks;
-};
+const { normalizeLanguage, splitLongText } = require("../api/constants");
 
 const BlockConverter = {
     // markdown 文本 → Notion blocks 数组
@@ -39,42 +18,6 @@ const BlockConverter = {
         let inCodeBlock = false;
         let codeLines = [];
         let codeLang = "plain text";
-
-        // Notion 接受的代码语言映射（常见缩写 → Notion 标准名）
-        const LANG_MAP = {
-            js: "javascript", ts: "typescript", py: "python", rb: "ruby",
-            sh: "shell", bash: "shell", zsh: "shell", yml: "yaml",
-            md: "markdown", cs: "c#", cpp: "c++", objc: "objective-c",
-            kt: "kotlin", rs: "rust", go: "go", java: "java",
-            html: "html", css: "css", json: "json", xml: "xml",
-            sql: "sql", r: "r", swift: "swift", scala: "scala",
-            php: "php", perl: "perl", lua: "lua", dart: "dart",
-            dockerfile: "docker", makefile: "makefile", toml: "toml",
-            graphql: "graphql", protobuf: "protobuf", sass: "sass",
-            scss: "scss", less: "less", jsx: "javascript", tsx: "typescript",
-        };
-        const NOTION_LANGS = new Set([
-            "abap", "arduino", "bash", "basic", "c", "clojure", "coffeescript",
-            "c++", "c#", "css", "dart", "diff", "docker", "elixir", "elm",
-            "erlang", "flow", "fortran", "f#", "gherkin", "glsl", "go", "graphql",
-            "groovy", "haskell", "html", "java", "javascript", "json", "julia",
-            "kotlin", "latex", "less", "lisp", "livescript", "lua", "makefile",
-            "markdown", "markup", "matlab", "mermaid", "nix", "objective-c",
-            "ocaml", "pascal", "perl", "php", "plain text", "powershell",
-            "prolog", "protobuf", "python", "r", "reason", "ruby", "rust",
-            "sass", "scala", "scheme", "scss", "shell", "sql", "swift",
-            "typescript", "vb.net", "verilog", "vhdl", "visual basic",
-            "webassembly", "xml", "yaml", "java/c/c++/c#",
-        ]);
-        const normalizeLanguage = (lang) => {
-            const lower = (lang || "").toLowerCase().trim();
-            if (!lower) return "plain text";
-            // P4 收敛(c01): LANG_MAP 为字面量对象——原型链键(constructor/__proto__)
-            // 会返回函数/对象并序列化为非法 language
-            if (Object.prototype.hasOwnProperty.call(LANG_MAP, lower)) return LANG_MAP[lower];
-            if (NOTION_LANGS.has(lower)) return lower;
-            return "plain text";
-        };
 
         for (const line of lines) {
             // 代码块处理

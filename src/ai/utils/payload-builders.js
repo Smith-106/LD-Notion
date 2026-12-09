@@ -5,6 +5,7 @@
 
 const { Utils } = require("../../utils");
 const { UrlValidator } = require("../../security/UrlValidator");
+const { splitLongText } = require("../../api/constants");
 
 module.exports = {
 
@@ -108,11 +109,7 @@ _buildBlockUpdatePayload: (block, newContent) => {
 
     return {
         [type]: {
-            rich_text: [{
-                type: "text",
-                text: { content: newContent },
-                annotations
-            }]
+            rich_text: splitLongText(String(newContent ?? ""), annotations),
         }
     };
 }

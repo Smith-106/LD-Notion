@@ -2,19 +2,8 @@
 
 const { isSupportedFileType } = require("../config");
 const { Utils } = require("../utils");
-const { normalizeLanguage, EMOJI_MAP } = require("./constants");
+const { normalizeLanguage, EMOJI_MAP, safeCutIndex, splitLongText } = require("./constants");
 const { DomSpec } = require("./DomSpec");
-
-// P4 收敛(c05): 上界处若落在代理对中间(emoji 前半), 回退一个码元 —— 切出孤立代理字符
-// 会被 Notion 拒绝(400)或渲染为乱码。软切/截断标记两处共用同一口径。
-const safeCutIndex = (text, index) => {
-    const cut = Math.max(0, Math.min(index, text.length));
-    if (cut > 0 && cut < text.length) {
-        const code = text.charCodeAt(cut - 1);
-        if (code >= 0xd800 && code <= 0xdbff) return cut - 1;
-    }
-    return cut;
-};
 
 const DOMToNotion = {
     // ===== cookedToBlocks 各元素处理器（MNT-003 提取，保持 if 顺序与逻辑等价）=====
@@ -588,33 +577,7 @@ const DOMToNotion = {
 
     // ===== 通用文本切分与序列化 =====
 
-    splitLongText: (text, annotations = {}) => {
-        const maxLength = 2000;
-        const maxItems = 100; // Notion API 限制
-        const chunks = [];
-        if (text.length <= maxLength) {
-            chunks.push({ type: "text", text: { content: text }, annotations: { ...annotations } });
-        } else {
-            let remaining = text;
-            while (remaining.length > 0 && chunks.length < maxItems) {
-                // P4 收敛(c05): 按 UTF-16 码元硬切会拆散代理对(emoji) → 孤立代理对触发 Notion 400/乱码
-                const cut = safeCutIndex(remaining, maxLength);
-                const chunk = remaining.substring(0, cut);
-                chunks.push({ type: "text", text: { content: chunk }, annotations: { ...annotations } });
-                remaining = remaining.substring(cut);
-            }
-            // P4 共识(glm+qwen): 达 100 项上限后剩余文本此前静默丢弃——末块尾插入截断标记,
-            // 保留用户可见状态(项目约定: 不静默丢弃)
-            if (remaining.length > 0 && chunks.length > 0) {
-                const marker = `…（内容过长，已截断 ${remaining.length} 字符）`;
-                const last = chunks[chunks.length - 1];
-                // P4 收敛(c05): 截断点同样需避让代理对(与上方分块同口径)
-                last.text.content = last.text.content.slice(0, safeCutIndex(last.text.content, maxLength - marker.length)) + marker;
-                console.warn(`[LD-Notion] rich_text 达 ${maxItems} 项上限, 已截断 ${remaining.length} 字符`);
-            }
-        }
-        return chunks;
-    },
+    splitLongText: (text, annotations = {}) => splitLongText(text, annotations),
 
     // options.skipNestedLists: 由 _cookList 的 li 分支传入 —— 嵌套 ul/ol 已分派给 _cookList 产出
     // 独立列表块, 本函数跳过该子树以免同一内容重复落块(wave17 共识 glm/qwen)

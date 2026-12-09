@@ -22,4 +22,41 @@ describe("odyssey-improve High Architecture & Maintainability fixes", () => {
             expect(upload.getMimeType("constructor")).toBe("application/octet-stream");
         });
     });
+
+    describe("IMP-H18: unified splitLongText, normalizeLanguage, and result helpers", () => {
+        it("shares splitLongText & normalizeLanguage between DOMToNotion and BlockConverter with 100-item cap", () => {
+            const { normalizeLanguage, splitLongText } = require("../src/api/constants");
+            const { BlockConverter } = require("../src/ai/BlockConverter");
+
+            expect(normalizeLanguage("bash")).toBe("shell");
+            expect(normalizeLanguage("dockerfile")).toBe("docker");
+            expect(normalizeLanguage("mermaid")).toBe("mermaid");
+            expect(normalizeLanguage("constructor")).toBe("plain text");
+            expect(normalizeLanguage(123)).toBe("plain text");
+
+            const huge = "x".repeat(250000);
+            const blocks = BlockConverter.textToBlocks(huge);
+            expect(blocks).toHaveLength(1);
+            expect(blocks[0].paragraph.rich_text.length).toBeLessThanOrEqual(100);
+            expect(blocks[0].paragraph.rich_text.at(-1).text.content).toContain("已截断");
+
+            const plainChunks = splitLongText("abc");
+            expect(plainChunks[0]).toEqual({ type: "text", text: { content: "abc" } });
+            const annotatedChunks = splitLongText("abc", { bold: true });
+            expect(annotatedChunks[0]).toEqual({ type: "text", text: { content: "abc" }, annotations: { bold: true } });
+        });
+
+        it("reconciles result-helpers and AIAssistant structured result contracts", () => {
+            const R = require("../src/ai/utils/result-helpers");
+            const { AIAssistant } = require("../src/ai");
+
+            expect(R._isStructuredResult({ type: "assistant_result" })).toBe(true);
+            expect(R._isStructuredResult({ __structured: true })).toBe(true);
+            expect(AIAssistant._isStructuredResult({ type: "assistant_result" })).toBe(true);
+            expect(R._inferStructuredResultStatus("❌ 失败")).toBe("error");
+            expect(R._inferStructuredResultStatus("未找到页面")).toBe("empty");
+            expect(R._inferStructuredResultStatus(null)).toBe("unknown");
+            expect(AIAssistant._inferStructuredResultStatus("错误：异常")).toBe("error");
+        });
+    });
 });
