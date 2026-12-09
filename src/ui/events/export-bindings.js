@@ -581,6 +581,7 @@ const bindExport = (ctx) => {
 
         // 权限设置事件
         refs.permissionLevelSelect.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             const level = parseInt(e.target.value);
             OperationGuard.setLevel(level);
             UI.showStatus(`权限级别已设置为: ${CONFIG.PERMISSION_NAMES[level]}`, "success");
@@ -589,10 +590,12 @@ const bindExport = (ctx) => {
         };
 
         refs.requireConfirmCheckbox.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             Storage.set(CONFIG.STORAGE_KEYS.REQUIRE_CONFIRM, e.target.checked);
         };
 
         refs.enableAuditLogCheckbox.onchange = (e) => {
+            if (e && e.isTrusted === false) return;
             const previousState = Storage.get(CONFIG.STORAGE_KEYS.ENABLE_AUDIT_LOG, CONFIG.DEFAULTS.enableAuditLog);
             const nextState = !!e.target.checked;
             OperationLog.add({

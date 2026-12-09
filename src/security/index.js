@@ -798,7 +798,8 @@ const ConfirmationDialog = {
 
             // 名称输入验证——比较 raw itemName(非 HTML 转义串)
             if (nameInput) {
-                nameInput.oninput = () => {
+                nameInput.oninput = (e) => {
+                    if (e && e.isTrusted === false) return;
                     canConfirm = nameInput.value.trim() === rawItemName;
                     if (remaining <= 0 && canConfirm) {
                         okBtn.disabled = false;
@@ -814,9 +815,10 @@ const ConfirmationDialog = {
                 cleanup(false);
             };
 
-            // 确认按钮
-            okBtn.onclick = () => {
-                if (okBtn.disabled) return;
+            // 确认按钮（校验 isTrusted 及闭包内的倒计时/名称匹配状态，防止宿主脚本解除 disabled 伪造确认）
+            okBtn.onclick = (e) => {
+                if (e && e.isTrusted === false) return;
+                if (remaining > 0 || !canConfirm || okBtn.disabled) return;
                 cleanup(true);
                 // F-UI-01:确认后执行调用方回调(重新导出/删除模板等),失败不吞错
                 if (typeof onConfirm === "function") {

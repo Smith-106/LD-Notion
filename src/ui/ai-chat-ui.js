@@ -189,7 +189,10 @@ const ChatUI = {
         // 发送按钮
         const sendBtn = document.querySelector("#ldb-chat-send");
         if (sendBtn) {
-            sendBtn.onclick = ChatUI.sendMessage;
+            sendBtn.onclick = (e) => {
+                if (e && e.isTrusted === false) return;
+                return ChatUI.sendMessage();
+            };
         }
 
         // Enter 发送
@@ -199,6 +202,7 @@ const ChatUI = {
                 // 阻止事件冒泡到 Notion
                 e.stopPropagation();
                 if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.isTrusted === false) return;
                     e.preventDefault();
                     ChatUI.sendMessage();
                 }
@@ -221,7 +225,8 @@ const ChatUI = {
         // 清空对话
         const clearBtn = document.querySelector("#ldb-chat-clear");
         if (clearBtn) {
-            clearBtn.onclick = async () => {
+            clearBtn.onclick = async (e) => {
+                if (e && e.isTrusted === false) return;
                 // v3.14.7 (REV-19 UI-02): 原生 confirm 遗留 → ConfirmationDialog 统一(其余危险操作已全迁移)
                 const confirmed = await ConfirmationDialog.show({
                     title: "清空对话历史",
@@ -249,7 +254,8 @@ const ChatUI = {
         }
         const classifyCancelBtn = document.querySelector("#ldb-classify-cancel");
         if (classifyCancelBtn) {
-            classifyCancelBtn.onclick = async () => {
+            classifyCancelBtn.onclick = async (e) => {
+                if (e && e.isTrusted === false) return;
                 // v3.14.7 (REV-19 UI-02): 原生 confirm 遗留 → ConfirmationDialog 统一
                 const confirmed = await ConfirmationDialog.show({
                     title: "取消批量分类",

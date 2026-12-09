@@ -525,7 +525,8 @@ const NotionSiteUI = {
         };
 
         // 保存设置
-        panel.querySelector("#ldb-notion-save-settings").onclick = async () => {
+        panel.querySelector("#ldb-notion-save-settings").onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const saveBtn = panel.querySelector("#ldb-notion-save-settings");
             const originalText = saveBtn.textContent;
             saveBtn.textContent = '保存中...';
