@@ -139,6 +139,9 @@ function buildManifest({ version, profile } = {}) {
         description: MANIFEST_SHARED_DEFAULTS.description,
         permissions: [...MANIFEST_SHARED_DEFAULTS.permissions],
         host_permissions: [...config.hostPermissions],
+        content_security_policy: {
+            extension_pages: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
         action: { ...MANIFEST_SHARED_DEFAULTS.action },
         background: {
             service_worker: MANIFEST_SHARED_DEFAULTS.backgroundServiceWorker

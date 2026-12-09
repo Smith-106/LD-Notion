@@ -44,8 +44,8 @@ try {
     NotionOAuth.captureCallbackSnapshot();
 } catch (_) { /* 快照失败不阻断启动 */ }
 
-// 监听扩展 Popup 快捷操作（仅在 Chrome 扩展版孤立世界可信派发且位于 https://linux.do 时生效）
-window.addEventListener("ld-notion-popup-action", (event) => {
+// 扩展 Popup 快捷操作处理器（F-07/F-15: 仅 Chrome 扩展隔离世界注册纯内存回调，杜绝 Tampermonkey unsafeWindow 穿透与共享 window 事件同步重入）
+function handleExtensionPopupAction(detail) {
     if (globalThis.__LD_NOTION_POPUP_TRUSTED__ !== true) return;
     let isLinuxDo = false;
     try {
@@ -56,7 +56,7 @@ window.addEventListener("ld-notion-popup-action", (event) => {
         isLinuxDo = false;
     }
     if (!isLinuxDo) return;
-    const { action } = event.detail || {};
+    const { action } = detail || {};
 
     if (action === "set-bookmark-source") {
         // v3.17: GitHub 收藏源已移除,收藏来源恒为 linuxdo(历史 github 值归一)。
@@ -84,16 +84,24 @@ window.addEventListener("ld-notion-popup-action", (event) => {
     const cmdMap = {
         "import-bookmarks": "导入浏览器书签",
     };
-    // P4 收敛(c09): 原型链键(constructor/toString)会命中继承属性 —— 必须自有属性校验
     const cmd = Object.prototype.hasOwnProperty.call(cmdMap, action) ? cmdMap[action] : undefined;
     if (!cmd) return;
 
-    const input = document.querySelector("#ldb-chat-input");
-    if (input && ChatUI.sendMessage) {
-        input.value = cmd;
-        ChatUI.sendMessage();
+    if (ChatUI && typeof ChatUI.sendMessage === "function") {
+        ChatUI.sendMessage(cmd);
     }
-});
+}
+
+if (typeof GM_info !== "undefined" && GM_info && GM_info.scriptHandler === "chrome-extension") {
+    globalThis.__LD_NOTION_HANDLE_POPUP_ACTION__ = handleExtensionPopupAction;
+    if (Array.isArray(globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__) && globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.length) {
+        const queued = globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.splice(0);
+        for (const pendingDetail of queued) {
+            globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
+            try { handleExtensionPopupAction(pendingDetail); } finally { globalThis.__LD_NOTION_POPUP_TRUSTED__ = false; }
+        }
+    }
+}
 
 // ===========================================
 // 入口

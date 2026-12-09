@@ -111,10 +111,29 @@ function _flushPendingWrites() {
     }
 }
 
+let _gmInitDone = false;
+const _gmPreInitChanges = [];
+
 function _gmInitStorage() {
     return new Promise((resolve) => {
         chrome.storage.local.get(null, (data) => {
+            if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
+                console.warn("[LD-Notion] chrome.storage.local.get 失败:", chrome.runtime.lastError.message);
+            }
             Object.assign(_gmStorage, data || {});
+            // F-31: 重放初始化期间到达的 onChanged，防止陈旧 get 快照覆盖期间更新
+            while (_gmPreInitChanges.length > 0) {
+                const queued = _gmPreInitChanges.shift();
+                for (const key of Object.keys(queued)) {
+                    const ch = queued[key];
+                    if (ch && typeof ch.newValue !== "undefined") {
+                        _gmStorage[key] = ch.newValue;
+                    } else {
+                        delete _gmStorage[key];
+                    }
+                }
+            }
+            _gmInitDone = true;
             resolve();
         });
     });
@@ -172,6 +191,9 @@ function GM_addValueChangeListener(key, callback) {
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName !== "local") return;
+        if (!_gmInitDone) {
+            _gmPreInitChanges.push(changes);
+        }
         for (const key of Object.keys(changes)) {
             const change = changes[key];
             // v3.14.6 (AUD-ARCH-04): 内存快照随 onChanged 回写 —— 跨 tab 修改本页可见
@@ -216,7 +238,7 @@ function _gmBase64ToUint8(b64) {
 
 // HTTP 请求垫片 — 通过 background service worker 代理（完整支持二进制请求体与 blob/arraybuffer/json responseType）
 function GM_xmlhttpRequest(details) {
-    const { method, url, headers, data, responseType, onload, onerror, timeout, ontimeout } = details || {};
+    const { method, url, headers, data, responseType, onload, onerror, timeout, ontimeout, anonymous } = details || {};
 
     const dispatch = (serializedData, bodyEncoding) => {
         try {
@@ -230,7 +252,8 @@ function GM_xmlhttpRequest(details) {
                         data: serializedData,
                         bodyEncoding: bodyEncoding || "",
                         responseType: responseType || "",
-                        timeout
+                        timeout,
+                        anonymous: anonymous === true
                     }
                 },
                 (response) => {
@@ -449,27 +472,34 @@ window.addEventListener("ld-notion-organize-bookmarks", async (event) => {
 });
 ${GENERATED_SECTION_MARKERS.bookmarkEventBridgeEnd}
 
-// Popup 消息监听 — 接收来自 popup.js 的快捷操作指令
+// Popup 消息监听 — 接收来自 popup.js 的快捷操作指令（F-15: 纯隔离世界内存回调，不再经共享 window.dispatchEvent）
 ${GENERATED_SECTION_MARKERS.popupMessageBridgeStart}
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    const dispatchTrusted = (event) => {
-        globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
-        try {
-            window.dispatchEvent(event);
-        } finally {
-            globalThis.__LD_NOTION_POPUP_TRUSTED__ = false;
+    const ownId = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id;
+    if (ownId && (!sender || sender.id !== ownId)) return false;
+    const dispatchTrusted = (detail) => {
+        const handler = typeof globalThis !== "undefined" ? globalThis.__LD_NOTION_HANDLE_POPUP_ACTION__ : null;
+        if (typeof handler === "function") {
+            globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
+            try {
+                handler(detail);
+            } finally {
+                globalThis.__LD_NOTION_POPUP_TRUSTED__ = false;
+            }
+            return;
+        }
+        if (typeof globalThis !== "undefined") {
+            if (!Array.isArray(globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__)) {
+                globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__ = [];
+            }
+            globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.push(detail);
         }
     };
-    if (message.type === "LD_NOTION_IMPORT_BOOKMARKS") {
-        // 触发书签导入（模拟点击 AI 对话中的书签导入）
-        const event = new CustomEvent("ld-notion-popup-action", { detail: { action: "import-bookmarks" } });
-        dispatchTrusted(event);
+    if (message && message.type === "LD_NOTION_IMPORT_BOOKMARKS") {
+        dispatchTrusted({ action: "import-bookmarks" });
         sendResponse({ ok: true });
-    } else if (message.type === "LD_NOTION_SET_BOOKMARK_SOURCE") {
-        const event = new CustomEvent("ld-notion-popup-action", {
-            detail: { action: "set-bookmark-source", source: message.source || "linuxdo" }
-        });
-        dispatchTrusted(event);
+    } else if (message && message.type === "LD_NOTION_SET_BOOKMARK_SOURCE") {
+        dispatchTrusted({ action: "set-bookmark-source", source: message.source || "linuxdo" });
         sendResponse({ ok: true });
     }
 });

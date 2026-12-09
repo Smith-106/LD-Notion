@@ -200,32 +200,20 @@ const BookmarkAutoImporter = {
     },
 
     buildMinimalProperties: (bookmark) => {
+        const { UrlValidator } = require("../security/UrlValidator");
         const normalized = BookmarkAutoImporter.normalizeBookmark(bookmark);
         const title = BookmarkExporter.normalizeText(normalized.title || "无标题书签", 2000) || "无标题书签";
         const bookmarkId = BookmarkExporter.normalizeText(normalized.id, 200);
+        const safeUrl = UrlValidator.validatePageExternalUrl(normalized.url) ? normalized.url : null;
         const properties = {
-            "标题": {
-                title: [{ text: { content: title } }]
-            },
-            "链接": {
-                url: normalized.url
-            },
-            "书签ID": {
-                rich_text: bookmarkId ? [{ text: { content: bookmarkId } }] : []
-            },
-            "来源": {
-                rich_text: [{ text: { content: "浏览器书签" } }]
-            },
-            "来源类型": {
-                rich_text: [{ text: { content: "书签" } }]
-            },
-            "书签路径": {
-                rich_text: [{ text: { content: normalized.folderPath.substring(0, 2000) } }]
-            },
+            "标题": { title: [{ text: { content: title } }] },
+            "链接": { url: safeUrl },
+            "书签ID": { rich_text: bookmarkId ? [{ text: { content: bookmarkId } }] : [] },
+            "来源": { rich_text: [{ text: { content: "浏览器书签" } }] },
+            "来源类型": { rich_text: [{ text: { content: "书签" } }] },
+            "书签路径": { rich_text: [{ text: { content: normalized.folderPath.substring(0, 2000) } }] },
         };
-        if (normalized.dateAdded) {
-            properties["收藏时间"] = { date: { start: normalized.dateAdded } };
-        }
+        if (normalized.dateAdded) properties["收藏时间"] = { date: { start: normalized.dateAdded } };
         return properties;
     },
 
@@ -641,13 +629,16 @@ BookmarkAutoImporter.run = async () => {
         if (authAborted) {
             throw authAbortError;
         }
-        // S1: 续约失配 → 租约已被其他 tab 接管, 本轮中止防双持有并发同步
-        // (外层 catch 记 error 状态; finally 的 releaseLease owner 复核不会误清新持有者的租约)
         if (leaseLost) {
             throw new Error("同步租约已被其他标签页接管，本轮浏览器书签自动同步中止");
         }
 
-        const deletedIds = Object.keys(previousSnapshot).filter((bookmarkId) => !currentMap.has(bookmarkId));
+        const prevKeys = Object.keys(previousSnapshot);
+        // F-04 防雪崩归档保护：历史非空(>=3)但当前书签树为空时拒绝整库归档，防桥接异常或伪造空树误删
+        if (prevKeys.length >= 3 && currentBookmarks.length === 0) {
+            throw new Error("检测到书签树异常为空（防雪崩保护已中止本轮归档，保留已有快照与页面）");
+        }
+        const deletedIds = prevKeys.filter((bookmarkId) => !currentMap.has(bookmarkId));
 
         const processDeleted = async (bookmarkId, itemIndex) => {
             // S1: 租约已失(他 tab 接管)则不再开工新项, 缩小双持有写窗口

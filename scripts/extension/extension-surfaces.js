@@ -18,8 +18,13 @@ const ALLOWED_HOSTS = [
 
 function isLocalUrl(url) {
     try {
-        const host = new URL(url).hostname.toLowerCase();
-        return host === "127.0.0.1" || host === "localhost";
+        const host = new URL(url).hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+        if (host === "localhost" || host === "::1" || host === "0.0.0.0" || host.endsWith(".localhost")) return true;
+        if (/^127\\./.test(host) || /^10\\./.test(host) || /^192\\.168\\./.test(host) || /^169\\.254\\./.test(host)) return true;
+        const m172 = /^172\\.(\\d+)\\./.exec(host);
+        if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+        if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return true;
+        return false;
     } catch { return false; }
 }
 
@@ -29,24 +34,46 @@ const NO_REDIRECT_HOSTS = new Set([
     "api.anthropic.com",
     "generativelanguage.googleapis.com",
     "api.github.com",
+    "s3.amazonaws.com",
     "127.0.0.1",
     "localhost"
 ]);
 
+const ALLOWED_HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
+const MAX_TEXT_RESPONSE_BYTES = 10 * 1024 * 1024;
+const MAX_BINARY_RESPONSE_BYTES = 25 * 1024 * 1024;
+const MAX_TIMEOUT_MS = 120000;
+
 function isNoRedirectHost(url) {
     try {
-        const host = new URL(url).hostname.toLowerCase();
-        return NO_REDIRECT_HOSTS.has(host);
+        const parsed = new URL(url);
+        const host = parsed.hostname.toLowerCase();
+        if (NO_REDIRECT_HOSTS.has(host)) return true;
+        if (host === "amazonaws.com" || host.endsWith(".amazonaws.com")) return true;
+        if (/[?&](key|api[_-]?key|token|access_token|x-amz-signature|x-amz-security-token)=/i.test(parsed.search || "")) {
+            return true;
+        }
+        return false;
     } catch { return true; }
+}
+
+function isSameExtensionSender(sender) {
+    const ownId = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id;
+    if (!ownId) return true;
+    return Boolean(sender && sender.id === ownId);
 }
 
 function isUrlAllowed(url) {
     try {
-        const parsed = new URL(url);
-        const host = parsed.hostname.toLowerCase();
+        const raw = String(url || "");
+        if (/[\\x00-\\x1f\\x7f]/.test(raw)) return false;
+        const parsed = new URL(raw);
+        if (parsed.username || parsed.password) return false;
+        const host = parsed.hostname.toLowerCase().replace(/\\.+$/, "");
         const isLocal = host === "127.0.0.1" || host === "localhost";
         if (isLocal) {
             if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+            if (parsed.pathname !== "/vault/" && !parsed.pathname.startsWith("/vault/")) return false;
         } else {
             if (parsed.protocol !== "https:") return false;
             if (parsed.port && parsed.port !== "443") return false;
@@ -58,6 +85,53 @@ function isUrlAllowed(url) {
             return host === pattern;
         });
     } catch { return false; }
+}
+
+async function _readResponseWithLimit(response, maxBytes, ctrl) {
+    const clRaw = response.headers && typeof response.headers.get === "function" ? response.headers.get("content-length") : null;
+    if (clRaw) {
+        const cl = Number(clRaw);
+        if (Number.isFinite(cl) && cl > maxBytes) {
+            try { ctrl.abort(); } catch (_) {}
+            throw new Error("Response size exceeds limit");
+        }
+    }
+    if (response.body && typeof response.body.getReader === "function") {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let total = 0;
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                try { await reader.cancel(); } catch (_) {}
+                try { ctrl.abort(); } catch (_) {}
+                throw new Error("Response size exceeds limit");
+            }
+            chunks.push(value);
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+            merged.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        return merged;
+    }
+    if (typeof response.arrayBuffer === "function") {
+        const buf = await response.arrayBuffer();
+        if (buf.byteLength > maxBytes) {
+            throw new Error("Response size exceeds limit");
+        }
+        return new Uint8Array(buf);
+    }
+    const text = await response.text();
+    if (text.length * 2 > maxBytes) {
+        throw new Error("Response size exceeds limit");
+    }
+    return text;
 }
 
 function _bytesToBase64(bytes) {
@@ -80,9 +154,13 @@ function _base64ToUint8(b64) {
 }
 
 function isTrustedBookmarkSender(sender) {
+    if (!isSameExtensionSender(sender)) return false;
     const rawUrl = sender && (sender.url || (sender.tab && sender.tab.url));
     if (!rawUrl || typeof rawUrl !== "string") return false;
-    if (rawUrl.startsWith("chrome-extension://")) return true;
+    const ownId = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id;
+    if (rawUrl.startsWith("chrome-extension://")) {
+        return ownId ? rawUrl.startsWith("chrome-extension://" + ownId + "/") : true;
+    }
     try {
         const parsed = new URL(rawUrl);
         if (parsed.protocol !== "https:") return false;
@@ -91,6 +169,28 @@ function isTrustedBookmarkSender(sender) {
             || host === "notion.so" || host.endsWith(".notion.so");
     } catch { return false; }
 }
+
+function isTrustedNotifySender(sender) {
+    if (!isSameExtensionSender(sender)) return false;
+    const rawUrl = sender && (sender.url || (sender.tab && sender.tab.url));
+    const ownId = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id;
+    if (!rawUrl) return !ownId;
+    if (rawUrl.startsWith("chrome-extension://")) {
+        return ownId ? rawUrl.startsWith("chrome-extension://" + ownId + "/") : true;
+    }
+    try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== "https:") return false;
+        const host = parsed.hostname.toLowerCase();
+        return host === "linux.do" || host.endsWith(".linux.do")
+            || host === "notion.so" || host.endsWith(".notion.so")
+            || host === "zhihu.com" || host.endsWith(".zhihu.com")
+            || host === "smith-106.github.io";
+    } catch { return false; }
+}
+
+const MAX_BOOKMARK_ORGANIZE_OPS = 500;
+const PROTECTED_BOOKMARK_ROOT_IDS = new Set(["0", "1", "2"]);
 
 async function handleBookmarkRpc(payload) {
     if (typeof chrome === "undefined" || !chrome.bookmarks) {
@@ -108,6 +208,7 @@ async function handleBookmarkRpc(payload) {
     }
     if (action === "organize") {
         if (!Array.isArray(operations)) throw new Error("invalid-operations");
+        if (operations.length > MAX_BOOKMARK_ORGANIZE_OPS) throw new Error("too-many-operations");
         const results = [];
         const folderCache = new Map();
         const refMap = Object.create(null);
@@ -124,15 +225,19 @@ async function handleBookmarkRpc(payload) {
             try {
                 if (op && op.action === "ensureFolder") {
                     const parentId = op.parentIdRef ? refMap[op.parentIdRef] : op.parentId;
-                    if (!parentId) throw new Error("folder-parent-missing");
-                    const id = await ensureFolder(parentId, op.title);
-                    if (op.ref) refMap[op.ref] = id;
+                    if (!parentId || typeof parentId !== "string") throw new Error("folder-parent-missing");
+                    const title = typeof op.title === "string" ? op.title.trim() : "";
+                    if (!title || title.length > 200) throw new Error("invalid-folder-title");
+                    const id = await ensureFolder(parentId, title);
+                    if (op.ref && typeof op.ref === "string") refMap[op.ref] = id;
                     results.push({ ok: true, action: op.action, id, ref: op.ref || "" });
                 } else if (op && op.action === "move") {
                     const parentId = op.parentIdRef ? refMap[op.parentIdRef] : op.parentId;
-                    if (!parentId) throw new Error("move-target-missing");
-                    await chrome.bookmarks.move(op.id, { parentId });
-                    results.push({ ok: true, action: op.action, id: op.id });
+                    if (!parentId || typeof parentId !== "string") throw new Error("move-target-missing");
+                    const itemId = typeof op.id === "string" ? op.id.trim() : "";
+                    if (!itemId || PROTECTED_BOOKMARK_ROOT_IDS.has(itemId)) throw new Error("invalid-move-id");
+                    await chrome.bookmarks.move(itemId, { parentId });
+                    results.push({ ok: true, action: op.action, id: itemId });
                 } else {
                     results.push({ ok: false, action: (op && op.action) || "", id: (op && op.id) || "", error: "unsupported-action" });
                 }
@@ -146,23 +251,25 @@ async function handleBookmarkRpc(payload) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || typeof message !== "object") return false;
     // v3.14.6 (AUD-ARCH-12): content script 通知转发 —— background 持有 notifications 权限
-    if (message && message.type === "LD_NOTION_NOTIFY") {
+    if (message.type === "LD_NOTION_NOTIFY") {
+        if (!isTrustedNotifySender(sender)) return false;
         const { title, text } = (message.payload || {});
         if (chrome.notifications && chrome.notifications.create) {
             try {
                 chrome.notifications.create({
                     type: "basic",
                     iconUrl: "icon128.png",
-                    title: title || "LD-Notion",
-                    message: text || ""
+                    title: String(title || "LD-Notion").slice(0, 120),
+                    message: String(text || "").slice(0, 500)
                 });
             } catch (_) { /* 通知失败不影响主流程 */ }
         }
         return false; // 无需 sendResponse
     }
     // Chrome MV3 书签能力仅在 background service worker 可用；校验发送方来源白名单后代理执行
-    if (message && message.type === "LD_NOTION_BOOKMARKS") {
+    if (message.type === "LD_NOTION_BOOKMARKS") {
         if (!isTrustedBookmarkSender(sender)) {
             sendResponse({ success: false, error: "Untrusted bookmark bridge origin" });
             return true;
@@ -173,8 +280,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true;
     }
     if (message.type !== "GM_xmlhttpRequest") return false;
+    if (!isSameExtensionSender(sender)) {
+        sendResponse({ success: false, error: "Untrusted extension sender" });
+        return true;
+    }
 
-    const { method, url, headers, data, bodyEncoding, responseType, timeout } = message.payload || {};
+    const { method, url, headers, data, bodyEncoding, responseType, timeout, anonymous } = message.payload || {};
 
     // URL 白名单校验（畸形 URL 不抛未捕获异常，防止 sendResponse 悬挂）
     if (!isUrlAllowed(url)) {
@@ -185,7 +296,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     const baseHeaders = Object.assign({}, headers || {});
-    let reqMethod = method || "GET";
+    const reqMethod = String(method || "GET").trim().toUpperCase();
+    if (!ALLOWED_HTTP_METHODS.has(reqMethod)) {
+        sendResponse({ success: false, error: "HTTP method not allowed: " + reqMethod });
+        return true;
+    }
     let reqBody;
     if (data !== undefined && data !== null && reqMethod !== "GET" && reqMethod !== "HEAD") {
         reqBody = bodyEncoding === "base64" && typeof data === "string"
@@ -193,10 +308,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             : data;
     }
 
-    // 超时透传（REL-002 + IMP-M08）：userscript 侧 GM_xmlhttpRequest 的 timeout/ontimeout 经 AbortController 实现；
-    // 未传 timeout 时回退 60s 兜底，防止 MV3 Service Worker 请求无限悬挂。
+    // 超时透传（REL-002 + IMP-M08 + F-16）：钳制上限防无限悬挂
     const DEFAULT_TIMEOUT_MS = 60000;
-    const effectiveTimeout = (Number.isFinite(Number(timeout)) && Number(timeout) > 0) ? Number(timeout) : DEFAULT_TIMEOUT_MS;
+    const effectiveTimeout = (Number.isFinite(Number(timeout)) && Number(timeout) > 0)
+        ? Math.min(Number(timeout), MAX_TIMEOUT_MS)
+        : DEFAULT_TIMEOUT_MS;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), effectiveTimeout);
 
@@ -206,15 +322,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     );
     const isReadOnlyMethod = reqMethod === "GET" || reqMethod === "HEAD";
     const forceNoRedirect = initialIsLocal || isNoRedirectHost(url) || hasSensitiveHeaders || !isReadOnlyMethod;
-    // S_CONFIRM (RES-01) & IMP-H03: Chrome MV3 Service Worker 下 WHATWG Fetch 对 redirect:"manual"
-    // 恒返回 opaqueredirect(status=0/空头/空体)。改为：
-    // - API/AI/本地主机、携带任意敏感鉴权头（Authorization/Cookie/x-api-key/x-goog-api-key 等）或写操作请求统一使用 redirect:"error"
-    // - 无凭据只读普通站点 GET/HEAD 使用 redirect:"follow" 兼容合法 CDN/站点跳转，并在读 body 前强校验 response.type 与 finalUrl
     const fetchOptions = {
         method: reqMethod,
         headers: baseHeaders,
         redirect: forceNoRedirect ? "error" : "follow",
     };
+    if (anonymous === true) {
+        fetchOptions.credentials = "omit";
+    }
     if (reqBody !== undefined && !isReadOnlyMethod) {
         fetchOptions.body = reqBody;
     }
@@ -222,14 +337,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         fetchOptions.signal = ctrl.signal;
     }
 
+    const isBinary = responseType === "blob" || responseType === "arraybuffer";
+    const maxBytes = isBinary ? MAX_BINARY_RESPONSE_BYTES : MAX_TEXT_RESPONSE_BYTES;
+
     fetch(url, fetchOptions)
         .then(async (response) => {
             if (!response || response.type === "opaqueredirect" || response.status === 0) {
-                throw new Error("Redirect response blocked (opaqueredirect)");
+                throw new Error("Redirect blocked by security policy");
             }
             const finalUrl = response.url || url;
             if (finalUrl && (!isUrlAllowed(finalUrl) || (!initialIsLocal && isLocalUrl(finalUrl)))) {
-                throw new Error("Redirect domain not allowed: " + String(finalUrl).replace(/[?#].*$/, ""));
+                throw new Error("Redirect blocked by security policy");
             }
             // 提取 response headers
             const respHeaders = [];
@@ -239,13 +357,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 });
             }
             const contentType = (response.headers && response.headers.get && response.headers.get("content-type")) || "";
-            if (responseType === "blob" || responseType === "arraybuffer") {
-                const buf = await response.arrayBuffer();
+            const bodyData = await _readResponseWithLimit(response, maxBytes, ctrl);
+            if (isBinary) {
+                const bytes = bodyData instanceof Uint8Array
+                    ? bodyData
+                    : new TextEncoder().encode(String(bodyData || ""));
                 sendResponse({
                     success: true,
                     status: response.status,
                     statusText: response.statusText,
-                    responseBase64: _bytesToBase64(new Uint8Array(buf)),
+                    responseBase64: _bytesToBase64(bytes),
                     contentType,
                     responseText: "",
                     responseHeaders: respHeaders.join("\\r\\n"),
@@ -253,7 +374,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 });
                 return;
             }
-            const text = await response.text();
+            const text = typeof bodyData === "string"
+                ? bodyData
+                : (typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8").decode(bodyData) : String(bodyData));
             sendResponse({
                 success: true,
                 status: response.status,
@@ -326,11 +449,11 @@ body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
     <p>Notion AI \u52a9\u624b & \u591a\u6e90\u6536\u85cf\u7ba1\u7406</p>
 </div>
 <div class="actions">
-    <a class="action-btn" id="goto-linuxdo" href="https://linux.do" target="_blank">
+    <a class="action-btn" id="goto-linuxdo" href="https://linux.do" target="_blank" rel="noopener noreferrer">
         <span class="icon">\ud83d\udcda</span>
         <div><div class="label">Linux.do \u6536\u85cf</div><div class="desc">\u6253\u5f00\u6536\u85cf\u9875\u9762\uff0c\u5bfc\u51fa\u5e16\u5b50\u5230 Notion</div></div>
     </a>
-    <a class="action-btn" id="goto-notion" href="https://www.notion.so" target="_blank">
+    <a class="action-btn" id="goto-notion" href="https://www.notion.so" target="_blank" rel="noopener noreferrer">
         <span class="icon">\ud83e\udde0</span>
         <div><div class="label">Notion AI \u52a9\u624b</div><div class="desc">\u5728 Notion \u4e2d\u4f7f\u7528 AI \u5bf9\u8bdd\u52a9\u624b</div></div>
     </a>

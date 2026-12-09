@@ -189,9 +189,10 @@ describe("IMP-M21: build-extension dead-code cleanup & VM behavior coverage", ()
         expect(timedOut).toBe(true);
     });
 
-    it("popupMessageBridge dispatches ld-notion-popup-action for import and source messages", () => {
+    it("popupMessageBridge invokes isolated-world memory callback without emitting shared window CustomEvent", () => {
         let onMessageListener = null;
         const dispatched = [];
+        const handled = [];
         const sandbox = {
             console,
             Date,
@@ -218,6 +219,7 @@ describe("IMP-M21: build-extension dead-code cleanup & VM behavior coverage", ()
             },
             chrome: {
                 runtime: {
+                    id: "ext-self-id",
                     lastError: null,
                     sendMessage: () => {},
                     onMessage: { addListener: (fn) => { onMessageListener = fn; } },
@@ -228,22 +230,33 @@ describe("IMP-M21: build-extension dead-code cleanup & VM behavior coverage", ()
                 },
             },
         };
+        sandbox.globalThis = sandbox;
+        sandbox.__LD_NOTION_HANDLE_POPUP_ACTION__ = (detail) => {
+            handled.push({ detail, trusted: sandbox.__LD_NOTION_POPUP_TRUSTED__ });
+        };
         vm.createContext(sandbox);
         vm.runInContext(buildGmShim("3.17.0"), sandbox);
         expect(typeof onMessageListener).toBe("function");
 
+        // 非同源扩展 sender 必须被拒绝
+        const sendRespBad = vi.fn();
+        expect(onMessageListener({ type: "LD_NOTION_IMPORT_BOOKMARKS" }, { id: "other-ext" }, sendRespBad)).toBe(false);
+        expect(sendRespBad).not.toHaveBeenCalled();
+
         const sendResp1 = vi.fn();
-        onMessageListener({ type: "LD_NOTION_IMPORT_BOOKMARKS" }, {}, sendResp1);
+        onMessageListener({ type: "LD_NOTION_IMPORT_BOOKMARKS" }, { id: "ext-self-id" }, sendResp1);
         expect(sendResp1).toHaveBeenCalledWith({ ok: true });
 
         const sendResp2 = vi.fn();
-        onMessageListener({ type: "LD_NOTION_SET_BOOKMARK_SOURCE", source: "linuxdo" }, {}, sendResp2);
+        onMessageListener({ type: "LD_NOTION_SET_BOOKMARK_SOURCE", source: "linuxdo" }, { id: "ext-self-id" }, sendResp2);
         expect(sendResp2).toHaveBeenCalledWith({ ok: true });
 
-        expect(dispatched).toEqual([
-            { type: "ld-notion-popup-action", detail: { action: "import-bookmarks" } },
-            { type: "ld-notion-popup-action", detail: { action: "set-bookmark-source", source: "linuxdo" } },
+        expect(dispatched).toEqual([]);
+        expect(handled).toEqual([
+            { detail: { action: "import-bookmarks" }, trusted: true },
+            { detail: { action: "set-bookmark-source", source: "linuxdo" }, trusted: true },
         ]);
+        expect(sandbox.__LD_NOTION_POPUP_TRUSTED__).toBe(false);
     });
 });
 
