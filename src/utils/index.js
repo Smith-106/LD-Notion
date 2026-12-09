@@ -1,8 +1,10 @@
 "use strict";
 
 const { CONFIG } = require("../config");
-const { Storage } = require("../storage");
 const { sha256HexSync } = require("./sha256");
+
+// IMP-H22: 延迟 require("../storage") 打破 utils <-> storage 静态循环依赖边
+const getStorage = () => require("../storage").Storage;
 
 // Markdown 链接目标需转义字符（百分号编码，不删除字符）
 // wave19 共识(w19 qwen): 反斜杠必须一并编码 —— 目标串以 "\" 结尾时, 其后的 ")" 在 CommonMark
@@ -117,16 +119,39 @@ const Utils = {
 
     getUsernameFromUrl: () => {
         const match = window.location.pathname.match(/\/u\/([^/]+)/);
-        return match ? match[1] : null;
+        if (!match) return null;
+        try {
+            return decodeURIComponent(match[1]);
+        } catch {
+            return match[1];
+        }
     },
 
     getCurrentLinuxDoUsername: () => {
         let username = Utils.getUsernameFromUrl();
         if (username) return username;
 
-        const meta = document.querySelector('meta[name="current-user-username"]');
+        // IMP-H22: 与 LinuxDoAPI._getUsername 统一权威 Discourse 选择器并集
+        const meta = document.querySelector('meta[name="current-user-username"]')
+            || document.querySelector('meta[name="discourse-username"]');
         username = (meta?.content || "").trim();
         if (username) return username;
+
+        const userLink = document.querySelector('.current-user a[href^="/u/"]')
+            || document.querySelector('.d-header-icons .current-user a[href^="/u/"]')
+            || document.querySelector('.header-dropdown-toggle.current-user[href^="/u/"]');
+        if (userLink) {
+            const href = userLink.getAttribute("href") || "";
+            const hrefMatch = href.match(/\/u\/([^/?#]+)/);
+            if (hrefMatch) {
+                try {
+                    const decoded = decodeURIComponent(hrefMatch[1]);
+                    if (/^[A-Za-z0-9_.-]+$/.test(decoded)) return decoded;
+                } catch { /* fallback below */ }
+            }
+            const card = (userLink.getAttribute("data-user-card") || "").trim();
+            if (card) return card;
+        }
 
         const headerAvatar = document.querySelector(".header-dropdown-toggle .avatar");
         username = (headerAvatar?.getAttribute("title") || headerAvatar?.getAttribute("alt") || "").trim();
@@ -139,6 +164,18 @@ const Utils = {
         } catch (e) {
             // Discourse 全局存在但 .User.current() 抛错时补 warn，便于诊断用户名探测静默失败（L4）
             console.warn("[LD-Notion] Discourse 用户名探测失败:", e);
+        }
+
+        const userMenu = document.querySelector(".user-menu .username, .user-menu .d-label");
+        if (userMenu) {
+            const text = (userMenu.textContent || "").trim();
+            if (text) return text;
+        }
+
+        const avatar = document.querySelector("img.avatar");
+        if (avatar) {
+            const alt = (avatar.getAttribute("alt") || "").trim();
+            if (alt) return alt;
         }
 
         return "";
@@ -386,20 +423,20 @@ const Utils = {
     sha256HexSync,
 
     getLinuxDoImportDedupMode: () => {
-        const mode = Storage.get(CONFIG.STORAGE_KEYS.LINUXDO_IMPORT_DEDUP_MODE, CONFIG.DEFAULTS.linuxdoImportDedupMode);
+        const mode = getStorage().get(CONFIG.STORAGE_KEYS.LINUXDO_IMPORT_DEDUP_MODE, CONFIG.DEFAULTS.linuxdoImportDedupMode);
         return mode === "allow_duplicates" ? "allow_duplicates" : "strict";
     },
 
     isLinuxDoDedupStrict: () => Utils.getLinuxDoImportDedupMode() === "strict",
 
     getBookmarkImportDedupMode: () => {
-        const mode = Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_IMPORT_DEDUP_MODE, CONFIG.DEFAULTS.bookmarkImportDedupMode);
+        const mode = getStorage().get(CONFIG.STORAGE_KEYS.BOOKMARK_IMPORT_DEDUP_MODE, CONFIG.DEFAULTS.bookmarkImportDedupMode);
         return mode === "allow_duplicates" ? "allow_duplicates" : "strict";
     },
 
     isBookmarkDedupStrict: () => Utils.getBookmarkImportDedupMode() === "strict",
 
-    parseAICategories: (raw, autoDedupEnabled = Storage.get(CONFIG.STORAGE_KEYS.AI_CATEGORY_AUTO_DEDUP, CONFIG.DEFAULTS.aiCategoryAutoDedup)) => {
+    parseAICategories: (raw, autoDedupEnabled = getStorage().get(CONFIG.STORAGE_KEYS.AI_CATEGORY_AUTO_DEDUP, CONFIG.DEFAULTS.aiCategoryAutoDedup)) => {
         const categories = String(raw || "")
             .split(/[,，]/)
             .map(c => c.trim())

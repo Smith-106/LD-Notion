@@ -13,47 +13,8 @@ const { Utils } = require("../utils");
 const { Storage, SyncState } = require("../storage");
 
 const LinuxDoAPI = {
-    _getUsername: () => {
-        const path = window.location.pathname;
-        const match = path.match(/\/u\/([^/]+)/);
-        if (match) return decodeURIComponent(match[1]);
-        const meta = document.querySelector('meta[name="discourse-username"]');
-        if (meta?.content) return meta.content.trim();
-        // 对齐 LDStatusPro _getUserFromDom: 头部当前用户链接(含 data-user-card 回退)。
-        // 原实现仅认 .user-menu(新版 Discourse 头部已改 .d-header-icons .current-user),
-        // 在收藏页/话题页均取不到用户名 → fetchBookmarksSince username 为空直接返回 []。
-        const userLink = document.querySelector('.current-user a[href^="/u/"]')
-            || document.querySelector('.d-header-icons .current-user a[href^="/u/"]')
-            || document.querySelector('.header-dropdown-toggle.current-user[href^="/u/"]');
-        if (userLink) {
-            const href = userLink.getAttribute('href') || '';
-            const hrefMatch = href.match(/\/u\/([^/?#]+)/);
-            if (hrefMatch && /^[A-Za-z0-9_.-]+$/.test(decodeURIComponent(hrefMatch[1]))) {
-                return decodeURIComponent(hrefMatch[1]);
-            }
-            const card = (userLink.getAttribute('data-user-card') || '').trim();
-            if (card) return card;
-        }
-        // 对齐 LDStatusPro _getUserFromDiscourse: Ember 全局当前用户。
-        try {
-            const discourseUser = window.Discourse?.User?.current?.();
-            const name = (discourseUser?.username || '').trim();
-            if (name) return name;
-        } catch (e) {
-            console.warn('[LD-Notion] Discourse 用户名探测失败:', e);
-        }
-        const userMenu = document.querySelector('.user-menu .username, .user-menu .d-label');
-        if (userMenu) {
-            const text = userMenu.textContent?.trim();
-            if (text) return text;
-        }
-        const avatar = document.querySelector('img.avatar');
-        if (avatar) {
-            const alt = avatar.getAttribute('alt');
-            if (alt) return alt;
-        }
-        return '';
-    },
+    // IMP-H22: 委托统一权威选择器实现 Utils.getCurrentLinuxDoUsername，消除双份漂移
+    _getUsername: () => Utils.getCurrentLinuxDoUsername(),
 
     getRequestOpts: () => {
         const csrf = document.querySelector('meta[name="csrf-token"]')?.content;

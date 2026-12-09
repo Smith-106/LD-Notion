@@ -139,4 +139,34 @@ describe("odyssey-improve High Architecture & Maintainability fixes", () => {
             await expect(NotionAPI.uploadFileContent("https://upload.example.com/u", {}, "image/png", "a.png")).rejects.toThrow("超时");
         });
     });
+
+    describe("IMP-H22: break utils <-> storage static cycle and unify Linux.do username probing", () => {
+        it("has no top-level static require('../storage') in src/utils/index.js and aligns username selectors", () => {
+            const fs = require("fs");
+            const utilsSrc = fs.readFileSync("src/utils/index.js", "utf8");
+            const topSection = utilsSrc.split("const Utils =")[0];
+            expect(topSection).not.toMatch(/const\s*\{[^}]*Storage[^}]*\}\s*=\s*require\(["']\.\.\/storage["']\)/);
+
+            const { Utils } = require("../src/utils");
+            const { LinuxDoAPI } = require("../src/extract");
+            const origWindow = globalThis.window;
+            const origDocument = globalThis.document;
+            try {
+                globalThis.window = { location: { pathname: "/t/topic/123", origin: "https://linux.do" } };
+                globalThis.document = {
+                    querySelector: (sel) => {
+                        if (sel === '.d-header-icons .current-user a[href^="/u/"]') {
+                            return { getAttribute: (k) => (k === "href" ? "/u/alice_dev" : null) };
+                        }
+                        return null;
+                    },
+                };
+                expect(Utils.getCurrentLinuxDoUsername()).toBe("alice_dev");
+                expect(LinuxDoAPI._getUsername()).toBe("alice_dev");
+            } finally {
+                globalThis.window = origWindow;
+                globalThis.document = origDocument;
+            }
+        });
+    });
 });
