@@ -5,7 +5,7 @@
 // ===========================================
 const CONFIG = {
     // Keep in sync with package.json + userscript @version + build.js header.
-    SCRIPT_VERSION: "3.17.0",
+    SCRIPT_VERSION: "3.18.0",
 
     // 多端同步配置开关（默认关闭；off 时 main.js 不初始化同步引擎、零网络/零定时器/零 DOM，F-SYNC-11）。
     MULTI_DEVICE_SYNC_ENABLED: false,

@@ -75,12 +75,13 @@ _*/
 nul
 NUL
 
-# 构建/缓存产物双保险(与 .maestroignore 对齐)
+# 构建/缓存产物双保险
 build/
 coverage/
 .cache/
 .codegraph/
-docs/.vitepress/cache/
+.evolve/
+/wiki/
 .pi/
 
 # Secrets & local credentials (F-33)

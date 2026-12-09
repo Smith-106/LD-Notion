@@ -14,12 +14,12 @@ npm run verify:baseline   # 测试 + 语法检查 + UI 校验(改动前的基线
 
 - 改动前先跑 `npm run verify:baseline` 建立绿色基线。
 - 改动后跑 `npm test` 确认无回归;涉及构建产物跑 `npm run verify:build`。
-- 交付前跑 `npm run verify:delivery`(13 维度全链检查)。
+- 交付前先跑 `npm run build` 刷新根目录产物,再跑 `npm run verify:delivery`(13 维度全链检查)。
 - **PowerShell 注意**:手敲串联命令用 `;` 分隔,**不要用 `&&`**;scripts 字段内的 `&&` 由 npm 解析不受影响。
 
 ## 项目速览
 
-LD-Notion Hub v3.17.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一连接 Linux.do、浏览器书签、RSS、知乎 → Notion。(v3.17 起 GitHub 收藏源已移除)**纯前端,无后端/服务端,无外部数据库。**
+LD-Notion Hub v3.18.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一连接 Linux.do、浏览器书签、RSS、知乎 → Notion。(v3.17 起 GitHub 收藏源已移除)**纯前端,无后端/服务端,无外部数据库。**
 
 | 维度 | 约定 |
 | --- | --- |
@@ -48,7 +48,8 @@ LD-Notion Hub v3.17.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一�
 | --- | --- |
 | `test` | vitest 全量 + legacy 三件套 |
 | `test:legacy` | `node tests/{utils,logic-modules,notion-oauth}.test.js` |
-| `verify:baseline` | 测试 + 语法检查(`node --check`)+ UI 校验 |
+| `verify:baseline` | 测试 + 语法检查(`node --check`)+ UI 校验 + 架构护栏 |
+| `verify:arch` | `scripts/arch-guard.js` 静态架构与安全边界护栏(`ARCH-01~ARCH-09`) |
 | `build` | `node build.js` 生成单文件 userscript |
 | `build:extension` | 构建 Chrome 扩展 |
 | `verify:build` | scripts/verify-build.js: build + node --check + BUILD markers + sync prune (can FAIL) + root==dist |
@@ -77,6 +78,7 @@ LD-Notion Hub v3.17.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一�
 | `storage/` | 持久化:`Storage`(GM storage 封装)、`SyncState`(增量同步状态)、`DedupStore`(去重) |
 | `ui/` | 界面层:`MainUI`、`NotionSiteUI`、`GenericUI`、`DesignSystem`、`StyleManager`、`PanelResize`、`events`、`workspace` 等 |
 | `utils/` | 通用工具:`Utils`(`escapeHtml`、`randomToken`、`apiKeyHash` 等) |
+| `workspace/` | 无头工作区领域层:仅经 `index.js` 暴露 5 个公开接口,外部依赖与受守卫 Notion 写入统一走 `ports.js` 注入 |
 
 **顶层文件:** `src/main.js`(入口,导入并连接所有模块,注入跨模块依赖)、`src/sync-lock.js`(同步锁)。
 
@@ -172,7 +174,7 @@ v3.7.8 schema 校验拦截:icon/cover URL 指向 `169.254.169.254`(SSRF)、`rela
 - **Shell**:Windows PowerShell,不支持 `&&`,手敲串联命令用 `;` 分隔(如 `npm run build; npm test`)。**scripts 字段内的 `&&` 由 npm 解析,不受影响。**
 - **本地代理** `127.0.0.1:8756`,网络请求经此代理。
 - **NVIDIA NIM** POST 端点经本地代理不可达 → agent 必须固定用 Claude 主模型,避免 NIM 降级重试。
-- **Qoder 运行时不触发 maestro hooks** → 补偿方式为手动 `spec load` / `delegate status`(见 `.workflow/.maestro/`)。
+- **工作流与知识检索已迁移至 `evolve` CLI**（正式 Wiki 位于 `wiki/entries/`，`.workflow/` 保留只读归档）→ Qoder 等不触发全局记忆 Hook 的宿主，补偿方式为手动执行 `evolve search "<query>" --mode context` / `evolve session list`。
 
 ## 相关文档
 
@@ -184,6 +186,7 @@ v3.7.8 schema 校验拦截:icon/cover URL 指向 `169.254.169.254`(SSRF)、`rela
 | `docs/concepts/prompt-injection-defense.md` | AI 注入五层防御 |
 | `docs/concepts/auth-model.md` | 鉴权模型 |
 | `docs/concepts/routing-rules.md` | 路由优先级 |
-| `.workflow/specs/architecture-constraints.md` | 架构锁定约束 |
-| `.workflow/specs/coding-conventions.md` | 编码规范 |
-| `.workflow/specs/test-conventions.md` | 测试约定 |
+| `wiki/entries/` | 已迁移的正式项目 Wiki（`evolve search` 检索入口） |
+| `.workflow/specs/architecture-constraints.md` | 架构锁定约束（历史只读归档） |
+| `.workflow/specs/coding-conventions.md` | 编码规范（历史只读归档） |
+| `.workflow/specs/test-conventions.md` | 测试约定（历史只读归档） |

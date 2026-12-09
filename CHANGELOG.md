@@ -1,3 +1,20 @@
+## [3.18.0] - 2026-12-10
+
+### feat & security (架构深化、静态护栏 `ARCH-01~ARCH-09` 与全仓 P0–P2 安全加固)
+
+- **架构深化与确定性静态护栏**：
+  - 新增无头工作区领域层 `src/workspace/`（`index.js` 仅暴露 `buildWorkspaceArtifact` / `generateWorkspaceAI` / `publishWorkspaceToNotion` / `reconcileWorkspaceExports` / `createDefaultWorkspacePorts` 5 个公开接口，外部依赖与受守卫 Notion 写入统一经 `src/workspace/ports.js` 注入）；拆分 `scripts/build-extension.js` 为 3 个子模块；全仓跨层循环依赖与非 UI 层反向依赖 `src/ui` 归零。
+  - 新增 `scripts/arch-guard.js` 与 `scripts/arch-lexer.js`（`npm run verify:arch`，随 `verify:baseline` 自动执行），强制落地 `ARCH-01~ARCH-09`：全仓 0 个 >1500 LOC 文件、新文件 <=800 LOC、历史大文件与 Bucket B DOM 耦合只降不升、禁止新增 `#ldb-*/#gclip-*` 全局文档查询（`ARCH-08`）、禁止 Notion `url` 属性写入使用弱正则绕过 `UrlValidator`（`ARCH-09`）。
+- **全仓安全加固（P0–P2 深度审计闭环 + 3 轮对抗 Diff 复审）**：
+  - **CI/CD 与更新通道**：`.github/workflows/{build-extension-release,deploy-docs,verify}.yml` 全量固定 40 位 Commit SHA Action、经 `env:` 隔离用户输入并拆分 `contents:write` Job；userscript `@updateURL`/`@downloadURL` 迁至 `releases/latest/download/LinuxDo-Bookmarks-to-Notion.user.js`；升级 `devDependencies` 消除已知漏洞（`npm audit` 0 漏洞）。
+  - **MV3 扩展边界**：`background.js` 代理强制 `sender.id`/origin 校验、方法白名单、本地端口收窄至 Obsidian、`*.amazonaws.com` 移入 `NO_REDIRECT_HOSTS`、响应大小/超时硬上限，且封堵尾点主机名绕过与 `fcdn.*/fd.*` 公网域 IPv6 误判；独立扩展禁用 Main World CustomEvent 书签桥，Popup 改纯隔离世界回调并收紧扩展 CSP；防雪崩归档守卫。
+  - **DOM / 认证 / SSRF**：敏感操作统一校验 `e.isTrusted === false`，`ChatUI` 通过 `setRoot(panel)` 实现面板级作用域查询（覆盖 `MainUI` 与 `NotionSiteUI`）；油猴沙箱阻断 `globalThis` 穿透；`NotionOAuth` 在 `exchangeToken` 前原子消费 `state` 防重放；`UrlValidator` 入口拒控制字符/userinfo、剥离多尾点、阻断无点单标签内网主机并用 8 组 16-bit IPv6 位掩码拦截 `2002::/16`、`::/96`、`fec0::/10` 与云元数据域；所有 Notion `url` 写入点统一经 `validatePageExternalUrl`，外链请求强制 `anonymous: true`。
+  - **AI 五层防线与内容安全**：`AgentExecutor` 计划执行保留 `_fromLLM`/`requireConfirm` 并在确认框展示真实 intent 与目标参数，`replacePageMarkdown` 纳入 `DANGEROUS_OPERATIONS`，`update_page_property` 统一经 `AISchema.validatePropertyName`（封堵数组/原型键绕过）；新增单遍 O(N) 栈状态机 `AISchema.sanitizeAIMarkdown`（CommonMark §2.2 CRLF/CR 归一化、§4.5 严格围栏闭合、单行代码跨度校验与超深嵌套 fail-closed），阻断 Markdown 图片外泄、嵌套复活与 ReDoS。
+  - **数据完整性与审计脱敏**：`CredentialVault` / `OperationLog` 补齐刷新令牌、JWT、URL 查询参数/Hash 与深层 JSON 凭证脱敏；`GuardedWrite` 隔离并发不同 actor 且无 guard 时 fail-closed；`SyncCrypto`/`SyncSerializer`/`SyncEngine` 强化 salt/IV/迭代下限校验、数值越界拒收与高危键确认；`GenericExporter.stripHtml` 消除 ReDoS；`PageFileExporter` 强消毒并移除 `unsafe-inline`。
+- **代码质量与工程卫生**：
+  - 完成四维度深度代码审查（零残留修复 + 批量导出 `body` 透传回归补测）与六维度系统优化；`build.js` 保留 `/*! ... */` 合法注释锚点兼容 `--minify`；清理遗留 `.maestroignore` 并忽略本地 `.evolve/` 与 `/wiki/` 工作目录。
+- **验证**：vitest 全量 + legacy 三件套、`verify:arch`（`ARCH-01~ARCH-09` 0 违规）、`verify:delivery` 13 维度、`docs:build` 与 `npm audit` 全绿通过。
+
 ## [3.17.0] - 2026-09-25
 
 ### feat (GitHub 收藏源全移除)
