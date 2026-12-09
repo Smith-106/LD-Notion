@@ -546,22 +546,13 @@ const OperationLog = {
         const isMandatorySecurityEvent = entry?.audit_event === "guard.denied";
         if (!force && !isMandatorySecurityEvent && !OperationLog.isEnabled()) return;
 
-        const logs = OperationLog.getAll();
+        // REV-L03: 先完成归一化与脱敏，再单次读取最新持久化日志并前插去重，
+        // 消除此前连续两次 OperationLog.getAll() 全量 JSON.parse 开销，同时保留写窗口 rebase 语义。
         const logEntry = OperationLog.redactSensitiveFields(OperationLog.normalizeAuditEntry(entry));
-
-        logs.unshift(logEntry);
-
-        // 限制日志数量
-        if (logs.length > CONFIG.API.MAX_LOG_ENTRIES) {
-            logs.length = CONFIG.API.MAX_LOG_ENTRIES;
-        }
-
-        // P4 收敛(c10): 写前 rebase(与 flushExported CC-05 同口径) —— 跨 tab 他端新增条目
-        // 不得被本次整键覆写丢弃(审计账本丢失不可接受)。按 event_id 并集去重。
         const fresh = OperationLog.getAll();
         const seenIds = new Set();
         const union = [];
-        for (const item of [...logs, ...fresh]) {
+        for (const item of [logEntry, ...fresh]) {
             const id = item && item.event_id ? String(item.event_id) : "";
             if (id) {
                 if (seenIds.has(id)) continue;

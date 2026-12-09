@@ -253,8 +253,6 @@
           autoImportEnabled: false,
           autoImportInterval: 5,
           // 分钟，0=仅页面加载时
-          githubAutoImportEnabled: false,
-          githubAutoImportInterval: 5,
           bookmarkAutoImportEnabled: false,
           bookmarkAutoImportInterval: 5,
           bookmarkSource: "linuxdo",
@@ -280,8 +278,6 @@
             { name: "SWOT \u5206\u6790", prompt: "\u5BF9\u4EE5\u4E0B\u5185\u5BB9\u8FDB\u884C SWOT \u5206\u6790\uFF08\u4F18\u52BF\u3001\u52A3\u52BF\u3001\u673A\u4F1A\u3001\u5A01\u80C1\uFF09\uFF0C\u4F7F\u7528 Markdown \u8868\u683C\u683C\u5F0F\u3002", icon: "\u{1F4CA}" },
             { name: "\u884C\u52A8\u8BA1\u5212", prompt: "\u6839\u636E\u4EE5\u4E0B\u5185\u5BB9\u63D0\u70BC\u51FA\u5177\u4F53\u7684\u884C\u52A8\u8BA1\u5212\uFF0C\u5305\u542B\uFF1A\u76EE\u6807\u3001\u6B65\u9AA4\u3001\u8D1F\u8D23\u4EBA\u3001\u622A\u6B62\u65F6\u95F4\u3002\u4F7F\u7528 Markdown \u683C\u5F0F\u3002", icon: "\u{1F3AF}" }
           ]),
-          // GitHub 导入类型默认值
-          githubImportTypes: JSON.stringify(["stars"]),
           activeTab: "bookmarks",
           themePreference: "auto",
           // 跨源模式默认值
@@ -289,7 +285,6 @@
           // separate(分库) 或 unified(统一库)
           // 同步间隔默认值 (分钟)
           syncIntervalLinuxdo: 30,
-          syncIntervalGithub: 60,
           syncIntervalBookmarks: 120,
           // Obsidian 导出默认值
           obsApiUrl: "https://127.0.0.1:27124",
@@ -4654,44 +4649,54 @@
           const directRows = (container) => Array.from(container.children || []).filter((child) => DomSpec.tagOf(child) === "tr");
           const directCells = (row) => Array.from(row.children || []).filter((child) => DomSpec.TABLE_CELL_TAGS.has(DomSpec.tagOf(child)));
           const directSections = (tagNames) => Array.from(table.children || []).filter((child) => child.tagName && tagNames.includes(child.tagName.toLowerCase()));
+          const MAX_TABLE_ROWS = 100;
+          const MAX_TABLE_COLS = 100;
           const collected = DomSpec.collectTableRows(table);
-          const pushRow = (tr) => {
-            const cells = [];
-            directCells(tr).forEach((cell) => {
-              const richText = DOMToNotion2.serializeRichText(cell);
-              cells.push(richText.length > 0 ? richText : [{ type: "text", text: { content: "" } }]);
-            });
-            if (cells.length > 0) rows.push(cells);
-          };
           if (collected.header.length > 0) hasHeader = true;
+          const rawCellRows = [];
+          collected.header.forEach((tr) => {
+            const rowCells = directCells(tr);
+            if (rowCells.length > 0) rawCellRows.push(rowCells);
+          });
           let firstBodyRow = true;
-          collected.header.forEach(pushRow);
           collected.body.forEach((tr) => {
+            const rowCells = directCells(tr);
             if (firstBodyRow) {
               firstBodyRow = false;
-              const rowCells = directCells(tr);
               if (!hasHeader && rowCells.length > 0 && rowCells.every((cell) => String(cell.tagName).toLowerCase() === "th")) {
                 hasHeader = true;
               }
             }
-            pushRow(tr);
+            if (rowCells.length > 0) rawCellRows.push(rowCells);
           });
-          const MAX_TABLE_ROWS = 100;
-          if (rows.length > MAX_TABLE_ROWS) {
-            const droppedRows = rows.length - (MAX_TABLE_ROWS - 1);
-            rows.length = MAX_TABLE_ROWS - 1;
-            rows.push([[{ type: "text", text: { content: `\u2026\uFF08\u8868\u683C\u884C\u6570\u8FC7\u591A\uFF0C\u5DF2\u622A\u65AD ${droppedRows} \u884C\uFF09` } }]]);
+          let droppedRows = 0;
+          let keptRawRows = rawCellRows;
+          if (rawCellRows.length > MAX_TABLE_ROWS) {
+            droppedRows = rawCellRows.length - (MAX_TABLE_ROWS - 1);
+            keptRawRows = rawCellRows.slice(0, MAX_TABLE_ROWS - 1);
             console.warn(`[LD-Notion] \u8868\u683C\u884C\u6570\u8D85 ${MAX_TABLE_ROWS} \u4E0A\u9650, \u5DF2\u622A\u65AD ${droppedRows} \u884C`);
           }
-          const MAX_TABLE_COLS = 100;
-          if (rows.some((cells) => cells.length > MAX_TABLE_COLS)) {
-            rows.forEach((cells) => {
-              if (cells.length <= MAX_TABLE_COLS) return;
-              const droppedCols = cells.length - (MAX_TABLE_COLS - 1);
-              cells.length = MAX_TABLE_COLS - 1;
+          let anyColsTruncated = false;
+          keptRawRows.forEach((rowCells) => {
+            const overColLimit = rowCells.length > MAX_TABLE_COLS;
+            const limit = overColLimit ? MAX_TABLE_COLS - 1 : rowCells.length;
+            const cells = [];
+            for (let c = 0; c < limit; c++) {
+              const richText = DOMToNotion2.serializeRichText(rowCells[c]);
+              cells.push(richText.length > 0 ? richText : [{ type: "text", text: { content: "" } }]);
+            }
+            if (overColLimit) {
+              anyColsTruncated = true;
+              const droppedCols = rowCells.length - (MAX_TABLE_COLS - 1);
               cells.push([{ type: "text", text: { content: `\u2026\uFF08\u5217\u6570\u8FC7\u591A\uFF0C\u5DF2\u622A\u65AD ${droppedCols} \u5217\uFF09` } }]);
-            });
+            }
+            rows.push(cells);
+          });
+          if (anyColsTruncated) {
             console.warn(`[LD-Notion] \u8868\u683C\u5217\u6570\u8D85 ${MAX_TABLE_COLS} \u4E0A\u9650, \u5DF2\u622A\u65AD`);
+          }
+          if (droppedRows > 0) {
+            rows.push([[{ type: "text", text: { content: `\u2026\uFF08\u8868\u683C\u884C\u6570\u8FC7\u591A\uFF0C\u5DF2\u622A\u65AD ${droppedRows} \u884C\uFF09` } }]]);
           }
           const caption = directSections(["caption"])[0];
           if (caption) {
@@ -7625,16 +7630,11 @@ Content-Type: ${safeContentType}\r
           const { force = false } = options;
           const isMandatorySecurityEvent = (entry == null ? void 0 : entry.audit_event) === "guard.denied";
           if (!force && !isMandatorySecurityEvent && !OperationLog2.isEnabled()) return;
-          const logs = OperationLog2.getAll();
           const logEntry = OperationLog2.redactSensitiveFields(OperationLog2.normalizeAuditEntry(entry));
-          logs.unshift(logEntry);
-          if (logs.length > CONFIG2.API.MAX_LOG_ENTRIES) {
-            logs.length = CONFIG2.API.MAX_LOG_ENTRIES;
-          }
           const fresh = OperationLog2.getAll();
           const seenIds = /* @__PURE__ */ new Set();
           const union = [];
-          for (const item of [...logs, ...fresh]) {
+          for (const item of [logEntry, ...fresh]) {
             const id = item && item.event_id ? String(item.event_id) : "";
             if (id) {
               if (seenIds.has(id)) continue;
@@ -13271,7 +13271,7 @@ ${aiResponse}
                   if (response.status >= 200 && response.status < 300) {
                     if (typeof onUsage === "function") {
                       try {
-                        onUsage(result == null ? void 0 : result.usage);
+                        onUsage((result == null ? void 0 : result.usage) || (result == null ? void 0 : result.usageMetadata));
                       } catch {
                       }
                     }
@@ -25724,7 +25724,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
             source = "Linux.do";
             if (!sourceType) sourceType = "\u5E16\u5B50";
           }
-          if (!source && (hasProp("Stars", "\u8BED\u8A00", "\u66F4\u65B0\u65F6\u95F4") || hintText.includes("github"))) {
+          if (!source && (hasProp("Stars") || hasProp("\u8BED\u8A00") && hasProp("\u66F4\u65B0\u65F6\u95F4") || hintText.includes("github"))) {
             source = "GitHub";
             if (!sourceType) sourceType = hasProp("Stars") ? "Repos" : "GitHub";
           }
@@ -25854,7 +25854,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
             pct: UI2().getViewPct(count, total)
           })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
           const timeline = Array.from(timelineCounts.values()).sort((a, b) => b.key.localeCompare(a.key)).slice(0, 6);
-          const loadedSources = Object.entries(UI2().visualSnapshots).filter(([, snapshot]) => Array.isArray(snapshot) && snapshot.length > 0).map(([source]) => source === "github" ? "GitHub" : "Linux.do");
+          const loadedSources = Object.entries(UI2().visualSnapshots).filter(([source, snapshot]) => source === "linuxdo" && Array.isArray(snapshot) && snapshot.length > 0).map(() => "Linux.do");
           return {
             total,
             exported,
@@ -26109,10 +26109,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
           UI2().visualSnapshots.linuxdo = Array.isArray(bookmarks) ? bookmarks.slice() : [];
         },
         getCombinedVisualBookmarks: () => {
-          return [
-            ...Array.isArray(UI2().visualSnapshots.linuxdo) ? UI2().visualSnapshots.linuxdo : [],
-            ...Array.isArray(UI2().visualSnapshots.github) ? UI2().visualSnapshots.github : []
-          ];
+          return Array.isArray(UI2().visualSnapshots.linuxdo) ? UI2().visualSnapshots.linuxdo.slice() : [];
         },
         getBookmarkVisualSourceLabel: (bookmark) => {
           return (bookmark == null ? void 0 : bookmark.source) === "github" ? "GitHub" : "Linux.do";
@@ -29606,15 +29603,15 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                           ontimeout: () => reject(new Error("\u56FE\u7247\u4E0B\u8F7D\u8D85\u65F6"))
                         });
                       });
-                      if (!OperationGuard2.canExecute("obsidian.writeImage")) {
-                        OperationGuard2.auditDenied("obsidian.writeImage", { itemName: topic.title, trigger: "user_requested_write" }, {
-                          phase: "execute",
-                          reason: "\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u56FE\u7247\u5199\u5165\u9700\u8981 level\u22651"
-                        });
-                        throw new Error("\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u56FE\u7247\u5199\u5165\u9700\u8981 level\u22651");
-                      }
-                      const imgResult = await ObsidianAPI2.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType2(ext));
-                      if (!imgResult.ok) throw new Error(imgResult.error);
+                      await OperationGuard2.execute(
+                        "obsidian.writeImage",
+                        async () => {
+                          const imgResult = await ObsidianAPI2.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType2(ext));
+                          if (!imgResult.ok) throw new Error(imgResult.error);
+                          return imgResult;
+                        },
+                        { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
+                      );
                       md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
                     } catch {
                       imageFailures++;
@@ -29663,15 +29660,15 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                   }
                 }
                 const fileName = UI2.sanitizeObsidianFileName(topic.title, `topic-${topicId}`);
-                if (!OperationGuard2.canExecute("obsidian.writeNote")) {
-                  OperationGuard2.auditDenied("obsidian.writeNote", { itemName: topic.title, trigger: "user_requested_write" }, {
-                    phase: "execute",
-                    reason: "\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u7B14\u8BB0\u5199\u5165\u9700\u8981 level\u22651"
-                  });
-                  throw new Error("\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u7B14\u8BB0\u5199\u5165\u9700\u8981 level\u22651");
-                }
-                const noteResult = await ObsidianAPI2.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
-                if (!noteResult.ok) throw new Error(noteResult.error);
+                await OperationGuard2.execute(
+                  "obsidian.writeNote",
+                  async () => {
+                    const noteResult = await ObsidianAPI2.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
+                    if (!noteResult.ok) throw new Error(noteResult.error);
+                    return noteResult;
+                  },
+                  { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
+                );
                 Storage2.markTopicExported(topicId);
                 results.success.push({
                   title: topic.title,
@@ -29907,8 +29904,6 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
         refs.clearLinuxdoDedupBtn.onclick = () => clearWithConfirm("Linux.do \u53BB\u91CD", () => {
           Storage2.clearExportedTopics();
         });
-        if (refs.clearGithubExportedBtn) refs.clearGithubExportedBtn.onclick = () => {
-        };
         refs.clearBookmarkExportedBtn.onclick = () => clearWithConfirm("\u4E66\u7B7E\u5DF2\u5BFC\u51FA", () => BookmarkExporter2.clearExportedRecords());
         renderDedupSummary();
       };
@@ -30387,16 +30382,22 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
               manualDbWrap.style.display = "none";
               exportTargetTip.textContent = "\u5BFC\u51FA\u4E3A\u6570\u636E\u5E93\u6761\u76EE\uFF0C\u652F\u6301\u7B5B\u9009\u548C\u6392\u5E8F";
             }
-            void UICommandService2.execute("set_export_target_state", { targetType });
+            UICommandService2.execute("set_export_target_state", { targetType }).catch((error) => {
+              console.warn("[LD-Notion] \u5207\u6362\u5BFC\u51FA\u76EE\u6807\u5931\u8D25:", error);
+              UI2.showStatus(`\u4FDD\u5B58\u5BFC\u51FA\u76EE\u6807\u5931\u8D25: ${(error == null ? void 0 : error.message) || error}`, "error");
+            });
             updateExportButtonState();
             UI2.updateExportTargetSummary();
           };
           refs.exportTargetDatabaseRadio.onchange = handleExportTargetChange;
           refs.exportTargetPageRadio.onchange = handleExportTargetChange;
           refs.parentPageIdInput.onchange = (e) => {
-            void UICommandService2.execute("set_export_target_state", {
+            UICommandService2.execute("set_export_target_state", {
               targetType: CONFIG2.EXPORT_TARGET_TYPES.PAGE,
               parentPageId: e.target.value.trim()
+            }).catch((error) => {
+              console.warn("[LD-Notion] \u4FDD\u5B58\u7236\u9875\u9762 ID \u5931\u8D25:", error);
+              UI2.showStatus(`\u4FDD\u5B58\u7236\u9875\u9762 ID \u5931\u8D25: ${(error == null ? void 0 : error.message) || error}`, "error");
             });
             updateExportButtonState();
             UI2.updateExportTargetSummary();
@@ -30598,14 +30599,6 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
             if (interval > 0 && Storage2.get(CONFIG2.STORAGE_KEYS.BOOKMARK_AUTO_IMPORT_ENABLED, false)) {
               BookmarkAutoImporter2.startPolling(interval);
             }
-          };
-          if (refs.rssFeedUrlsInput) refs.rssFeedUrlsInput.onchange = () => {
-          };
-          if (refs.rssAutoImportEnabled) refs.rssAutoImportEnabled.onchange = () => {
-          };
-          if (refs.rssAutoImportInterval) refs.rssAutoImportInterval.onchange = () => {
-          };
-          if (refs.rssDedupModeSelect) refs.rssDedupModeSelect.onchange = () => {
           };
           const bindImportNow = (btn, label, runner) => {
             if (!btn) return;
@@ -32098,15 +32091,15 @@ ${preview}${more}
                 md += HTMLToMarkdown2.convert(body.innerHTML) + "\n";
               }
               const fileName = title.replace(/[\\/:*?"<>|]/g, "_").substring(0, 100);
-              if (!OperationGuard2.canExecute("obsidian.writeNote")) {
-                OperationGuard2.auditDenied("obsidian.writeNote", { itemName: title, trigger: "user_requested_write" }, {
-                  phase: "execute",
-                  reason: "\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u7B14\u8BB0\u5199\u5165\u9700\u8981 level\u22651"
-                });
-                throw new Error("\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u7B14\u8BB0\u5199\u5165\u9700\u8981 level\u22651");
-              }
-              const noteResult = await ObsidianAPI2.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
-              if (!noteResult.ok) throw new Error(noteResult.error);
+              await OperationGuard2.execute(
+                "obsidian.writeNote",
+                async () => {
+                  const noteResult = await ObsidianAPI2.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
+                  if (!noteResult.ok) throw new Error(noteResult.error);
+                  return noteResult;
+                },
+                { itemName: title, trigger: "user_requested_write", source: "generic-ui" }
+              );
               GenericExporter2.markClipperExported({
                 url: location.href,
                 source: SiteDetector2.detect() === SiteDetector2.SITES.ZHIHU ? "\u77E5\u4E4E" : ""

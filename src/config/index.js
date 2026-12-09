@@ -177,8 +177,6 @@ const CONFIG = {
         // 自动导入默认值
         autoImportEnabled: false,
         autoImportInterval: 5, // 分钟，0=仅页面加载时
-        githubAutoImportEnabled: false,
-        githubAutoImportInterval: 5,
         bookmarkAutoImportEnabled: false,
         bookmarkAutoImportInterval: 5,
         bookmarkSource: "linuxdo",
@@ -202,15 +200,12 @@ const CONFIG = {
             { name: "SWOT 分析", prompt: "对以下内容进行 SWOT 分析（优势、劣势、机会、威胁），使用 Markdown 表格格式。", icon: "📊" },
             { name: "行动计划", prompt: "根据以下内容提炼出具体的行动计划，包含：目标、步骤、负责人、截止时间。使用 Markdown 格式。", icon: "🎯" },
         ]),
-        // GitHub 导入类型默认值
-        githubImportTypes: JSON.stringify(["stars"]),
         activeTab: "bookmarks",
         themePreference: "auto",
         // 跨源模式默认值
         crossSourceMode: "separate",  // separate(分库) 或 unified(统一库)
         // 同步间隔默认值 (分钟)
         syncIntervalLinuxdo: 30,
-        syncIntervalGithub: 60,
         syncIntervalBookmarks: 120,
         // Obsidian 导出默认值
         obsApiUrl: "https://127.0.0.1:27124",

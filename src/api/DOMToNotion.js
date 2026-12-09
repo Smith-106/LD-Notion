@@ -412,55 +412,67 @@ const DOMToNotion = {
         // wave29 共识(dsf-w2 + qwen-w1 + qwen-w2): 行采集收束到 DomSpec.collectTableRows ——
         // 原实现按源序取 tbody+tfoot 且只取**首个** thead(第二个 thead 的行静默丢失),
         // Markdown 出口同输入按浏览器序输出 ⇒ 两出口行序/行数不一致
+        const MAX_TABLE_ROWS = 100;
+        const MAX_TABLE_COLS = 100;
         const collected = DomSpec.collectTableRows(table);
-        const pushRow = (tr) => {
-            const cells = [];
-            directCells(tr).forEach((cell) => {
-                const richText = DOMToNotion.serializeRichText(cell);
-                cells.push(richText.length > 0 ? richText : [{ type: "text", text: { content: "" } }]);
-            });
-            if (cells.length > 0) rows.push(cells);
-        };
         // wave15(dsf): 空 thead 也置 hasHeader → 正文首行被误标为列标题(数据行降级为表头)
         if (collected.header.length > 0) hasHeader = true;
+
+        // REV-L04: 先收集非空行并前置截断行数/列数，再仅对保留单元格执行 serializeRichText，
+        // 避免超大 HTML 表格对被截断行列做无效富文本序列化。
+        const rawCellRows = [];
+        collected.header.forEach((tr) => {
+            const rowCells = directCells(tr);
+            if (rowCells.length > 0) rawCellRows.push(rowCells);
+        });
         // wave16 共识(qwen): 空 <thead> 但数据首行全为 <th> 时同属表头 —— wave15 的修复
         // (空 thead 不置表头)只覆盖"有 thead 行"的情形, 此处按首行单元格标签补齐判据
         let firstBodyRow = true;
-        collected.header.forEach(pushRow);
         collected.body.forEach((tr) => {
+            const rowCells = directCells(tr);
             if (firstBodyRow) {
                 firstBodyRow = false;
-                const rowCells = directCells(tr);
                 if (!hasHeader && rowCells.length > 0
                     && rowCells.every((cell) => String(cell.tagName).toLowerCase() === "th")) {
                     hasHeader = true;
                 }
             }
-            pushRow(tr);
+            if (rowCells.length > 0) rawCellRows.push(rowCells);
         });
 
         // P4 收敛(c05a-glm): Notion table.children 上限 100 —— 超限整批 400, 该页导入全失败;
         // 与长文本同口径: 截断并留可见标记, 不静默丢弃
-        const MAX_TABLE_ROWS = 100;
-        if (rows.length > MAX_TABLE_ROWS) {
-            const droppedRows = rows.length - (MAX_TABLE_ROWS - 1);
-            rows.length = MAX_TABLE_ROWS - 1;
-            rows.push([[{ type: "text", text: { content: `…（表格行数过多，已截断 ${droppedRows} 行）` } }]]);
+        let droppedRows = 0;
+        let keptRawRows = rawCellRows;
+        if (rawCellRows.length > MAX_TABLE_ROWS) {
+            droppedRows = rawCellRows.length - (MAX_TABLE_ROWS - 1);
+            keptRawRows = rawCellRows.slice(0, MAX_TABLE_ROWS - 1);
             console.warn(`[LD-Notion] 表格行数超 ${MAX_TABLE_ROWS} 上限, 已截断 ${droppedRows} 行`);
         }
 
         // wave6 共识(qwen): Notion table_width 上限 100 —— 超宽整批 400; 超宽行截断到 100 列
         // 并在末列留可见标记(不静默丢弃)
-        const MAX_TABLE_COLS = 100;
-        if (rows.some((cells) => cells.length > MAX_TABLE_COLS)) {
-            rows.forEach((cells) => {
-                if (cells.length <= MAX_TABLE_COLS) return;
-                // 末列留标记：实际丢弃 = length - (MAX-1)，保留 MAX-1 个原单元格
-                const droppedCols = cells.length - (MAX_TABLE_COLS - 1);
-                cells.length = MAX_TABLE_COLS - 1;
+        let anyColsTruncated = false;
+        keptRawRows.forEach((rowCells) => {
+            const overColLimit = rowCells.length > MAX_TABLE_COLS;
+            const limit = overColLimit ? (MAX_TABLE_COLS - 1) : rowCells.length;
+            const cells = [];
+            for (let c = 0; c < limit; c++) {
+                const richText = DOMToNotion.serializeRichText(rowCells[c]);
+                cells.push(richText.length > 0 ? richText : [{ type: "text", text: { content: "" } }]);
+            }
+            if (overColLimit) {
+                anyColsTruncated = true;
+                const droppedCols = rowCells.length - (MAX_TABLE_COLS - 1);
                 cells.push([{ type: "text", text: { content: `…（列数过多，已截断 ${droppedCols} 列）` } }]);
-            });
+            }
+            rows.push(cells);
+        });
+        if (anyColsTruncated) {
             console.warn(`[LD-Notion] 表格列数超 ${MAX_TABLE_COLS} 上限, 已截断`);
+        }
+        if (droppedRows > 0) {
+            rows.push([[{ type: "text", text: { content: `…（表格行数过多，已截断 ${droppedRows} 行）` } }]]);
         }
 
         // wave16 共识(glm): <caption> 既不在 thead/tbody/tfoot 也不属 tr —— 表格标题文字

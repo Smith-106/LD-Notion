@@ -187,7 +187,8 @@ const WorkspaceVisual = {
             if (!sourceType) sourceType = "帖子";
         }
 
-        if (!source && (hasProp("Stars", "语言", "更新时间") || hintText.includes("github"))) {
+        // REV-L05: 收紧 GitHub 启发式，避免通用字段「更新时间」单独触发误归类
+        if (!source && (hasProp("Stars") || (hasProp("语言") && hasProp("更新时间")) || hintText.includes("github"))) {
             source = "GitHub";
             if (!sourceType) sourceType = hasProp("Stars") ? "Repos" : "GitHub";
         }
@@ -340,8 +341,8 @@ const WorkspaceVisual = {
             .slice(0, 6);
 
         const loadedSources = Object.entries(UI().visualSnapshots)
-            .filter(([, snapshot]) => Array.isArray(snapshot) && snapshot.length > 0)
-            .map(([source]) => source === "github" ? "GitHub" : "Linux.do");
+            .filter(([source, snapshot]) => source === "linuxdo" && Array.isArray(snapshot) && snapshot.length > 0)
+            .map(() => "Linux.do");
 
         return {
             total,

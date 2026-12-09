@@ -236,9 +236,9 @@ const AIService = {
                     try {
                         const result = JSON.parse(response.responseText);
                         if (response.status >= 200 && response.status < 300) {
-                            // OBS-001: 先上报 usage 再提取 content —— 用量字段在 provider 原始响应中
+                            // OBS-001 & REV-L01: 先上报 usage 再提取 content —— OpenAI/Claude 返回 usage，Gemini 返回 usageMetadata
                             if (typeof onUsage === "function") {
-                                try { onUsage(result?.usage); } catch { /* 用量记录失败不阻断主流程 */ }
+                                try { onUsage(result?.usage || result?.usageMetadata); } catch { /* 用量记录失败不阻断主流程 */ }
                             }
                             resolve(extractResponse(result));
                         } else {

@@ -286,7 +286,10 @@ const UIEvents = {
                 exportTargetTip.textContent = "导出为数据库条目，支持筛选和排序";
             }
 
-            void UICommandService.execute("set_export_target_state", { targetType });
+            UICommandService.execute("set_export_target_state", { targetType }).catch((error) => {
+                console.warn("[LD-Notion] 切换导出目标失败:", error);
+                UI.showStatus(`保存导出目标失败: ${error?.message || error}`, "error");
+            });
             updateExportButtonState();
             UI.updateExportTargetSummary();
         };
@@ -296,9 +299,12 @@ const UIEvents = {
 
         // 父页面 ID 自动保存
         refs.parentPageIdInput.onchange = (e) => {
-            void UICommandService.execute("set_export_target_state", {
+            UICommandService.execute("set_export_target_state", {
                 targetType: CONFIG.EXPORT_TARGET_TYPES.PAGE,
                 parentPageId: e.target.value.trim(),
+            }).catch((error) => {
+                console.warn("[LD-Notion] 保存父页面 ID 失败:", error);
+                UI.showStatus(`保存父页面 ID 失败: ${error?.message || error}`, "error");
             });
             updateExportButtonState();
             UI.updateExportTargetSummary();
@@ -537,12 +543,6 @@ const UIEvents = {
                 BookmarkAutoImporter.startPolling(interval);
             }
         };
-
-        // v3.15 RSS 功能已移除: 相关 refs 已从面板删除; 守卫式保留防旧缓存面板崩溃
-        if (refs.rssFeedUrlsInput) refs.rssFeedUrlsInput.onchange = () => {};
-        if (refs.rssAutoImportEnabled) refs.rssAutoImportEnabled.onchange = () => {};
-        if (refs.rssAutoImportInterval) refs.rssAutoImportInterval.onchange = () => {};
-        if (refs.rssDedupModeSelect) refs.rssDedupModeSelect.onchange = () => {};
 
         // F-UI-05:各来源「立即导入」按钮(完整同步:拉取 + 写 Notion + 推进水位)
         const bindImportNow = (btn, label, runner) => {

@@ -837,16 +837,16 @@ const GenericUI = {
                 }
 
                 const fileName = title.replace(/[\\/:*?"<>|]/g, "_").substring(0, 100);
-                // v3.14.7 (REV-03 UI-07): Obsidian 写入经 OperationGuard 闸门(此前裸调零审计)
-                if (!OperationGuard.canExecute("obsidian.writeNote")) {
-                    OperationGuard.auditDenied("obsidian.writeNote", { itemName: title, trigger: "user_requested_write" }, {
-                        phase: "execute",
-                        reason: "权限不足：Obsidian 笔记写入需要 level≥1",
-                    });
-                    throw new Error("权限不足：Obsidian 笔记写入需要 level≥1");
-                }
-                const noteResult = await ObsidianAPI.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
-                if (!noteResult.ok) throw new Error(noteResult.error);
+                // REV-L02: Obsidian 写入统一走 OperationGuard.execute，补齐成功/失败完整审计轨迹
+                await OperationGuard.execute(
+                    "obsidian.writeNote",
+                    async () => {
+                        const noteResult = await ObsidianAPI.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
+                        if (!noteResult.ok) throw new Error(noteResult.error);
+                        return noteResult;
+                    },
+                    { itemName: title, trigger: "user_requested_write", source: "generic-ui" }
+                );
 
                 // 与 Notion clipper 同账本：Obsidian 成功也 markSeen，避免 UI「待导出」/重复建页
                 GenericExporter.markClipperExported({

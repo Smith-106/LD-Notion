@@ -350,16 +350,16 @@ const bindExport = (ctx) => {
                                         ontimeout: () => reject(new Error("图片下载超时")),
                                     });
                                 });
-                                // v3.14.7 (REV-03 UI-07): Obsidian 写入经 OperationGuard 闸门
-                                if (!OperationGuard.canExecute("obsidian.writeImage")) {
-                                    OperationGuard.auditDenied("obsidian.writeImage", { itemName: topic.title, trigger: "user_requested_write" }, {
-                                        phase: "execute",
-                                        reason: "权限不足：Obsidian 图片写入需要 level≥1",
-                                    });
-                                    throw new Error("权限不足：Obsidian 图片写入需要 level≥1");
-                                }
-                                const imgResult = await ObsidianAPI.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType(ext));
-                                if (!imgResult.ok) throw new Error(imgResult.error);
+                                // REV-L02: Obsidian 图片写入走 OperationGuard.execute，补齐成功/失败审计轨迹
+                                await OperationGuard.execute(
+                                    "obsidian.writeImage",
+                                    async () => {
+                                        const imgResult = await ObsidianAPI.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType(ext));
+                                        if (!imgResult.ok) throw new Error(imgResult.error);
+                                        return imgResult;
+                                    },
+                                    { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
+                                );
                                 // P4 收敛(c13): 替换串中的 __BODY__/$1/$ 会被 String.replace 解释 ——
                                 // 用函数形式避免 alt 含 $ 时损坏 Markdown
                                 md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
@@ -415,16 +415,16 @@ const bindExport = (ctx) => {
                     }
 
                     const fileName = UI.sanitizeObsidianFileName(topic.title, `topic-${topicId}`);
-                    // v3.14.7 (REV-03 UI-07): Obsidian 写入经 OperationGuard 闸门
-                    if (!OperationGuard.canExecute("obsidian.writeNote")) {
-                        OperationGuard.auditDenied("obsidian.writeNote", { itemName: topic.title, trigger: "user_requested_write" }, {
-                            phase: "execute",
-                            reason: "权限不足：Obsidian 笔记写入需要 level≥1",
-                        });
-                        throw new Error("权限不足：Obsidian 笔记写入需要 level≥1");
-                    }
-                    const noteResult = await ObsidianAPI.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
-                    if (!noteResult.ok) throw new Error(noteResult.error);
+                    // REV-L02: Obsidian 笔记写入走 OperationGuard.execute，补齐成功/失败审计轨迹
+                    await OperationGuard.execute(
+                        "obsidian.writeNote",
+                        async () => {
+                            const noteResult = await ObsidianAPI.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
+                            if (!noteResult.ok) throw new Error(noteResult.error);
+                            return noteResult;
+                        },
+                        { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
+                    );
                     // v3.14.3 修复: Obsidian 导出成功同样写入已导出账本(与 Notion 导出同构),
                     // 否则 UI 恒显示“待导出”致重复导出。
                     Storage.markTopicExported(topicId);
@@ -680,8 +680,6 @@ const bindExport = (ctx) => {
             // → 同 tab 内 isTopicExported 仍返回 true, 按钮实际无效(刷新后才生效)
             Storage.clearExportedTopics();
         });
-        // v3.17: GitHub 收藏源已移除,clearGithubExportedBtn 按钮已随面板删除(守卫防旧缓存面板崩溃)。
-        if (refs.clearGithubExportedBtn) refs.clearGithubExportedBtn.onclick = () => {};
         refs.clearBookmarkExportedBtn.onclick = () => clearWithConfirm("书签已导出", () => BookmarkExporter.clearExportedRecords());
         renderDedupSummary();
 };

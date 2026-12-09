@@ -43,10 +43,7 @@ const BookmarkList = {
     },
 
     getCombinedVisualBookmarks: () => {
-        return [
-            ...(Array.isArray(UI().visualSnapshots.linuxdo) ? UI().visualSnapshots.linuxdo : []),
-            ...(Array.isArray(UI().visualSnapshots.github) ? UI().visualSnapshots.github : []),
-        ];
+        return Array.isArray(UI().visualSnapshots.linuxdo) ? UI().visualSnapshots.linuxdo.slice() : [];
     },
 
     getBookmarkVisualSourceLabel: (bookmark) => {
