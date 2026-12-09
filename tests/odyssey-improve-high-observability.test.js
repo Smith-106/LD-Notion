@@ -94,4 +94,46 @@ describe("odyssey-improve High Observability fixes", () => {
             expect(broadcast[0].result.reason).not.toContain("secret_xyz987654");
         });
     });
+
+    describe("IMP-H10: UI.copyDiagnostics reads SyncStateV2, strips URL query/hash, and redacts sensitive text", () => {
+        const origLocation = global.location;
+        const origNavigator = global.navigator;
+        const origDocument = global.document;
+
+        afterEach(() => {
+            global.location = origLocation;
+            global.navigator = origNavigator;
+            global.document = origDocument;
+        });
+
+        it("exports parsed sync state, strips query/hash from url, and redacts credentials in update_checker output", async () => {
+            const { UI } = require("../src/ui/main-ui");
+            const { SyncState, Storage } = require("../src/storage");
+            const { CONFIG } = require("../src/config");
+
+            global.location = {
+                href: "https://linux.do/u/alice?code=oauth_secret_123#access_token=tok_leak",
+                origin: "https://linux.do",
+                pathname: "/u/alice",
+            };
+            global.navigator = { userAgent: "Vitest-UA" };
+            global.document = { querySelector: () => null };
+
+            SyncState.updateLinuxDoState({ lastOutcome: "success", lastSuccessAt: Date.now() });
+            SyncState.updateBookmarkState({ lastOutcome: "partial", lastSuccessAt: Date.now() });
+            Storage.set(CONFIG.STORAGE_KEYS.UPDATE_LAST_RESULT, "err token=secret_leaked123456");
+
+            let copied = "";
+            vi.spyOn(UI, "copyTextToClipboard").mockImplementation(async (txt) => { copied = txt; });
+            vi.spyOn(UI, "showStatus").mockImplementation(() => {});
+
+            await UI.copyDiagnostics();
+
+            expect(copied).toContain("url=https://linux.do/u/alice\n");
+            expect(copied).not.toContain("oauth_secret_123");
+            expect(copied).not.toContain("tok_leak");
+            expect(copied).not.toContain("secret_leaked123456");
+            expect(copied).toContain("sync_state=linuxdo=success,bookmark=partial");
+        });
+    });
 });

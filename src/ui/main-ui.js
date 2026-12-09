@@ -726,10 +726,12 @@ const UI = {
         const aiService = Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService);
         const aiModel = Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, CONFIG.DEFAULTS.aiModel);
         const auditEnabled = Storage.get(CONFIG.STORAGE_KEYS.ENABLE_AUDIT_LOG, CONFIG.DEFAULTS.enableAuditLog);
-        const syncState = Storage.get(CONFIG.STORAGE_KEYS.AUTO_SYNC_STATE, {});
-        const syncStateSummary = (syncState && typeof syncState === "object")
-            ? Object.keys(syncState).map(k => `${k}=${syncState[k]?.lastSyncAt ? "synced" : "idle"}`).join(",")
-            : "";
+        const syncSources = ["linuxdo", "bookmark"];
+        const syncStateSummary = syncSources.map((src) => {
+            const st = typeof SyncState.getSourceState === "function" ? SyncState.getSourceState(src) : null;
+            const status = st?.lastOutcome || (st?.lastSuccessAt ? "synced" : "idle");
+            return `${src}=${status}`;
+        }).join(",");
 
         const issues = [];
         if (!hasBridgeMarker) {
@@ -747,11 +749,12 @@ const UI = {
             }
         }
 
+        const safeUrl = `${location.origin || ""}${location.pathname || ""}`;
         const diagnostics = [
             "[LD-Notion Diagnostics v2]",
             "",
             "[runtime]",
-            `url=${location.href}`,
+            `url=${safeUrl}`,
             `mode=${isUserscriptMode ? "userscript" : "extension"}`,
             `bridge=${hasBridgeMarker ? "ready" : "missing"}`,
             `source=${bookmarkSource}`,
@@ -783,8 +786,12 @@ const UI = {
             `time=${new Date().toISOString()}`,
         ].join("\n");
 
+        const sanitizedDiagnostics = typeof CredentialVault.redactText === "function"
+            ? CredentialVault.redactText(diagnostics)
+            : diagnostics;
+
         try {
-            await UI.copyTextToClipboard(diagnostics);
+            await UI.copyTextToClipboard(sanitizedDiagnostics);
             UI.showStatus("诊断信息已复制（v2）", "success");
         } catch (error) {
             UI.showStatus(`复制失败: ${error.message || error}`, "error");
