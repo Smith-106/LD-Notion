@@ -1046,10 +1046,13 @@ const UI = {
 
         let totalUnexported = 0;
         let selectedUnexported = 0;
+        const lookupCtx = typeof UI.createExportLookupContext === "function"
+            ? UI.createExportLookupContext()
+            : null;
 
         UI.bookmarks.forEach((b) => {
             const bookmarkKey = UI.getBookmarkKey(b);
-            const isUnexported = !UI.isBookmarkKeyExported(bookmarkKey);
+            const isUnexported = !UI.isBookmarkKeyExported(bookmarkKey, lookupCtx);
             if (isUnexported) {
                 totalUnexported++;
                 if (UI.selectedBookmarks?.has(bookmarkKey)) {

@@ -798,7 +798,7 @@ const WorkspaceInsight = {
     // ② 数据源改 getCombinedVisualBookmarks() 覆盖多源快照(旧实现只查当前激活源)。
     // ③ 回填后调 renderBookmarkList() 刷新行内徽标, 与状态提示一致。
     // ④ 循环内仅 mutate 账本缓存, 循环末单次 flush(消除写侧 O(N²), 见 AGENTS.md 禁令)。
-    reconcileExportedFromWorkspace: (records = []) => {
+    reconcileExportedFromWorkspace: (records = [], options = {}) => {
         // 20260914: 内存快照为空(页面刷新后未手动加载列表)时回退主列表数据 —— 旧实现仅查
         // visualSnapshots, 空快照会话恒 0 命中且静默(用户报「重算也没有用」路径之一)。
         // 按 bookmarkKey 去重合并, 快照优先(保持既有优先级)。
@@ -860,10 +860,13 @@ const WorkspaceInsight = {
             }
         }
         // v3.17: GitHub 收藏源已移除,GitHubExporter 落账分支删除。
-        if (matched > 0) {
+        if (matched > 0 && !options?.silentUi) {
             UI().recomputeExportStats();
-            UI().updateSelectCount();
-            UI().renderBookmarkList();
+            if (UI().refs?.bookmarkList) {
+                UI().renderBookmarkList({ skipStats: true });
+            } else {
+                UI().updateSelectCount();
+            }
         }
         return matched;
     },
@@ -941,7 +944,8 @@ const WorkspaceInsight = {
 
             // v3.14.3: 扫描后对账回填 —— Notion 页面“链接”属性与本地已加载项 URL 匹配,
             // 命中即回写已导出账本(仅 strict 模式回填 LinuxDo), 解决存量“待导出”误判。
-            const reconciled = WorkspaceInsight.reconcileExportedFromWorkspace(records);
+            // 下方 recomputeExportStatusFromNotion 会统一刷新统计与列表，此处 silentUi 避免连续双渲染。
+            const reconciled = WorkspaceInsight.reconcileExportedFromWorkspace(records, { silentUi: true });
 
             UI().updateWorkspaceSelect(finalWorkspaceData);
             UI().updateAITargetDbOptions(finalWorkspaceData.databases || []);

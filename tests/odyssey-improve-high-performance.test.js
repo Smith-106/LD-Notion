@@ -117,4 +117,32 @@ describe("odyssey-improve High Performance fixes", () => {
             expect(fetchSpy).toHaveBeenCalledTimes(1);
         });
     });
+
+    describe("IMP-H15: hoisted lookup context in recomputeExportStats / buildVisualizationModel & numeric key fast path", () => {
+        it("calls Storage.get O(1) times across 100 bookmarks instead of O(N) in recomputeExportStats", () => {
+            const { UI } = require("../src/ui/main-ui");
+            const { Storage } = require("../src/storage");
+
+            const origBookmarks = UI.bookmarks;
+            const origSelected = UI.selectedBookmarks;
+            try {
+                UI.bookmarks = Array.from({ length: 100 }, (_, i) => ({
+                    id: 1000 + i,
+                    topic_id: 1000 + i,
+                    title: `Topic ${i}`,
+                }));
+                UI.selectedBookmarks = new Set(["1000", "1001"]);
+                const getSpy = vi.spyOn(Storage, "get");
+
+                UI.recomputeExportStats();
+                // 100 条书签仅需极少次 Storage.get（<= 10），不再每条重复读
+                expect(getSpy.mock.calls.length).toBeLessThanOrEqual(10);
+                expect(UI.totalUnexportedCount).toBe(100);
+                expect(UI.buildBookmarkKeyCanonicalUrl("123456")).toBe("https://linux.do/t/123456");
+            } finally {
+                UI.bookmarks = origBookmarks;
+                UI.selectedBookmarks = origSelected;
+            }
+        });
+    });
 });

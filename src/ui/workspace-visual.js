@@ -297,10 +297,13 @@ const WorkspaceVisual = {
         const timelineCounts = new Map();
         let exported = 0;
         let pending = 0;
+        const lookupCtx = typeof UI().createExportLookupContext === "function"
+            ? UI().createExportLookupContext()
+            : null;
 
         items.forEach((bookmark) => {
             const bookmarkKey = UI().getBookmarkKey(bookmark);
-            const isExported = UI().isBookmarkKeyExported(bookmarkKey);
+            const isExported = UI().isBookmarkKeyExported(bookmarkKey, lookupCtx);
             if (isExported) {
                 exported += 1;
             } else {

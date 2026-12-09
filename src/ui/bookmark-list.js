@@ -181,8 +181,12 @@ const BookmarkList = {
 
     buildBookmarkKeyCanonicalUrl: (bookmarkKey) => {
         if (!bookmarkKey) return "";
-        if (!String(bookmarkKey).startsWith("gh:")) {
-            return UI().normalizeWorkspaceInsightUrl(`https://linux.do/t/${bookmarkKey}`);
+        const keyStr = String(bookmarkKey);
+        if (/^\d+$/.test(keyStr)) {
+            return `https://linux.do/t/${keyStr}`;
+        }
+        if (!keyStr.startsWith("gh:")) {
+            return UI().normalizeWorkspaceInsightUrl(`https://linux.do/t/${keyStr}`);
         }
         const bookmarks = Array.isArray(UI().bookmarks) ? UI().bookmarks : [];
         // P4 收敛(c11): 本函数随列表逐行调用, 原先每行对全量 bookmarks 线性 find 并重建 key(O(N²));
@@ -208,25 +212,43 @@ const BookmarkList = {
         return UI().normalizeWorkspaceInsightUrl(`https://github.com/${itemKey}`);
     },
 
+    // 批量渲染/统计前置快照：将 Storage 读取、模式判定与集合引用提到循环外，消除每行 O(N) 重复查存储
+    createExportLookupContext: () => {
+        const statusSource = UI().getExportStatusSource();
+        const dedupStrict = Utils.isLinuxDoDedupStrict();
+        const hasSnapshot = statusSource === "notion" ? UI().hasWorkspaceExportSnapshot() : false;
+        const workspaceUrlSet = hasSnapshot ? UI().getWorkspaceExportedUrlSet() : null;
+        const exportedTopics = (statusSource !== "notion" && dedupStrict) ? Storage.getExportedTopics() : null;
+        return { statusSource, dedupStrict, hasSnapshot, workspaceUrlSet, exportedTopics };
+    },
+
     // 只读覆盖：notion 模式查工作区快照；无快照时全部视为待导出（避免静默跳过）
-    isExportedForUi: (bookmarkOrKey) => {
+    isExportedForUi: (bookmarkOrKey, lookupCtx = null) => {
         const isKey = typeof bookmarkOrKey === "string" || typeof bookmarkOrKey === "number";
         const bookmarkKey = isKey
             ? String(bookmarkOrKey || "")
             : UI().getBookmarkKey(bookmarkOrKey);
         if (!bookmarkKey) return false;
 
-        if (UI().getExportStatusSource() === "notion") {
-            if (!UI().hasWorkspaceExportSnapshot()) return false;
+        const statusSource = lookupCtx ? lookupCtx.statusSource : UI().getExportStatusSource();
+        if (statusSource === "notion") {
+            const hasSnapshot = lookupCtx ? lookupCtx.hasSnapshot : UI().hasWorkspaceExportSnapshot();
+            if (!hasSnapshot) return false;
+            const dedupStrict = lookupCtx ? lookupCtx.dedupStrict : Utils.isLinuxDoDedupStrict();
             // allow_duplicates：与本地模式一致，Linux.do 项不按已导出禁用
-            if (!bookmarkKey.startsWith("gh:") && !Utils.isLinuxDoDedupStrict()) return false;
+            if (!bookmarkKey.startsWith("gh:") && !dedupStrict) return false;
             const url = isKey
                 ? UI().buildBookmarkKeyCanonicalUrl(bookmarkKey)
                 : UI().buildBookmarkCanonicalUrl(bookmarkOrKey);
             if (!url) return false;
-            return UI().getWorkspaceExportedUrlSet().has(url);
+            const urlSet = lookupCtx ? lookupCtx.workspaceUrlSet : UI().getWorkspaceExportedUrlSet();
+            return !!(urlSet && urlSet.has(url));
         }
 
+        if (lookupCtx) {
+            if (bookmarkKey.startsWith("gh:") || !lookupCtx.dedupStrict) return false;
+            return !!(lookupCtx.exportedTopics && Object.prototype.hasOwnProperty.call(lookupCtx.exportedTopics, bookmarkKey));
+        }
         return UI().isBookmarkKeyExportedLocal(bookmarkKey);
     },
 
@@ -239,12 +261,12 @@ const BookmarkList = {
         return Storage.isTopicExported(bookmarkKey);
     },
 
-    isBookmarkKeyExported: (bookmarkKey) => {
-        return UI().isExportedForUi(bookmarkKey);
+    isBookmarkKeyExported: (bookmarkKey, lookupCtx = null) => {
+        return UI().isExportedForUi(bookmarkKey, lookupCtx);
     },
 
-    isBookmarkExported: (bookmark) => {
-        return UI().isExportedForUi(bookmark);
+    isBookmarkExported: (bookmark, lookupCtx = null) => {
+        return UI().isExportedForUi(bookmark, lookupCtx);
     },
 
     updateExportStatusTip: () => {
@@ -370,7 +392,7 @@ const BookmarkList = {
             // updateSelectCount，但分块 rAF 异步行徽标晚到；此处显式重算计数 + 重渲染列表 +
             // 重算分歧透出，保证「已加载/待导出」与行徽标同轮一致（拒绝路径不触计数）。
             UI().recomputeExportStats?.();
-            UI().renderBookmarkList?.();
+            UI().renderBookmarkList?.({ skipStats: true });
             UI().updateSelectCount?.();
             try {
                 const after = UI().computeLedgerSnapshotDiff();
@@ -390,12 +412,12 @@ const BookmarkList = {
         });
     },
 
-    buildBookmarkItemHtml: (bookmark) => {
+    buildBookmarkItemHtml: (bookmark, lookupCtx = null) => {
         const bookmarkKey = UI().getBookmarkKey(bookmark);
         const title = bookmark.title || bookmark.fancy_title || bookmark.name || `帖子 ${bookmarkKey}`;
         const escapedTitle = Utils.escapeHtml(title);
         const escapedTruncatedTitle = Utils.escapeHtml(Utils.truncateText(title, 35));
-        const isExported = UI().isBookmarkKeyExported(bookmarkKey);
+        const isExported = UI().isBookmarkKeyExported(bookmarkKey, lookupCtx);
         const isSelected = UI().selectedBookmarks?.has(bookmarkKey);
         const reexportAction = isExported
             ? `<button type="button" class="ldb-btn ldb-btn-secondary ldb-btn-small" data-bookmark-action="reexport" title="移除该项的导出记录并重新加入待导出列表">重新导出</button>`
@@ -415,11 +437,13 @@ const BookmarkList = {
     },
 
     // 渲染收藏列表
-    renderBookmarkList: () => {
+    renderBookmarkList: (options = {}) => {
         // P3 3/3 共识(dsf+glm+qwen): refs 未就绪/面板销毁后调用会裸解引用抛错
         const list = UI().refs?.bookmarkList;
         if (!list) return;
-        UI().recomputeExportStats();
+        if (!options?.skipStats) {
+            UI().recomputeExportStats();
+        }
         UI().renderJobId += 1;
         const renderJobId = UI().renderJobId;
         if (!UI().bookmarks || UI().bookmarks.length === 0) {
@@ -453,13 +477,16 @@ const BookmarkList = {
         }
 
         const bookmarks = UI().bookmarks.slice();
+        const lookupCtx = typeof UI().createExportLookupContext === "function"
+            ? UI().createExportLookupContext()
+            : null;
         const chunkSize = bookmarks.length > 150 ? 80 : bookmarks.length;
         let cursor = 0;
         list.innerHTML = "";
 
         const appendChunk = () => {
             if (UI().renderJobId !== renderJobId) return;
-            const chunk = bookmarks.slice(cursor, cursor + chunkSize).map((bookmark) => UI().buildBookmarkItemHtml(bookmark)).join("");
+            const chunk = bookmarks.slice(cursor, cursor + chunkSize).map((bookmark) => UI().buildBookmarkItemHtml(bookmark, lookupCtx)).join("");
             list.insertAdjacentHTML("beforeend", chunk);
             cursor += chunkSize;
             if (cursor < bookmarks.length) {
@@ -496,7 +523,7 @@ const BookmarkList = {
 
         UI().selectedBookmarks.add(bookmarkKey);
         UI().recomputeExportStats();
-        UI().renderBookmarkList();
+        UI().renderBookmarkList({ skipStats: true });
         UI().showStatus("已移除该帖子的导出记录，请重新点击导出。", "success");
         return true;
     },
