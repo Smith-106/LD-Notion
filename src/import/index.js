@@ -97,10 +97,9 @@ const AutoImporter = {
         }
     },
 
-    // 更新状态栏
+    // 更新状态栏（通过 event-bus 解耦 UI DOM）
     updateStatus: (text) => {
-        const el = document.querySelector("#ldb-auto-import-status");
-        if (el) el.textContent = text;
+        emit("auto-import:status", { text });
     },
 
     getWatermark: (bookmarks = []) => SyncState.buildWatermark(
@@ -223,7 +222,7 @@ AutoImporter.run = async () => {
         }
     }, 30000);
     const attemptAt = Date.now();
-    const exportBtn = document.querySelector("#ldb-export");
+    let exportBtnsLocked = false;
 
     try {
         SyncState.updateLinuxDoState({
@@ -288,9 +287,8 @@ AutoImporter.run = async () => {
 
         AutoImporter.updateStatus(`📬 发现 ${newBookmarks.length} 个新收藏，正在导入...`);
 
-        if (exportBtn) exportBtn.disabled = true;
-        const obsExportBtn = document.querySelector("#ldb-obs-export");
-        if (obsExportBtn) obsExportBtn.disabled = true;
+        exportBtnsLocked = true;
+        emit("auto-import:busy", { busy: true });
 
         // settings 已在去重对账前构建(远端索引需要 apiKey/databaseId)
         const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
@@ -447,11 +445,12 @@ AutoImporter.run = async () => {
         AutoImporter.isRunning = false;
         // v3.14.6 (CC-03): 复位互斥(仅当本次由自己置位)
         if (exportMutexAcquired) SyncLock.isExporting = false;
-        if (exportBtn) exportBtn.disabled = false;
-        const obsExportBtn2 = document.querySelector("#ldb-obs-export");
-        if (obsExportBtn2) obsExportBtn2.disabled = false;
+        if (exportBtnsLocked) emit("auto-import:busy", { busy: false });
         emit("sync:center-summary-updated");
     }
 };
+
+// 反转依赖自注册到 SyncScheduler（消除 adapter <-> import 跨层环；Thunk 保留 spy 可拦截性）
+require("../adapter/SyncScheduler").SyncScheduler.registerRunner("linuxdo", () => AutoImporter.run());
 
 module.exports = { AutoImporter, UpdateChecker };

@@ -679,15 +679,17 @@ handleBookmarkImport: async (params, settings, explanation) => {
     if (!databaseId) {
         return "❌ 请先配置目标数据库 ID。";
     }
-    if (!(require("../../bridge").BookmarkBridge).isExtensionAvailable()) {
+    const { BookmarkBridge } = require("../../bridge/BookmarkBridge");
+    const { BookmarkExporter } = require("../../bridge/BookmarkExporter");
+    if (!BookmarkBridge.isExtensionAvailable()) {
         const installUrl = (require("../../api").InstallHelper).getBookmarkExtensionUrl();
         return `❌ 未检测到 LD-Notion 书签桥接扩展。\n\n💡 请点击安装：${installUrl}\n\n手动安装步骤：\n1. 打开 chrome://extensions/\n2. 开启「开发者模式」\n3. 点击「加载已解压的扩展」\n4. 选择项目中的 chrome-extension 文件夹\n5. 刷新当前页面\n\n🔎 诊断建议：\n- 若你当前使用的是 chrome-extension-full 独立版，请关闭 userscript，避免双模式混用\n- 若你坚持 userscript 模式，请仅安装 chrome-extension（桥接版）`;
     }
 
     try {
         state().updateLastMessage("📖 正在读取浏览器书签...", "processing");
-        const tree = await (require("../../bridge").BookmarkBridge).getBookmarkTree();
-        const allBookmarks = (require("../../bridge").BookmarkExporter).flattenTree(tree);
+        const tree = await BookmarkBridge.getBookmarkTree();
+        const allBookmarks = BookmarkExporter.flattenTree(tree);
 
         if (allBookmarks.length === 0) {
             return "📭 没有找到浏览器书签。";
@@ -695,11 +697,11 @@ handleBookmarkImport: async (params, settings, explanation) => {
 
         const dedupStrict = Utils.isBookmarkDedupStrict();
         const newCount = dedupStrict
-            ? allBookmarks.filter(b => !(require("../../bridge").BookmarkExporter).isExported(b.url)).length
+            ? allBookmarks.filter(b => !BookmarkExporter.isExported(b.url)).length
             : allBookmarks.length;
         state().updateLastMessage(`📖 找到 ${allBookmarks.length} 个书签 (${newCount} 个新书签)，正在导出...`, "processing");
 
-        const result = await (require("../../bridge").BookmarkExporter).exportBookmarks({
+        const result = await BookmarkExporter.exportBookmarks({
             apiKey: settings.notionApiKey,
             databaseId,
             bookmarks: allBookmarks,

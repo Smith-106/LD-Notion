@@ -163,7 +163,7 @@ describe("P4 收敛(c01/c02/c05/c06/c07/c12): 源码级锁定", () => {
     });
 
     it("桥接 pendingRequests 查找校验自有属性", () => {
-        const src = read("src/bridge/index.js");
+        const src = read("src/bridge/BookmarkBridge.js");
         expect(src).toContain("Object.prototype.hasOwnProperty.call(BookmarkBridge._pendingRequests, requestId)");
     });
 

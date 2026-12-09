@@ -733,10 +733,7 @@ const AIAssistant = {
         return {
             notionApiKey: NotionOAuth.getAccessToken(""),
             notionDatabaseId: exportState.databaseId,
-            aiApiKey: Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, ""),
-            aiService: Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService),
-            aiModel: Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, ""),
-            aiBaseUrl: Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, ""),
+            ...AIService.readStoredSettings(),
             categories: Utils.parseAICategories(
                 Storage.get(CONFIG.STORAGE_KEYS.AI_CATEGORIES, CONFIG.DEFAULTS.aiCategories)
             ),
@@ -1430,6 +1427,7 @@ Object.assign(AIAssistant, { isolateContent });
 
 const _aiExports = {
     AIService,
+    AISchema,
     ChatState,
     QUICK_INTENT_PATTERNS,
     QUICK_INTENT_RULES,
@@ -1439,8 +1437,6 @@ const _aiExports = {
     AIClassifier,
     AgentTrace,
     getAISettings,
-    get AIWelcomeUI() { return require("../ui/ai-chat-ui").AIWelcomeUI; },
-    get ChatUI() { return require("../ui/ai-chat-ui").ChatUI; },
 };
 module.exports = _aiExports;
 Object.assign(AIAssistant, require("./agent-executor").AgentExecutor);

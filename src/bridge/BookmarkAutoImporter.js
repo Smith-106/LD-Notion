@@ -7,6 +7,7 @@ const { NotionOAuth } = require("../auth");
 const { NotionAPI } = require("../api");
 const { SyncLock } = require("../sync-lock");
 
+const { BookmarkBridge } = require("./BookmarkBridge");
 const { BookmarkExporter } = require("./BookmarkExporter");
 const { emit } = require("../coordination/event-bus");
 
@@ -20,8 +21,7 @@ const BookmarkAutoImporter = {
     minimumRunGapMs: 60 * 1000,
 
     updateStatus: (text) => {
-        const el = document.querySelector("#ldb-bookmark-auto-import-status");
-        if (el) el.textContent = text;
+        emit("bookmark-auto-import:status", { text });
     },
 
     buildSettings: () => ({
@@ -39,7 +39,7 @@ const BookmarkAutoImporter = {
 
     canStart: () => {
         if (!Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_AUTO_IMPORT_ENABLED, false)) return false;
-        if (!require("./index").BookmarkBridge.isExtensionAvailable()) return false;
+        if (!BookmarkBridge.isExtensionAvailable()) return false;
         const settings = BookmarkAutoImporter.buildSettings();
         return settings.exportTargetType === "database" && !!(settings.apiKey && settings.databaseId);
     },
@@ -260,7 +260,7 @@ const BookmarkAutoImporter = {
     },
 
     loadCurrentBookmarks: async () => {
-        const tree = await require("./index").BookmarkBridge.getBookmarkTree();
+        const tree = await BookmarkBridge.getBookmarkTree();
         const flattened = BookmarkExporter.flattenTree(tree);
         const unique = new Map();
         for (const rawBookmark of (flattened || [])) {
@@ -307,7 +307,7 @@ BookmarkAutoImporter.run = async () => {
     if (SyncLock.isExporting) return;
 
     const settings = BookmarkAutoImporter.buildSettings();
-    if (!require("./index").BookmarkBridge.isExtensionAvailable()) {
+    if (!BookmarkBridge.isExtensionAvailable()) {
         BookmarkAutoImporter.updateStatus("请先安装并启用书签桥接扩展");
         return { importedCount: 0, failedCount: 0, errors: ["请先安装并启用书签桥接扩展"] };
     }
@@ -839,5 +839,8 @@ BookmarkAutoImporter.run = async () => {
         emit("sync:center-summary-updated");
     }
 };
+
+// 反转依赖自注册到 SyncScheduler（消除 adapter <-> bridge 跨层环；Thunk 保留 spy 可拦截性）
+require("../adapter/SyncScheduler").SyncScheduler.registerRunner("bookmark", () => BookmarkAutoImporter.run());
 
 module.exports = { BookmarkAutoImporter };

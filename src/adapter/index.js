@@ -7,11 +7,11 @@ const { BookmarkAdapter } = require("./BookmarkAdapter");
 const { ZhihuAdapter } = require("./ZhihuAdapter");
 const { GenericAdapter } = require("./GenericAdapter");
 
-// 注入 lazy bridge accessor：BookmarkAdapter 不再顶部 require("../bridge")，
-// 由本注册器在加载完成时注入。访问器延迟到运行时 require，此时整张模块图已加载，
-// 避开了 adapter/index → BookmarkAdapter → bridge → BookmarkAutoImporter →
-// SyncCoordinator → adapter/index 的加载期循环。
-const lazyBridge = () => require("../bridge");
+// 注入 bridge 公开接缝访问器（仅取 BookmarkBridge + BookmarkExporter，彻底切断 adapter <-> bridge/BookmarkAutoImporter 跨层环）
+const lazyBridge = () => ({
+    BookmarkBridge: require("../bridge/BookmarkBridge").BookmarkBridge,
+    BookmarkExporter: require("../bridge/BookmarkExporter").BookmarkExporter,
+});
 Object.assign(BookmarkAdapter, { _bridgeAccessor: lazyBridge });
 
 // 注册所有内置适配器

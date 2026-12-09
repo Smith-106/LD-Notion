@@ -99,8 +99,8 @@ describe("BookmarkOrganizer.scan", () => {
     });
 
     it("AI Key 未配置时归类跳过并给提示", async () => {
-        const aiModule = require("../src/ai");
-        vi.spyOn(aiModule, "getAISettings").mockReturnValue({ aiApiKey: "" });
+        const { AIService } = require("../src/ai/ai-service");
+        vi.spyOn(AIService, "readStoredSettings").mockReturnValue({ aiApiKey: "" });
         const { plan } = await BookmarkOrganizer.scan({ checkDeadLinks: false, classifyWithAI: true });
         expect(plan.looseCount).toBe(0);
         expect(plan.aiNotice).toContain("未配置 AI Key");
@@ -112,10 +112,13 @@ describe("BookmarkOrganizer.scan", () => {
             "https://github.com/": { status: 200 },
             "https://github.com": { status: 200 },
         };
-        const aiModule = require("../src/ai");
-        vi.spyOn(aiModule.AIService, "classify").mockResolvedValue("工具");
-        vi.spyOn(aiModule, "getAISettings").mockReturnValue({ aiApiKey: "k", aiService: "openai" });
-        const { plan } = await BookmarkOrganizer.scan({ checkDeadLinks: false, classifyWithAI: true });
+        const { AIService } = require("../src/ai/ai-service");
+        vi.spyOn(AIService, "classify").mockResolvedValue("工具");
+        const { plan } = await BookmarkOrganizer.scan({
+            checkDeadLinks: false,
+            classifyWithAI: true,
+            aiSettings: { aiApiKey: "k", aiService: "openai" },
+        });
         expect(plan.looseCount).toBe(1);
         const looseMove = plan.operations.find((op) => op.action === "move" && op.id === "120");
         expect(looseMove.parentId).toBe("10"); // 顶层「工具」文件夹 id

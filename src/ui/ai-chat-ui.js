@@ -296,4 +296,10 @@ on("chat:state-changed", (payload) => {
     ChatUI.renderMessages();
 });
 
+// 订阅 AIClassifier.reset 事件（Linux.do 与 Notion.so 双站均通过 ai-chat-ui 加载生效）
+on("classifier:reset", () => {
+    const pauseBtn = typeof document !== "undefined" ? document.querySelector("#ldb-classify-pause") : null;
+    if (pauseBtn) pauseBtn.textContent = "⏸️ 暂停分类";
+});
+
 module.exports = { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI, ChatUI };

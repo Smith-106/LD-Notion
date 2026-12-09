@@ -33,14 +33,12 @@ const RETRY_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
 // 上限取 RETRY_DELAYS 长度 + 2（约 5 次），达上限后归零计数，待下次正常 interval 周期再试。
 const MAX_RETRIES = RETRY_DELAYS.length + 2;
 
-// 源类型到完整同步 runner 的映射(F-UI-02 修复):
+// 源类型到完整同步 runner 的映射(F-UI-02 修复 + IoC 依赖反转):
 // 定时路径必须走各 AutoImporter.run()(fetch + 写 Notion + 推进水位),
 // 而非 SyncCoordinator.sync(仅拉取+去重+推进水位,不写 Notion → 增量永久丢失)。
-// lazy require 避免加载期耦合(import/bridge 不顶层 require adapter)。
-const SOURCE_RUNNERS = {
-    linuxdo: () => require("../import").AutoImporter.run(),
-    bookmark: () => require("../bridge").BookmarkAutoImporter.run(),
-};
+// 由 import/bridge 模块加载期经 SyncScheduler.registerRunner() 注入，彻底消除 adapter <-> import/bridge 跨层环。
+const SOURCE_RUNNERS = Object.create(null);
+const FORBIDDEN_RUNNER_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
  * SyncScheduler — 统一的定时同步调度器
@@ -54,6 +52,24 @@ const SyncScheduler = {
     _inFlight: new Set(),  // sourceType → 在途互斥(三模型共识 P1: 调度级串行)
     _intervals: new Map(), // sourceType → 生效间隔(分钟, 含显式传入值)
     _anchors: new Map(),   // sourceType → 定时器锚点(ms)
+
+    /**
+     * 注册源的完整同步 runner（由 import/bridge 模块自注册，消除反向 require 环）
+     * @param {string} sourceType
+     * @param {Function} runner
+     */
+    registerRunner(sourceType, runner) {
+        const key = String(sourceType || "").trim();
+        if (!key || FORBIDDEN_RUNNER_KEYS.has(key) || typeof runner !== "function") {
+            throw new Error("SyncScheduler.registerRunner requires a safe sourceType and function runner");
+        }
+        SOURCE_RUNNERS[key] = runner;
+    },
+
+    hasRunner(sourceType) {
+        return Object.prototype.hasOwnProperty.call(SOURCE_RUNNERS, sourceType)
+            && typeof SOURCE_RUNNERS[sourceType] === "function";
+    },
 
     /**
      * 获取源的同步间隔 (分钟)
@@ -239,6 +255,11 @@ const SyncScheduler = {
                     this._cancelRetry(sourceType);
                     this._retryCounts.set(sourceType, 0);
                 }
+                return;
+            }
+            // F-UI-02 安全护栏：托管自动导入源若尚未注册完整 runner，绝不穿透到仅推进水位的 SyncCoordinator.sync
+            if (Object.prototype.hasOwnProperty.call(SOURCE_ENABLED_KEYS, sourceType)) {
+                console.warn(`[LD-Notion] sync runner not registered for managed source: ${sourceType}`);
                 return;
             }
             const result = await SyncCoordinator.sync(sourceType);

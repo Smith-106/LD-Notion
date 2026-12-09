@@ -16,6 +16,13 @@ const isolateContent = (content) => String(content ?? "").replace(/</g, "&lt;").
 
 const AIService = {
     isolateContent,
+    // 读取持久化 AI 设置（叶子只读接口，避免 bridge/workspace 为读取存储设置回引 ai/index.js）
+    readStoredSettings: () => ({
+        aiApiKey: Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, ""),
+        aiService: Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService),
+        aiModel: Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, ""),
+        aiBaseUrl: Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, ""),
+    }),
     // 标准化 + 安全校验 baseUrl，返回 null 表示非法（调用方应 reject）
     // versionPath: "v1" 或 "v1beta"
     _normalizeBaseUrl: (baseUrl, versionPath) => {

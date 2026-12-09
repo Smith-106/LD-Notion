@@ -8,6 +8,7 @@ const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage } = require("../storage");
 const { NotionAPI } = require("../api");
+const { emit } = require("../coordination/event-bus");
 
 // lazy accessor —— AIAssistant/AIService 为 ai/index 内对象,运行时获取(此时 index 已加载完毕)。
 let _a = null; const AIAssistant = () => (_a || (_a = require("./index").AIAssistant));
@@ -296,9 +297,8 @@ const AIClassifier = {
         AIClassifier.isPaused = false;
         AIClassifier.isCancelled = false;
         // P3 3/3 共识(dsf+glm+qwen): 按钮文案只在 onclick 内翻转, 批次 reset 只复位标志,
-        // 跨批次残留「▶️ 继续分类」与 isPaused=false 相反。
-        const pauseBtn = document.querySelector("#ldb-classify-pause");
-        if (pauseBtn) pauseBtn.textContent = "⏸️ 暂停分类";
+        // 跨批次残留「▶️ 继续分类」与 isPaused=false 相反；改经 event-bus 通知 UI 同步复位。
+        emit("classifier:reset");
     },
 };
 

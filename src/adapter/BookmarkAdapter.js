@@ -18,11 +18,13 @@ const BookmarkAdapter = Object.assign(Object.create(SourceAdapter), {
     // 注入的 lazy bridge accessor；adapter/index.js 注册时设置。
     _bridgeAccessor: null,
 
-    // 运行时解析 bridge 模块（BookmarkBridge + BookmarkExporter）。
+    // 运行时解析 bridge 公开接缝（BookmarkBridge + BookmarkExporter），不经 bridge/index 拖入 BookmarkAutoImporter
     _getBridge() {
         if (this._bridgeAccessor) return this._bridgeAccessor() || {};
-        // fallback：未注入时顶层 require（此时整张模块图已加载，安全）。
-        return require("../bridge");
+        return {
+            BookmarkBridge: require("../bridge/BookmarkBridge").BookmarkBridge,
+            BookmarkExporter: require("../bridge/BookmarkExporter").BookmarkExporter,
+        };
     },
 
     async fetchIncremental(watermark) {

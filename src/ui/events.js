@@ -12,7 +12,7 @@ const { UICommandService } = require("../coordination/UICommandService");
 const { Exporter, LinuxDoAPI } = require("../export");
 const { AutoImporter, UpdateChecker } = require("../import");
 const { BookmarkBridge, BookmarkAutoImporter, BookmarkOrganizer } = require("../bridge");
-const { AgentTrace, ChatState } = require("../ai");
+const { AgentTrace, ChatState, getAISettings } = require("../ai");
 const { ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
@@ -965,7 +965,7 @@ const UIEvents = {
                     });
                     if (!goOn) return;
                     setStatus("正在扫描书签树…");
-                    const { plan } = await BookmarkOrganizer.scan({ checkDeadLinks: true, classifyWithAI: true });
+                    const { plan } = await BookmarkOrganizer.scan({ checkDeadLinks: true, classifyWithAI: true, aiSettings: getAISettings() });
                     const totalMoves = plan.deadCount + plan.dupCount + plan.looseCount;
                     if (totalMoves === 0) {
                         setStatus("扫描完成：未发现重复/失效/待归类书签，无需整理", "success");

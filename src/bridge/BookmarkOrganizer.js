@@ -14,9 +14,7 @@ const { UrlValidator } = require("../security/UrlValidator");
 const { Storage } = require("../storage");
 const { Utils } = require("../utils");
 
-// BookmarkBridge 经 lazy require 获取(解法②): ./index 顶层导出本模块, 顶层互引会
-// 在循环加载期拿到 undefined —— 有状态跨模块对象一律运行时取用(AGENTS.md 循环依赖解法②)
-const getBridge = () => require("./index").BookmarkBridge;
+const { BookmarkBridge } = require("./BookmarkBridge");
 
 // 撤销记录存储键(经 CONFIG.STORAGE_KEYS 注册, 避免裸字符串分散)
 const CONFIG_KEY_UNDO = require("../config").CONFIG.STORAGE_KEYS.BOOKMARK_ORGANIZE_UNDO;
@@ -116,8 +114,7 @@ const BookmarkOrganizer = {
 
     // —— 只读扫描: 重复书签 + 失效链接 + 根目录散落(AI 归类可选) ——
     // 返回 { tree, flat, plan }; plan.operations 可预览, 不含任何删除动作
-    scan: async ({ checkDeadLinks = true, classifyWithAI = false } = {}) => {
-        const BookmarkBridge = getBridge();
+    scan: async ({ checkDeadLinks = true, classifyWithAI = false, aiSettings = null } = {}) => {
         const tree = await BookmarkBridge.getBookmarkTree();
         const flat = walkTree(tree, "", []);
         const bookmarks = flat.filter((n) => !n.isFolder && /^https?:\/\//i.test(n.url));
@@ -173,9 +170,9 @@ const BookmarkOrganizer = {
         let aiNotice = "";
         if (classifyWithAI) {
             try {
-                // classify 在 AIService 上(AIClassifier 仅有 classifyBatch); lazy require 避免测试/无 AI 场景加载 ai 层
-                const { AIService, getAISettings } = require("../ai");
-                const settings = getAISettings();
+                // 直引叶模块 ai-service（与 BookmarkExporter 同口径），彻底消除 bridge <-> ai/index 跨层环
+                const { AIService } = require("../ai/ai-service");
+                const settings = aiSettings || AIService.readStoredSettings();
                 if (settings && settings.aiApiKey) {
                     const rootIds = new Set(["1", "2"]);
                     const folderByTitle = new Map();
@@ -299,7 +296,6 @@ const BookmarkOrganizer = {
 
         const backupFile = BookmarkOrganizer.backup(plan.tree);
 
-        const BookmarkBridge = getBridge();
         const results = await BookmarkBridge.organizeBookmarks(plan.operations, { timeoutMs: 60000 });
         const failed = (results || []).filter((r) => r && r.ok === false);
         const movedCount = (results || []).filter((r) => r && r.action === "move" && r.ok).length;
@@ -338,7 +334,6 @@ const BookmarkOrganizer = {
         // LIFO 逆序回滚：先撤回最近一次移动，保证多次整理同一书签时正确还原最终状态
         const lifoRecords = records.slice().reverse();
         const operations = lifoRecords.map((r) => ({ action: "move", id: r.id, parentId: r.fromParentId, reason: "undo" }));
-        const BookmarkBridge = getBridge();
         const results = await BookmarkBridge.organizeBookmarks(operations, { timeoutMs: 60000 });
         const resultsArr = Array.isArray(results) ? results : [];
         let movedCount = 0;

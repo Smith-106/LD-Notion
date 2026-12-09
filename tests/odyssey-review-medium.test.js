@@ -9,7 +9,6 @@ const { Storage } = require("../src/storage");
 const { OperationGuard } = require("../src/security");
 const { UrlValidator } = require("../src/security/UrlValidator");
 const { GuardedWrite } = require("../src/security/guarded-write");
-const { GuardedWrite: LegacyAIGuardedWrite } = require("../src/ai/guarded-write");
 const { AISchema } = require("../src/ai/schema");
 const { NotionOAuth } = require("../src/auth");
 const { NotionAPI, DOMToNotion } = require("../src/api");
@@ -331,10 +330,12 @@ describe("Odyssey Review Medium Tier 回归测试 (REV-M01..REV-M29)", () => {
         }
     });
 
-    it("REV-M23: GuardedWrite 正式归属 security 层，ai/guarded-write 为转发壳", () => {
-        expect(GuardedWrite).toBe(LegacyAIGuardedWrite);
+    it("REV-M23: GuardedWrite 正式归属 security 层，退役旧 ai/guarded-write 浅转发壳且 ai/index 零 ui 逆向边", () => {
+        expect(typeof GuardedWrite._executeGuardedPageWrite).toBe("function");
+        expect(typeof GuardedWrite._executeGuardedDatabaseWrite).toBe("function");
+        expect(fs.existsSync(path.join(ROOT, "src", "ai", "guarded-write.js"))).toBe(false);
         const aiIndexSrc = fs.readFileSync(path.join(ROOT, "src", "ai", "index.js"), "utf8");
-        expect(aiIndexSrc).not.toMatch(/require\(["']\.\.\/ui["']\)/);
+        expect(aiIndexSrc).not.toMatch(/require\(["']\.\.\/ui(?:\/[^"']+)?["']\)/);
     });
 
     it("REV-M26: 扩展构建使用 document_start、对齐 zhihu/linux.do 权限，且 OAuth 回调快照支持 __LD_NOTION_INITIAL_HREF__ 回退", () => {

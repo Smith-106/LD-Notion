@@ -236,6 +236,8 @@ const UI = {
         // P4 收敛(c15): destroy 时中止在途的长任务(如逐条保存统一候选), 与 NotionSiteUI 同构
         UI._abortController = new AbortController();
         UI.cacheRefs();
+        // 先挂事件总线再 loadConfig（确保 UpdateChecker.renderLastStatus 等启动状态事件不丢失）
+        UI._attachBusHandlers();
         // v3.14.7 (REV-05 UI-09): 动态创建后重应用主题偏好(仅 data-ldb-root 不带 data-ldb-theme 时
         // 主题被忽略; 与 notion-site/generic 面板同根因同修复)
         DesignSystem.applyTheme();
@@ -1317,26 +1319,21 @@ const UI = {
         });
     },
 
-    // 初始化
-    init: () => {
-        UI.injectStyles();
-        UI.createPanel();
-        UI.miniBtn = UI.createMiniButton();
-
-        // 事件总线订阅（security 解耦后，oplog/notify 通过总线触达 UI）
-        // P3 共识(glm+qwen): 记录 handler 供 destroy 注销——此前匿名订阅在面板销毁后
-        // 仍被总线回调(renderBookmarkList 等裸解引用 refs), destroy→init 还会叠加订阅。
-        const { on, off } = require("../coordination/event-bus");
+    // 幂等挂载事件总线订阅（security / import / bridge 解耦后经总线触达主面板 UI）
+    _attachBusHandlers: () => {
+        if (UI._busHandlers) return;
+        const { on } = require("../coordination/event-bus");
         const busHandlers = (UI._busHandlers = []);
         const subscribe = (event, handler) => {
             on(event, handler);
             busHandlers.push([event, handler]);
         };
+        const setPanelText = (selector, text) => {
+            const root = UI.panel || (typeof document !== "undefined" ? document : null);
+            const el = root && typeof root.querySelector === "function" ? root.querySelector(selector) : null;
+            if (el) el.textContent = text;
+        };
         subscribe("oplog:changed", () => {
-            // v3.14.7 (REV-15 UI-17): 修正折叠守卫——此前检查 #ldb-log-panel(存在性容器
-            // 恒不 collapsed)恒真, 审计关闭/折叠时仍全量重渲染; 改查真实折叠元素
-            // #ldb-log-content。另加防抖: 批量导出 O(N) 次 OperationLog.add 每项都
-            // emit+parse+重渲染, 合并到宏任务末一次性刷新。
             clearTimeout(UI._oplogDebounceTimer);
             UI._oplogDebounceTimer = setTimeout(() => {
                 const content = UI.refs?.logContent;
@@ -1345,16 +1342,11 @@ const UI = {
                 }
             }, 120);
         });
-        subscribe("notify", ({ message, type }) => {
-            UI.showStatus(message, type);
-        });
+        subscribe("notify", ({ message, type }) => { UI.showStatus(message, type); });
         subscribe("sync:center-summary-updated", () => {
             if (typeof UI.renderSyncCenterSummary === "function") {
                 try { UI.renderSyncCenterSummary(); } catch (e) { console.warn("[LD-Notion] 同步中心面板渲染失败:", e); }
             }
-            // v3.14.7 (REV-11 UI-10): 自动同步完成只 emit sync:center-summary-updated,
-            // 而收藏 Tab 三条链状态(#ldb-*-auto-import-status)的渲染不在此事件链上,
-            // 冻结在加载时刻——同步事件同时刷新收藏 Tab 链状态与导出目标摘要。
             try { UI.renderSyncChainStatus(); } catch (e) { console.warn("[LD-Notion] 同步链状态渲染失败:", e); }
             try { UI.updateExportTargetSummary(); } catch (e) { console.warn("[LD-Notion] 导出目标摘要渲染失败:", e); }
         });
@@ -1363,6 +1355,25 @@ const UI = {
                 try { UI.renderBookmarkList(); } catch (e) { console.warn("[LD-Notion] 书签列表渲染失败:", e); }
             }
         });
+        subscribe("auto-import:status", ({ text } = {}) => setPanelText("#ldb-auto-import-status", text));
+        subscribe("bookmark-auto-import:status", ({ text } = {}) => setPanelText("#ldb-bookmark-auto-import-status", text));
+        subscribe("update-checker:status", ({ text } = {}) => setPanelText("#ldb-update-check-status", text));
+        subscribe("auto-import:busy", ({ busy } = {}) => {
+            const root = UI.panel || (typeof document !== "undefined" ? document : null);
+            if (!root || typeof root.querySelector !== "function") return;
+            const exportBtn = root.querySelector("#ldb-export");
+            if (exportBtn) exportBtn.disabled = !!busy;
+            const obsExportBtn = root.querySelector("#ldb-obs-export");
+            if (obsExportBtn) obsExportBtn.disabled = !!busy;
+        });
+    },
+
+    // 初始化
+    init: () => {
+        UI.injectStyles();
+        UI.createPanel();
+        UI.miniBtn = UI.createMiniButton();
+        UI._attachBusHandlers();
 
         // 面板可拉伸（左边+上边+下边+左上角+左下角）
         PanelResize.makeResizable(UI.panel, {

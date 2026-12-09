@@ -90,8 +90,7 @@ const UpdateChecker = {
     },
 
     updateStatusText: (text) => {
-        const el = document.querySelector("#ldb-update-check-status");
-        if (el) el.textContent = text;
+        emit("update-checker:status", { text });
     },
 
     renderLastStatus: () => {
