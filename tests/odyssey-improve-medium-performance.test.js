@@ -48,4 +48,53 @@ describe("odyssey-improve Medium Performance fixes (IMP-M10..M14)", () => {
             }
         });
     });
+
+    describe("IMP-M11: extension GM_setValue equal-primitive short-circuit & bounded localWriteEchoes", () => {
+        it("skips duplicate primitive storage writes and caps _localWriteEchoes queue length", async () => {
+            const vm = require("vm");
+            const { buildGmShim } = require("../scripts/build-extension");
+            const setCalls = [];
+            const sandbox = {
+                console: { warn: () => {} },
+                setTimeout,
+                clearTimeout,
+                queueMicrotask,
+                window: { addEventListener: () => {}, dispatchEvent: () => {} },
+                location: { protocol: "https:", hostname: "linux.do" },
+                document: { head: { appendChild: () => {} }, querySelector: () => null, createElement: () => ({}) },
+                CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o?.detail; } },
+                chrome: {
+                    storage: {
+                        local: {
+                            get: (_k, cb) => cb({ sameKey: "hello" }),
+                            set: (batch, cb) => { setCalls.push(batch); cb && cb(); },
+                            remove: (_k, cb) => { cb && cb(); },
+                        },
+                        onChanged: { addListener: () => {} },
+                    },
+                    runtime: { onMessage: { addListener: () => {} }, sendMessage: () => {} },
+                },
+            };
+            vm.createContext(sandbox);
+            vm.runInContext(buildGmShim("3.17.0"), sandbox);
+            await sandbox._gmInitStorage();
+
+            // Equal primitive write short-circuits
+            sandbox.GM_setValue("sameKey", "hello");
+            await new Promise((r) => setTimeout(r, 5));
+            expect(setCalls.length).toBe(0);
+
+            // Changed value writes once
+            sandbox.GM_setValue("sameKey", "world");
+            await new Promise((r) => setTimeout(r, 5));
+            expect(setCalls.length).toBe(1);
+
+            // Bounded echo queue under burst writes
+            for (let i = 0; i < 60; i++) {
+                sandbox._recordLocalEcho("burstKey", true, i);
+            }
+            const qLen = vm.runInContext("_localWriteEchoes['burstKey'].length", sandbox);
+            expect(qLen).toBeLessThanOrEqual(32);
+        });
+    });
 });

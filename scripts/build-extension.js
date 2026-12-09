@@ -941,14 +941,27 @@ const _pendingWrites = {};
 let _writeFlushScheduled = false;
 const _localWriteEchoes = Object.create(null);
 const _LOCAL_ECHO_TTL_MS = 2000;
+const _LOCAL_ECHO_MAX_PER_KEY = 32;
 
 function _recordLocalEcho(key, hasValue, value) {
-    if (!_localWriteEchoes[key]) _localWriteEchoes[key] = [];
-    _localWriteEchoes[key].push({
+    const now = Date.now();
+    let queue = _localWriteEchoes[key];
+    if (!queue) {
+        queue = [];
+        _localWriteEchoes[key] = queue;
+    } else {
+        while (queue.length && queue[0].expiresAt < now) {
+            queue.shift();
+        }
+    }
+    queue.push({
         hasValue,
         value,
-        expiresAt: Date.now() + _LOCAL_ECHO_TTL_MS,
+        expiresAt: now + _LOCAL_ECHO_TTL_MS,
     });
+    if (queue.length > _LOCAL_ECHO_MAX_PER_KEY) {
+        queue.splice(0, queue.length - _LOCAL_ECHO_MAX_PER_KEY);
+    }
 }
 
 function _consumeLocalEcho(key, change) {
@@ -1027,6 +1040,11 @@ function GM_getValue(key, defaultValue) {
 }
 
 function GM_setValue(key, value) {
+    const hasKey = Object.prototype.hasOwnProperty.call(_gmStorage, key);
+    // IMP-M11: 相同原始值写操作短路，避免无意义 chrome.storage.local.set 与回声队列膨胀
+    if (hasKey && (value === null || typeof value !== "object") && Object.is(_gmStorage[key], value)) {
+        return;
+    }
     _gmStorage[key] = value;
     _pendingWrites[key] = value;
     if (!_writeFlushScheduled) {
