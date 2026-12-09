@@ -59,4 +59,27 @@ describe("odyssey-improve High Architecture & Maintainability fixes", () => {
             expect(AIAssistant._inferStructuredResultStatus("错误：异常")).toBe("error");
         });
     });
+
+    describe("IMP-H19: retired CredentialVault leftover key does not produce misleading vault-locked hints", () => {
+        it("returns plain configured placeholder even when legacy ldb_credential_vault exists", () => {
+            const { CONFIG } = require("../src/config");
+            const { Storage } = require("../src/storage");
+            const { CredentialVault, NotionOAuth } = require("../src/auth");
+
+            const prevVault = Storage.getRaw(CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT, "");
+            const prevKey = Storage.getRaw(CONFIG.STORAGE_KEYS.AI_API_KEY, "");
+            try {
+                Storage.setRaw(CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT, JSON.stringify({ version: 1, keys: ["ai_api_key"] }));
+                Storage.setRaw(CONFIG.STORAGE_KEYS.AI_API_KEY, "sk-test-value");
+                expect(CredentialVault.SENSITIVE_KEYS.size).toBe(0);
+                expect(CredentialVault.getFieldPlaceholder(CONFIG.STORAGE_KEYS.AI_API_KEY, "输入 Key")).toBe("已配置（输入新值可更新）");
+                expect(() => NotionOAuth.startAuthorization()).toThrow("请先填写");
+            } finally {
+                if (prevVault) Storage.setRaw(CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT, prevVault);
+                else Storage.remove(CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT);
+                if (prevKey) Storage.setRaw(CONFIG.STORAGE_KEYS.AI_API_KEY, prevKey);
+                else Storage.remove(CONFIG.STORAGE_KEYS.AI_API_KEY);
+            }
+        });
+    });
 });

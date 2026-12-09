@@ -120,6 +120,9 @@ const CredentialVault = {
 
     getFieldPlaceholder: (key, emptyPlaceholder = "") => {
         if (!CredentialVault.hasPersistedValue(key)) return emptyPlaceholder;
+        if (CredentialVault.SENSITIVE_KEYS.size === 0) {
+            return "已配置（输入新值可更新）";
+        }
         if (CredentialVault.isUnlocked()) {
             return "已保存在保险箱中，输入新值可更新";
         }

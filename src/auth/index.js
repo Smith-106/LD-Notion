@@ -852,9 +852,6 @@ const NotionOAuth = {
         const config = NotionOAuth.getConfig();
         if (!config.clientId) throw new Error("请先填写 Notion OAuth Client ID");
         if (!config.clientSecret) {
-            if (CredentialVault.hasPersistedValue(CONFIG.STORAGE_KEYS.NOTION_OAUTH_CLIENT_SECRET) && CredentialVault.hasVault() && !CredentialVault.isUnlocked()) {
-                throw new Error("Notion OAuth Client Secret 已保存在保险箱中，请先解锁凭证保险箱后再授权。");
-            }
             throw new Error("请先填写 Notion OAuth Client Secret");
         }
         if (!config.redirectUri) throw new Error("请先填写 Redirect URI");
@@ -998,15 +995,9 @@ const NotionOAuth = {
                 const refreshToken = NotionOAuth.getRefreshToken();
                 const config = NotionOAuth.getConfig();
                 if (!refreshToken) {
-                    if (CredentialVault.hasPersistedValue(CONFIG.STORAGE_KEYS.NOTION_OAUTH_REFRESH_TOKEN) && CredentialVault.hasVault() && !CredentialVault.isUnlocked()) {
-                        throw new Error("Notion OAuth refresh token 已保存在保险箱中，请先解锁凭证保险箱后再刷新令牌。");
-                    }
                     throw new Error("当前没有可刷新的 Notion OAuth refresh_token");
                 }
                 if (!config.clientId || !config.clientSecret) {
-                    if (CredentialVault.hasPersistedValue(CONFIG.STORAGE_KEYS.NOTION_OAUTH_CLIENT_SECRET) && CredentialVault.hasVault() && !CredentialVault.isUnlocked()) {
-                        throw new Error("Notion OAuth Client Secret 已保存在保险箱中，请先解锁凭证保险箱后再刷新令牌。");
-                    }
                     throw new Error("缺少 Notion OAuth Client 配置，无法刷新令牌");
                 }
 
