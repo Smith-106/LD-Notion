@@ -198,4 +198,36 @@ describe("odyssey-improve Medium Performance fixes (IMP-M10..M14)", () => {
             expect(normSpy).toHaveBeenCalledTimes(1);
         });
     });
+
+    describe("IMP-M14: BookmarkExporter.flushExported single post-rebase eviction & fast-path normalized keys", () => {
+        it("calls _evictByCapacity once, skips duplicate pending===cache scan, and fast-paths canonical URLs", () => {
+            const { BookmarkExporter } = require("../src/bridge/BookmarkExporter");
+            const { Storage } = require("../src/storage");
+            const { Utils } = require("../src/utils");
+            const { CONFIG } = require("../src/config");
+
+            const store = new Map();
+            store.set(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, JSON.stringify({
+                "https://example.com/a": 100,
+                "https://Example.com/raw/?utm_source=x#top": 150,
+            }));
+            vi.spyOn(Storage, "get").mockImplementation((k, def) => (store.has(k) ? store.get(k) : def));
+            vi.spyOn(Storage, "set").mockImplementation((k, v) => { store.set(k, v); });
+
+            const evictSpy = vi.spyOn(BookmarkExporter, "_evictByCapacity");
+            const normSpy = vi.spyOn(Utils, "normalizeDedupUrl");
+            const cache = { "https://example.com/a": 200, "https://example.com/b/page.html": 300 };
+            BookmarkExporter._exportedCache = cache;
+
+            BookmarkExporter.flushExported(cache);
+            expect(evictSpy).toHaveBeenCalledTimes(1);
+            // Only the 1 non-canonical URL needed normalizeDedupUrl; canonical keys took fast path
+            expect(normSpy).toHaveBeenCalledTimes(1);
+            const saved = JSON.parse(store.get(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED));
+            expect(saved["https://example.com/a"]).toBe(200);
+            expect(saved["https://example.com/b/page.html"]).toBe(300);
+            expect(saved["https://example.com/raw"]).toBe(150);
+            BookmarkExporter._exportedCache = null;
+        });
+    });
 });

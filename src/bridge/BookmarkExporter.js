@@ -507,46 +507,47 @@ const BookmarkExporter = {
         BookmarkExporter.flushExported();
     },
 
-    // 批量导出循环末尾单次回写已导出映射（PERF-003）：循环内仅 mutate 内存缓存，
+    // 批量导出循环末尾单次回写已导出映射（PERF-003 + IMP-M14）：循环内仅 mutate 内存缓存，
     // 避免逐条 JSON.stringify 整个不断增长映射的写侧 O(N²)。语义与逐条 markExported 等价。
     // v3.14.3: 改容量上限淘汰（用户书签数天然有界），不再按 90 天时间 TTL 误删导出事实。
     // v3.14.6 (CC-05): 写前 rebase(重读-并集-max ts) —— 跨 tab 他端新增键不可丢(导出账本不可再生)
     // P4 收敛(c07): 可选 pending —— 跨 tab watcher 会把 _exportedCache 置 null,
     // 调用方持有的本轮引用须一并并集落盘, 否则本轮已标记的导出事实丢失(下轮重复建页)
+    // IMP-M14: 移除 rebase 前两次无效 _evictByCapacity 排序，pending===cache 跳过重复遍历，规范化键走快路径
+    _isNormalizedExportedKey: (key) => {
+        if (typeof key !== "string" || !key || key.endsWith("/")) return false;
+        if (key.includes("?") || key.includes("#") || key.includes("/.")) return false;
+        return /^https?:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?:\/[A-Za-z0-9._~%!$&'()*+,;=:@-]+)*$/.test(key);
+    },
+
     flushExported: (pending = null) => {
-        if (BookmarkExporter._exportedCache) {
-            BookmarkExporter._evictByCapacity(BookmarkExporter._exportedCache);
-        }
-        if (pending && pending !== BookmarkExporter._exportedCache) {
-            BookmarkExporter._evictByCapacity(pending);
-        }
-        if (!BookmarkExporter._exportedCache && !pending) return;
-        {
-            let remote = {};
-            try {
-                remote = JSON.parse(Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, "{}")) || {};
-            } catch { remote = {}; }
-            // v3.14.6 (CC-05): rebase —— 远端键并入(同键 max ts)防他 tab 新增键丢失;
-            // 并入前做 URL 规范化(与 _migrateExportedKeys 不变量一致, 防 raw 键复活)
-            const merged = {};
-            for (const [key, ts] of Object.entries(remote)) {
-                const norm = Utils.normalizeDedupUrl(key);
-                if (merged[norm] === undefined || Number(merged[norm]) < Number(ts)) merged[norm] = ts;
+        const cache = BookmarkExporter._exportedCache;
+        if (!cache && !pending) return;
+        let remote = {};
+        try {
+            remote = JSON.parse(Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, "{}")) || {};
+        } catch { remote = {}; }
+        // v3.14.6 (CC-05): rebase —— 远端键并入(同键 max ts)防他 tab 新增键丢失;
+        // 并入前做 URL 规范化(与 _migrateExportedKeys 不变量一致, 防 raw 键复活)
+        const merged = {};
+        const mergeSource = (source) => {
+            if (!source || typeof source !== "object") return;
+            for (const [key, ts] of Object.entries(source)) {
+                const norm = BookmarkExporter._isNormalizedExportedKey(key) ? key : Utils.normalizeDedupUrl(key);
+                if (merged[norm] === undefined || Number(merged[norm]) < Number(ts)) {
+                    merged[norm] = ts;
+                }
             }
-            for (const [key, ts] of Object.entries(BookmarkExporter._exportedCache || {})) {
-                const norm = Utils.normalizeDedupUrl(key);
-                if (merged[norm] === undefined || Number(merged[norm]) < Number(ts)) merged[norm] = ts;
-            }
-            for (const [key, ts] of Object.entries(pending || {})) {
-                const norm = Utils.normalizeDedupUrl(key);
-                if (merged[norm] === undefined || Number(merged[norm]) < Number(ts)) merged[norm] = ts;
-            }
-            BookmarkExporter._exportedCache = merged;
-            // P4 收敛(c07): 容量淘汰必须在 rebase 之后——先淘汰再并入会让被淘汰键经 remote 复活,
-            // 账本规模永不回落(上限实际失效)
-            BookmarkExporter._evictByCapacity(merged);
-            Storage.set(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, JSON.stringify(merged));
+        };
+        mergeSource(remote);
+        mergeSource(cache);
+        if (pending && pending !== cache) {
+            mergeSource(pending);
         }
+        BookmarkExporter._exportedCache = merged;
+        // P4 收敛(c07): 容量淘汰仅在 rebase 之后执行一次
+        BookmarkExporter._evictByCapacity(merged);
+        Storage.set(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, JSON.stringify(merged));
     },
 
     // F-05 修复：清除书签已导出记录（清键 + 失效内存缓存，供数据管理 UI 调用）
