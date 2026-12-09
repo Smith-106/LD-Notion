@@ -5507,13 +5507,16 @@ function createWorkspaceVisualizationFixture(harness) {
             'getBookmarkTree',
             'getBookmarks',
             'searchBookmarks',
+            'organizeBookmarks',
             'init'
         ]);
         assert.ok(patched.code.includes(BUILD_ANCHORS.bookmarkBridgeStart));
         assert.ok(patched.code.includes(BUILD_ANCHORS.bookmarkBridgeEnd));
-        assert.ok(patched.code.includes('return !!(typeof chrome !== "undefined" && chrome.bookmarks);'));
-        assert.ok(patched.code.includes('return chrome.bookmarks.getTree();'));
-        assert.ok(patched.code.includes('return chrome.bookmarks.search(query || "");'));
+        assert.ok(patched.code.includes('return !!(typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function");'));
+        assert.ok(patched.code.includes('return _extBookmarkRpc("getTree");'));
+        assert.ok(patched.code.includes('return _extBookmarkRpc("search", { query: query || "" });'));
+        assert.ok(patched.code.includes('return _extBookmarkRpc("organize", { operations });'));
+        assert.ok(!patched.code.includes("chrome.bookmarks."));
         assert.ok(!patched.code.includes("return !!document.querySelector('meta[name=\"ld-notion-ext\"][content=\"ready\"]');"));
     });
 
@@ -5692,12 +5695,15 @@ function createWorkspaceVisualizationFixture(harness) {
             assert.ok(contentScript.includes('LD-Notion Chrome Extension — Content Script'));
             assert.ok(contentScript.includes('await _gmInitStorage();'));
             assert.ok(contentScript.includes('window.addEventListener("ld-notion-request-bookmarks"'));
-            assert.ok(contentScript.includes('chrome.bookmarks.getTree()'));
+            assert.ok(contentScript.includes('_extBookmarkRpc("getTree")'));
+            assert.ok(!contentScript.includes('chrome.bookmarks.'));
             // v3.14.6 (AUD-ARCH-03): DOM 活动根门已移除
             assert.ok(!contentScript.includes('LD_NOTION_ACTIVE_ROOT_SELECTOR'));
             assert.ok(!contentScript.includes('未检测到活动中的 LD-Notion 面板'));
-            assert.ok(contentScript.includes('return !!(typeof chrome !== "undefined" && chrome.bookmarks);'));
+            assert.ok(contentScript.includes('return !!(typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function");'));
             assert.ok(!contentScript.includes('// ==UserScript=='));
+            assert.ok(backgroundScript.includes('LD_NOTION_BOOKMARKS'));
+            assert.ok(backgroundScript.includes('chrome.bookmarks.getTree()'));
             assert.ok(backgroundScript.includes('message.type !== "GM_xmlhttpRequest"'));
             assert.ok(backgroundScript.includes('return true;'));
             assert.ok(popupHtml.includes('id="import-bookmarks"'));

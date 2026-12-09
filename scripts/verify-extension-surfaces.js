@@ -199,17 +199,6 @@ function createHarness(url, events) {
                     addListener: () => {},
                 },
             },
-            bookmarks: {
-                async getTree() {
-                    return [];
-                },
-                async getChildren() {
-                    return [];
-                },
-                async search() {
-                    return [];
-                },
-            },
         },
         GM_info: { scriptHandler: "Node.js" },
         console,
@@ -286,8 +275,12 @@ async function verifySurfaceRuntime(contentSource, testCase) {
     await harness.flush();
 
     const marker = harness.appendedMetaNodes.find((node) => node.name === "ld-notion-ext");
-    assert.ok(marker, `${testCase.site}: 缺少 ld-notion-ext ready 标记`);
-    assert.strictEqual(marker.content, "ready", `${testCase.site}: ready 标记内容异常`);
+    if (testCase.expectBridgeMarker) {
+        assert.ok(marker, `${testCase.site}: 缺少 ld-notion-ext ready 标记`);
+        assert.strictEqual(marker.content, "ready", `${testCase.site}: ready 标记内容异常`);
+    } else {
+        assert.strictEqual(marker, undefined, `${testCase.site}: 非受信任书签桥接域不应注入 ld-notion-ext 标记`);
+    }
     assert.deepStrictEqual(events, testCase.expected, `${testCase.site}: ${JSON.stringify(events)}`);
 }
 
@@ -310,21 +303,25 @@ async function main() {
                 site: "linuxdo-bookmark-page",
                 url: "https://linux.do/u/test/activity/bookmarks",
                 expected: ["theme", "ui", "update", "bookmark-auto"],
+                expectBridgeMarker: true,
             },
             {
                 site: "notion",
                 url: "https://www.notion.so/workspace/page",
                 expected: ["theme", "notion-ui", "bookmark-auto"],
+                expectBridgeMarker: true,
             },
             {
                 site: "zhihu",
                 url: "https://www.zhihu.com/question/1",
                 expected: ["theme", "generic-ui"],
+                expectBridgeMarker: false,
             },
             {
                 site: "generic",
                 url: "https://example.com/article",
                 expected: ["theme", "generic-ui"],
+                expectBridgeMarker: false,
             },
         ];
 

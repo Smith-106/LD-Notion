@@ -4,6 +4,7 @@ const assert = require("assert");
 
 const ACTIVE_ROOT_SELECTOR = "[data-ldb-root], .ldb-panel, .ldb-notion-panel, .gclip-panel";
 const contentScriptPath = path.resolve(__dirname, "..", "chrome-extension-full", "content.js");
+const backgroundScriptPath = path.resolve(__dirname, "..", "chrome-extension-full", "background.js");
 // chrome-extension-full/ 是当前桥接扩展形态（legacy chrome-extension/ 已废弃，见 39beda4 清理提交）。
 // content.js 是完整 userscript 的 esbuild 产物（含 UI 初始化，需完整 DOM 环境），
 // 故仅提取 [LD-NOTION-BUILD:BOOKMARK_EVENT_BRIDGE] 标记段执行桥接协议验证。
@@ -19,6 +20,7 @@ if (!fs.existsSync(contentScriptPath)) {
     process.exit(0);
 }
 const contentScriptSource = fs.readFileSync(contentScriptPath, "utf8");
+const backgroundScriptSource = fs.readFileSync(backgroundScriptPath, "utf8");
 // 提取桥接协议段（[LD-NOTION-BUILD:BOOKMARK_EVENT_BRIDGE_START] ~ _END），避免执行完整 userscript 的 UI 初始化
 const bridgeStartMarker = "// 标记桥接扩展可用";
 const bridgeEndMarker = "[LD-NOTION-BUILD:BOOKMARK_EVENT_BRIDGE_END]";
@@ -93,11 +95,14 @@ function createDocumentStub({ hasActiveRoot }) {
     };
 }
 
-function createChromeStub() {
+function createChromeBridgePair(senderUrl = "https://linux.do/u/test/activity/bookmarks") {
     const callCounts = {
         getTree: 0,
         getChildren: 0,
         search: 0,
+        create: 0,
+        move: 0,
+        sendMessage: 0,
     };
     const fixture = {
         tree: [{ id: "root", title: "Bookmarks Bar" }],
@@ -105,25 +110,13 @@ function createChromeStub() {
         searchResults: [{ id: "search-1", title: "LD-Notion Search Hit" }],
     };
 
-    return {
-        callCounts,
-        fixture,
+    // MV3 background 持有 chrome.bookmarks 与 runtime.onMessage 监听
+    let bgMessageListener = null;
+    const bgChrome = {
         runtime: {
-            sendMessage() {
-                callCounts.sendMessage = (callCounts.sendMessage || 0) + 1;
-            },
             onMessage: {
-                addListener() {},
-            },
-            lastError: null,
-        },
-        storage: {
-            local: {
-                get(_keys, callback) {
-                    callback({});
-                },
-                set(_items, callback) {
-                    if (callback) callback();
+                addListener(fn) {
+                    bgMessageListener = fn;
                 },
             },
         },
@@ -140,19 +133,67 @@ function createChromeStub() {
                 callCounts.search += 1;
                 return fixture.searchResults.map((entry) => ({ ...entry, query }));
             },
+            async create(payload) {
+                callCounts.create += 1;
+                return { id: `created-${callCounts.create}`, ...payload };
+            },
+            async move(id, dest) {
+                callCounts.move += 1;
+                return { id, ...dest };
+            },
         },
     };
+    const bgBootstrap = new Function("chrome", "URL", "fetch", "AbortController", "setTimeout", "clearTimeout", backgroundScriptSource);
+    bgBootstrap(bgChrome, URL, () => Promise.reject(new Error("no-fetch")), AbortController, setTimeout, clearTimeout);
+    assert.ok(typeof bgMessageListener === "function", "background.js 应注册 runtime.onMessage 监听器");
+
+    // MV3 content script 不再拥有 chrome.bookmarks，仅通过 runtime.sendMessage 代理
+    const contentChrome = {
+        callCounts,
+        fixture,
+        runtime: {
+            sendMessage(message, callback) {
+                callCounts.sendMessage += 1;
+                bgMessageListener(message, { url: senderUrl }, (resp) => {
+                    if (typeof callback === "function") callback(resp);
+                });
+            },
+            onMessage: {
+                addListener() {},
+            },
+            lastError: null,
+        },
+        storage: {
+            local: {
+                get(_keys, callback) {
+                    callback({});
+                },
+                set(_items, callback) {
+                    if (callback) callback();
+                },
+            },
+        },
+    };
+
+    return { contentChrome, bgMessageListener, callCounts, fixture };
 }
 
-function createHarness({ hasActiveRoot }) {
-    const window = createEventTarget();
+function createHarness({ hasActiveRoot, url = "https://linux.do/u/test/activity/bookmarks" }) {
+    const parsedUrl = new URL(url);
+    const locationStub = {
+        href: parsedUrl.href,
+        protocol: parsedUrl.protocol,
+        hostname: parsedUrl.hostname,
+        origin: parsedUrl.origin,
+    };
+    const window = Object.assign(createEventTarget(), { location: locationStub });
     const document = createDocumentStub({ hasActiveRoot });
-    const chrome = createChromeStub();
-    const bootstrap = new Function("window", "document", "chrome", "CustomEvent", bridgeSource);
+    const { contentChrome, bgMessageListener } = createChromeBridgePair(url);
+    const bootstrap = new Function("window", "document", "chrome", "CustomEvent", "location", bridgeSource);
 
-    bootstrap(window, document, chrome, CustomEventStub);
+    bootstrap(window, document, contentChrome, CustomEventStub, locationStub);
 
-    return { window, document, chrome };
+    return { window, document, chrome: contentChrome, bgMessageListener };
 }
 
 function waitForBridgeResponse(window, requestId, timeoutMs = 100) {
@@ -260,10 +301,41 @@ async function verifyMissingRequestIdIsIgnored() {
     assert.strictEqual(responseCount, 0, "缺失 requestId 的桥接请求应被忽略");
 }
 
+async function verifyOrganizeWhitelistAndUntrustedOrigin() {
+    const trusted = createHarness({ hasActiveRoot: true, url: "https://linux.do/u/test/activity/bookmarks" });
+    const orgResp = await dispatchBridgeRequest(trusted, "ld-notion-organize-bookmarks", {
+        requestId: "org-1",
+        operations: [
+            { action: "ensureFolder", parentId: "1", title: "AI", ref: "f1" },
+            { action: "move", id: "bm-1", parentIdRef: "f1" },
+            { action: "remove", id: "bm-2" },
+        ],
+    });
+    assert.strictEqual(orgResp.success, true);
+    assert.strictEqual(orgResp.data.length, 3);
+    assert.strictEqual(orgResp.data[0].ok, true);
+    assert.strictEqual(orgResp.data[1].ok, true);
+    assert.strictEqual(orgResp.data[2].ok, false);
+    assert.strictEqual(orgResp.data[2].error, "unsupported-action");
+
+    // 第三方不可信站点：不得注入 ready 标记，background 亦拒绝书签 RPC
+    const untrusted = createHarness({ hasActiveRoot: false, url: "https://evil.example.com/page" });
+    assert.strictEqual(untrusted.document.querySelector('meta[name="ld-notion-ext"]'), null, "不可信站点不应注入 ld-notion-ext 标记");
+    const bgRejected = await new Promise((resolve) => {
+        untrusted.bgMessageListener(
+            { type: "LD_NOTION_BOOKMARKS", payload: { action: "getTree" } },
+            { url: "https://evil.example.com/page" },
+            resolve
+        );
+    });
+    assert.strictEqual(bgRejected.success, false, "background 应拒绝不可信来源的书签 RPC");
+}
+
 async function main() {
     await verifyNoRootStillServes();
     await verifyActiveRootBookmarkFlow();
     await verifyMissingRequestIdIsIgnored();
+    await verifyOrganizeWhitelistAndUntrustedOrigin();
     console.log("✅ Bridge extension runtime smoke passed");
 }
 

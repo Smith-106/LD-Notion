@@ -423,6 +423,7 @@ const UI = {
         }
 
         // v3.17: GitHub 收藏源已移除,收藏来源恒为 linuxdo(历史 github 值归一)。
+        const resolvedSource = source || "linuxdo";
         Storage.set(CONFIG.STORAGE_KEYS.BOOKMARK_SOURCE, resolvedSource);
         UI.applyBookmarkSourceUI(resolvedSource);
 

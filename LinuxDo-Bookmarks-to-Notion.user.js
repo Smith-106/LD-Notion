@@ -60,13 +60,7 @@
     // [LD-NOTION-BUILD:USER_SCRIPT_BODY_START]
     "use strict";
   var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
-    get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
-  }) : x)(function(x) {
-    if (typeof require !== "undefined") return require.apply(this, arguments);
-    throw Error('Dynamic require of "' + x + '" is not supported');
-  });
-  var __commonJS = (cb, mod) => function __require2() {
+  var __commonJS = (cb, mod) => function __require() {
     try {
       return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
     } catch (e) {
@@ -531,7 +525,7 @@
       function isSupportedFileType2(ext) {
         return SUPPORTED_FILE_TYPES2.has((ext || "").toLowerCase());
       }
-      function getMimeType3(ext, fallback = "application/octet-stream") {
+      function getMimeType2(ext, fallback = "application/octet-stream") {
         const key = (ext || "").toLowerCase();
         return Object.prototype.hasOwnProperty.call(EXT_TO_MIME2, key) ? EXT_TO_MIME2[key] : fallback;
       }
@@ -556,7 +550,7 @@
         SUPPORTED_IMAGE_TYPES: SUPPORTED_IMAGE_TYPES2,
         MULTI_PART_THRESHOLD: MULTI_PART_THRESHOLD2,
         isSupportedFileType: isSupportedFileType2,
-        getMimeType: getMimeType3,
+        getMimeType: getMimeType2,
         getFileCategory: getFileCategory2,
         MSG: MSG2
       };
@@ -5811,7 +5805,7 @@ ${quoted}
         }
         return "file";
       }
-      function getMimeType3(ext) {
+      function getMimeType2(ext) {
         const key = (ext || "").toLowerCase();
         return Object.prototype.hasOwnProperty.call(MIME_TYPES, key) ? MIME_TYPES[key] : "application/octet-stream";
       }
@@ -6055,7 +6049,7 @@ Content-Type: ${safeContentType}\r
                 ontimeout: () => reject(new Error("\u4E0B\u8F7D\u8D85\u65F6"))
               });
             });
-            const contentType = blob.type || getMimeType3(ext);
+            const contentType = blob.type || getMimeType2(ext);
             const category = getFileCategory2(ext);
             let blockType = "image";
             if (category === "video") blockType = "video";
@@ -6163,7 +6157,7 @@ Content-Type: ${safeContentType}\r
           }
         });
       }
-      module.exports = { installUploadMethods, isSupportedFileType: isSupportedFileType2, getFileCategory: getFileCategory2, getMimeType: getMimeType3, MULTI_PART_THRESHOLD: MULTI_PART_THRESHOLD2 };
+      module.exports = { installUploadMethods, isSupportedFileType: isSupportedFileType2, getFileCategory: getFileCategory2, getMimeType: getMimeType2, MULTI_PART_THRESHOLD: MULTI_PART_THRESHOLD2 };
     }
   });
 
@@ -17672,7 +17666,9 @@ ${report}
       var { Storage: Storage2 } = require_storage();
       var { NotionAPI: NotionAPI2 } = require_api();
       var { UrlValidator } = require_UrlValidator();
+      var isolateContent = (content) => String(content ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       var AIService2 = {
+        isolateContent,
         // 标准化 + 安全校验 baseUrl，返回 null 表示非法（调用方应 reject）
         // versionPath: "v1" 或 "v1beta"
         _normalizeBaseUrl: (baseUrl, versionPath) => {
@@ -18145,7 +18141,7 @@ ${systemText}
           });
         }
       };
-      module.exports = { AIService: AIService2 };
+      module.exports = { AIService: AIService2, isolateContent };
     }
   });
 
@@ -25768,6 +25764,7 @@ ${AIService2.isolateContent(JSON.stringify({
               UI2.updateWorkspaceSelect(workspaceData);
             }
           }
+          const resolvedSource = source || "linuxdo";
           Storage2.set(CONFIG2.STORAGE_KEYS.BOOKMARK_SOURCE, resolvedSource);
           UI2.applyBookmarkSourceUI(resolvedSource);
           const autoConfig = UI2.getAutoImportConfigBySource();
@@ -26626,11 +26623,12 @@ ${AIService2.isolateContent(JSON.stringify({
   var require_export_bindings = __commonJS({
     "src/ui/events/export-bindings.js"(exports, module) {
       "use strict";
-      var { CONFIG: CONFIG2, MSG: MSG2 } = require_config();
+      var { CONFIG: CONFIG2, MSG: MSG2, getMimeType: getMimeType2 } = require_config();
       var { Utils: Utils2 } = require_utils();
       var { Storage: Storage2, DedupStore } = require_storage();
       var { NotionOAuth: NotionOAuth2 } = require_auth();
       var { OperationGuard: OperationGuard2, OperationLog: OperationLog2, ConfirmationDialog: ConfirmationDialog2 } = require_security();
+      var { UrlValidator } = require_UrlValidator();
       var { Exporter: Exporter2, LinuxDoAPI: LinuxDoAPI2, GenericExporter: GenericExporter2, PageFileExporter } = require_export();
       var { BookmarkExporter: BookmarkExporter2 } = require_bridge();
       var { UICommandService: UICommandService2 } = require_UICommandService();
@@ -26890,7 +26888,8 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                     }
                     if (Exporter2.isCancelled) break;
                     try {
-                      const ext = img.url.split(".").pop().split("?")[0] || "png";
+                      const extMatch = img.url.split(/[?#]/)[0].match(/\.([a-zA-Z0-9]{1,8})$/);
+                      const ext = (extMatch ? extMatch[1] : "png").toLowerCase();
                       const nameBytes = new Uint8Array(4);
                       if (typeof crypto !== "undefined" && crypto.getRandomValues) {
                         crypto.getRandomValues(nameBytes);
@@ -26899,7 +26898,6 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                       }
                       const safeName = `img-${Date.now()}-${Array.from(nameBytes, (b) => b.toString(16).padStart(2, "0")).join("")}.${ext}`;
                       const imgPath = `${obsImgDir}/${safeName}`;
-                      const { UrlValidator } = __require("../security/UrlValidator");
                       if (!UrlValidator.validatePageExternalUrl(img.url)) {
                         throw new Error("\u56FE\u7247 URL \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C");
                       }
@@ -26924,7 +26922,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                         });
                         throw new Error("\u6743\u9650\u4E0D\u8DB3\uFF1AObsidian \u56FE\u7247\u5199\u5165\u9700\u8981 level\u22651");
                       }
-                      const imgResult = await ObsidianAPI2.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType(ext));
+                      const imgResult = await ObsidianAPI2.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType2(ext));
                       if (!imgResult.ok) throw new Error(imgResult.error);
                       md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
                     } catch {
@@ -26944,7 +26942,6 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                     }
                     if (Exporter2.isCancelled) break;
                     try {
-                      const { UrlValidator } = __require("../security/UrlValidator");
                       if (!UrlValidator.validatePageExternalUrl(match[2])) {
                         throw new Error("\u56FE\u7247 URL \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C");
                       }
@@ -27467,7 +27464,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
   var require_events = __commonJS({
     "src/ui/events.js"(exports, module) {
       "use strict";
-      var { CONFIG: CONFIG2, MSG: MSG2, getMimeType: getMimeType3 } = require_config();
+      var { CONFIG: CONFIG2, MSG: MSG2, getMimeType: getMimeType2 } = require_config();
       var { Utils: Utils2 } = require_utils();
       var { Storage: Storage2, SyncState: SyncState2, DedupStore } = require_storage();
       var { CredentialVault: CredentialVault2, NotionOAuth: NotionOAuth2, TargetState: TargetState2 } = require_auth();
@@ -28093,9 +28090,9 @@ ${preview}${more}
             }
           };
           UI2.switchBookmarkSource = (source) => {
-            const resolvedSource2 = "linuxdo";
-            Storage2.set(CONFIG2.STORAGE_KEYS.BOOKMARK_SOURCE, resolvedSource2);
-            UI2.applyBookmarkSourceUI(resolvedSource2);
+            const resolvedSource = "linuxdo";
+            Storage2.set(CONFIG2.STORAGE_KEYS.BOOKMARK_SOURCE, resolvedSource);
+            UI2.applyBookmarkSourceUI(resolvedSource);
             UI2.renderSelfCheckResult();
             UI2.bookmarks = [];
             UI2.selectedBookmarks = /* @__PURE__ */ new Set();
@@ -30474,6 +30471,42 @@ ${availableTools}
 6. \u6267\u884C\u5199\u5165/\u4FEE\u6539\u64CD\u4F5C\u524D\uFF0C\u5148\u7528\u8BFB\u53D6\u5DE5\u5177\u786E\u8BA4\u76EE\u6807\u5B58\u5728
 7. \u53C2\u6570\u503C\u5FC5\u987B\u662F\u5177\u4F53\u7684\u503C\uFF0C\u4E0D\u8981\u7528\u5360\u4F4D\u7B26`;
         },
+        // snake_case Agent 工具名到 OperationGuard.OPERATION_LEVELS 权威键的白名单映射；
+        // 未登记工具保持原名透传，由 OperationGuard.canExecute 默认拒绝（CWE-862）。
+        TOOL_GUARD_OPERATIONS: Object.freeze({
+          batch_tag: "updatePage",
+          append_content: "appendBlocks",
+          append_block_children: "appendBlocks",
+          search_replace_page_markdown: "updatePageMarkdown",
+          replace_page_markdown: "replacePageMarkdown",
+          create_comment: "createComment",
+          update_page_property: "updatePage",
+          create_page: "createDatabasePage",
+          batch_create_pages: "createDatabasePage",
+          update_page_metadata: "updatePage",
+          update_page: "updatePage",
+          batch_update_pages: "updatePage",
+          update_block_content: "updateBlock",
+          classify_pages: "updatePage",
+          move_page: "movePage",
+          copy_page: "duplicatePage",
+          archive_page: "deletePage",
+          restore_page: "restorePage",
+          create_database: "createDatabase",
+          generate_formula: "updateDatabase",
+          batch_translate_database: "updatePage",
+          extract_to_database: "createDatabase",
+          generate_structured_pages: "agentTask"
+        }),
+        _resolveGuardOperation: (toolName, tool) => {
+          if (tool && typeof tool.guardOperation === "string" && tool.guardOperation) {
+            return tool.guardOperation;
+          }
+          if (Object.prototype.hasOwnProperty.call(AgentExecutor.TOOL_GUARD_OPERATIONS, toolName)) {
+            return AgentExecutor.TOOL_GUARD_OPERATIONS[toolName];
+          }
+          return toolName;
+        },
         // 执行单次 Agent 工具调用（4 分支：未知工具/权限不足/Level≥1需确认/Level=0直接执行）。
         // W5 (MAINT-003/011): 从 runAgentLoop 提取，保留 OperationGuard.execute 闸门 + 取消语义。
         _executeAgentToolCall: async (toolCall, settings, permLevel) => {
@@ -30498,13 +30531,15 @@ ${availableTools}
                   { source: "tool", name: toolCall.tool, status: "error" }
                 );
               } else {
+                const guardOperation = AgentExecutor._resolveGuardOperation(toolCall.tool, tool);
                 try {
-                  result = await OperationGuard2.execute(toolCall.tool, async () => {
+                  result = await OperationGuard2.execute(guardOperation, async () => {
                     return await tool.execute(toolCall.args || {}, settings);
                   }, {
                     source: "ai-agent-loop",
                     actor: "ai",
                     itemName: toolCall.tool,
+                    toolName: toolCall.tool,
                     trigger: "ai_tool_execution",
                     // v3.14.6 (S-04): AI 常规写也弹确认, 取消记 guard.cancelled
                     requireConfirm: true
@@ -31515,7 +31550,7 @@ compound \u683C\u5F0F\uFF08\u4EC5\u5F53 intent \u4E3A compound \u65F6\u4F7F\u752
               `${systemPrompt}
 
 <user_input>
-${isolateContent2(userMessage)}
+${isolateContent(userMessage)}
 </user_input>`,
               settings,
               800
@@ -31747,9 +31782,8 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
       var { AIClassifier: AIClassifier2 } = require_ai_classifier();
       Object.assign(AIAssistant2, require_guarded_write().GuardedWrite);
       var getAISettings = () => AIAssistant2.getSettings();
-      var isolateContent2 = (content) => String(content ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      AIService2.isolateContent = isolateContent2;
-      Object.assign(AIAssistant2, { isolateContent: isolateContent2 });
+      var isolateContent = AIService2.isolateContent;
+      Object.assign(AIAssistant2, { isolateContent });
       module.exports = { AIService: AIService2, ChatState: ChatState2, QUICK_INTENT_PATTERNS: QUICK_INTENT_PATTERNS2, QUICK_INTENT_RULES: QUICK_INTENT_RULES2, AI_AGENT_TOOLS: AI_AGENT_TOOLS2, AIHandlers: AIHandlers2, AIAssistant: AIAssistant2, AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2, AIClassifier: AIClassifier2, AgentTrace, getAISettings };
       Object.assign(AIAssistant2, require_agent_executor().AgentExecutor);
     }
@@ -31766,7 +31800,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
   });
 
   // src/main.js
-  var { CONFIG, SUPPORTED_FILE_TYPES, EXT_TO_MIME, FILE_TYPE_CATEGORY, SUPPORTED_IMAGE_TYPES, MULTI_PART_THRESHOLD, isSupportedFileType, getMimeType: getMimeType2, getFileCategory, MSG } = require_config();
+  var { CONFIG, SUPPORTED_FILE_TYPES, EXT_TO_MIME, FILE_TYPE_CATEGORY, SUPPORTED_IMAGE_TYPES, MULTI_PART_THRESHOLD, isSupportedFileType, getMimeType, getFileCategory, MSG } = require_config();
   var { Utils } = require_utils();
   var { Storage, SyncState } = require_storage();
   var { CredentialVault, TargetState, NotionOAuth } = require_auth();

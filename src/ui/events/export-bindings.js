@@ -6,11 +6,12 @@
 // 共享闭包助手经 ctx 注入(updateExportButtonState/syncUndoOrganizeBtn/getInputValue/
 // getSensitiveValue 仍定义于 events.js 顶层,供 Section 1 其他绑定复用)。
 
-const { CONFIG, MSG } = require("../../config");
+const { CONFIG, MSG, getMimeType } = require("../../config");
 const { Utils } = require("../../utils");
 const { Storage, DedupStore } = require("../../storage");
 const { NotionOAuth } = require("../../auth");
 const { OperationGuard, OperationLog, ConfirmationDialog } = require("../../security");
+const { UrlValidator } = require("../../security/UrlValidator");
 const { Exporter, LinuxDoAPI, GenericExporter, PageFileExporter } = require("../../export");
 const { BookmarkExporter } = require("../../bridge");
 const { UICommandService } = require("../../coordination/UICommandService");
@@ -315,7 +316,8 @@ const bindExport = (ctx) => {
                             }
                             if (Exporter.isCancelled) break;
                             try {
-                                const ext = img.url.split(".").pop().split("?")[0] || "png";
+                                const extMatch = img.url.split(/[?#]/)[0].match(/\.([a-zA-Z0-9]{1,8})$/);
+                                const ext = (extMatch ? extMatch[1] : "png").toLowerCase();
                                 const nameBytes = new Uint8Array(4);
                                 if (typeof crypto !== "undefined" && crypto.getRandomValues) {
                                     crypto.getRandomValues(nameBytes);
@@ -327,7 +329,6 @@ const bindExport = (ctx) => {
                                 // SSRF 防护（SEC-003）：img.url 来自导入页面 Markdown/HTML 解析的 img src，
                                 // 远程不可信。校验外链 URL 拒内网/私有地址后再下载（@connect 白名单已限制可达域，
                                 // 但白名单含 *.amazonaws.com/zhihu.com 宽泛域，此处补私有地址过滤）。
-                                const { UrlValidator } = require("../security/UrlValidator");
                                 if (!UrlValidator.validatePageExternalUrl(img.url)) {
                                     throw new Error("图片 URL 未通过安全校验");
                                 }
@@ -380,7 +381,6 @@ const bindExport = (ctx) => {
                             if (Exporter.isCancelled) break;
                             try {
                                 // SSRF 防护（SEC-003）：match[2] 同为页面解析的 img src，校验外链 URL。
-                                const { UrlValidator } = require("../security/UrlValidator");
                                 if (!UrlValidator.validatePageExternalUrl(match[2])) {
                                     throw new Error("图片 URL 未通过安全校验");
                                 }

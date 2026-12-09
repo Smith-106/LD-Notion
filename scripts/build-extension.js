@@ -331,7 +331,7 @@ function patchBookmarkBridgeForExtension(iifeBody) {
     const methodReplacements = {
         isExtensionAvailable: `
 isExtensionAvailable: () => {
-    return !!(typeof chrome !== "undefined" && chrome.bookmarks);
+    return !!(typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function");
 },`,
         _request: `
 _request: () => {
@@ -339,15 +339,19 @@ _request: () => {
 },`,
         getBookmarkTree: `
 getBookmarkTree: () => {
-    return chrome.bookmarks.getTree();
+    return _extBookmarkRpc("getTree");
 },`,
         getBookmarks: `
 getBookmarks: (folderId) => {
-    return chrome.bookmarks.getChildren(folderId);
+    return _extBookmarkRpc("getChildren", { folderId });
 },`,
         searchBookmarks: `
 searchBookmarks: (query) => {
-    return chrome.bookmarks.search(query || "");
+    return _extBookmarkRpc("search", { query: query || "" });
+},`,
+        organizeBookmarks: `
+organizeBookmarks: (operations) => {
+    return _extBookmarkRpc("organize", { operations });
 },`,
         init: `
 init: () => {},`,
@@ -406,8 +410,10 @@ function validatePatchedBuildAssumptions({ source, patchedBody, contentScript, b
         assertContains(patchedBody, BUILD_ANCHORS.bookmarkBridgeStart, "补丁后的 BookmarkBridge 开始锚点");
         assertContains(patchedBody, BUILD_ANCHORS.bookmarkBridgeEnd, "补丁后的 BookmarkBridge 结束锚点");
         assertContains(patchedBody, "isExtensionAvailable: () => {", "BookmarkBridge 可用性补丁");
-        assertContains(patchedBody, "return chrome.bookmarks.getTree();", "BookmarkBridge getTree 补丁");
-        assertContains(patchedBody, "return chrome.bookmarks.search(query || \"\");", "BookmarkBridge search 补丁");
+        assertContains(patchedBody, "return _extBookmarkRpc(\"getTree\");", "BookmarkBridge getTree 补丁");
+        assertContains(patchedBody, "return _extBookmarkRpc(\"search\", { query: query || \"\" });", "BookmarkBridge search 补丁");
+        assertContains(patchedBody, "return _extBookmarkRpc(\"organize\", { operations });", "BookmarkBridge organizeBookmarks 补丁");
+        assertDoesNotContain(patchedBody, "chrome.bookmarks.", "content script 补丁不应直接调用 chrome.bookmarks");
     }
 
     if (typeof contentScript === "string") {
@@ -427,6 +433,7 @@ function validatePatchedBuildAssumptions({ source, patchedBody, contentScript, b
     }
 
     if (typeof backgroundScript === "string") {
+        assertContains(backgroundScript, "LD_NOTION_BOOKMARKS", "background 书签 RPC 分发");
         assertContains(backgroundScript, "message.type !== \"GM_xmlhttpRequest\"", "background GM_xmlhttpRequest 分发");
         assertContains(backgroundScript, "return true;", "background 异步 sendResponse 约定");
     }
@@ -491,6 +498,70 @@ function isUrlAllowed(url) {
     } catch { return false; }
 }
 
+function isTrustedBookmarkSender(sender) {
+    const rawUrl = sender && (sender.url || (sender.tab && sender.tab.url));
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    if (rawUrl.startsWith("chrome-extension://")) return true;
+    try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== "https:") return false;
+        const host = parsed.hostname.toLowerCase();
+        return host === "linux.do" || host.endsWith(".linux.do")
+            || host === "notion.so" || host.endsWith(".notion.so");
+    } catch { return false; }
+}
+
+async function handleBookmarkRpc(payload) {
+    if (typeof chrome === "undefined" || !chrome.bookmarks) {
+        throw new Error("chrome.bookmarks API 不可用");
+    }
+    const { action, folderId, query, operations } = payload || {};
+    if (action === "getTree") {
+        return await chrome.bookmarks.getTree();
+    }
+    if (action === "getChildren") {
+        return await chrome.bookmarks.getChildren(folderId);
+    }
+    if (action === "search") {
+        return await chrome.bookmarks.search(query || "");
+    }
+    if (action === "organize") {
+        if (!Array.isArray(operations)) throw new Error("invalid-operations");
+        const results = [];
+        const folderCache = new Map();
+        const refMap = Object.create(null);
+        const ensureFolder = async (parentId, title) => {
+            const key = parentId + "::" + title;
+            if (folderCache.has(key)) return folderCache.get(key);
+            const siblings = await chrome.bookmarks.getChildren(parentId);
+            const hit = siblings.find((n) => !n.url && n.title === title);
+            const node = hit || (await chrome.bookmarks.create({ parentId, title }));
+            folderCache.set(key, node.id);
+            return node.id;
+        };
+        for (const op of operations) {
+            try {
+                if (op && op.action === "ensureFolder") {
+                    const id = await ensureFolder(op.parentId, op.title);
+                    if (op.ref) refMap[op.ref] = id;
+                    results.push({ ok: true, action: op.action, id, ref: op.ref || "" });
+                } else if (op && op.action === "move") {
+                    const parentId = op.parentIdRef ? refMap[op.parentIdRef] : op.parentId;
+                    if (!parentId) throw new Error("move-target-missing");
+                    await chrome.bookmarks.move(op.id, { parentId });
+                    results.push({ ok: true, action: op.action, id: op.id });
+                } else {
+                    results.push({ ok: false, action: (op && op.action) || "", id: (op && op.id) || "", error: "unsupported-action" });
+                }
+            } catch (opError) {
+                results.push({ ok: false, action: (op && op.action) || "", id: (op && op.id) || "", error: (opError && opError.message) || String(opError) });
+            }
+        }
+        return results;
+    }
+    throw new Error("Unsupported bookmark action: " + String(action || ""));
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // v3.14.6 (AUD-ARCH-12): content script 通知转发 —— background 持有 notifications 权限
     if (message && message.type === "LD_NOTION_NOTIFY") {
@@ -506,6 +577,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             } catch (_) { /* 通知失败不影响主流程 */ }
         }
         return false; // 无需 sendResponse
+    }
+    // Chrome MV3 书签能力仅在 background service worker 可用；校验发送方来源白名单后代理执行
+    if (message && message.type === "LD_NOTION_BOOKMARKS") {
+        if (!isTrustedBookmarkSender(sender)) {
+            sendResponse({ success: false, error: "Untrusted bookmark bridge origin" });
+            return true;
+        }
+        handleBookmarkRpc(message.payload)
+            .then((data) => sendResponse({ success: true, data }))
+            .catch((error) => sendResponse({ success: false, error: (error && error.message) || String(error) }));
+        return true;
     }
     if (message.type !== "GM_xmlhttpRequest") return false;
 
@@ -902,8 +984,41 @@ function GM_notification(detailsOrTitle, textOrUndefined) {
     }
 }
 
-// 标记桥接扩展可用（兼容 userscript 的 BookmarkBridge 检测）
-if (typeof document !== "undefined" && document.head && !document.querySelector('meta[name="ld-notion-ext"]')) {
+// 标记桥接扩展可用（仅在受信任站点注入标记与桥接监听，防止任意第三方网页探测/越权调用）
+function _isTrustedBookmarkBridgeOrigin() {
+    try {
+        const loc = (typeof window !== "undefined" && window.location) || (typeof location !== "undefined" ? location : null);
+        if (!loc || loc.protocol !== "https:") return false;
+        const host = String(loc.hostname || "").toLowerCase();
+        return host === "linux.do" || host.endsWith(".linux.do")
+            || host === "notion.so" || host.endsWith(".notion.so");
+    } catch { return false; }
+}
+
+function _extBookmarkRpc(action, payload) {
+    return new Promise((resolve, reject) => {
+        if (typeof chrome === "undefined" || !chrome.runtime || typeof chrome.runtime.sendMessage !== "function") {
+            reject(new Error("扩展运行环境不可用"));
+            return;
+        }
+        chrome.runtime.sendMessage(
+            { type: "LD_NOTION_BOOKMARKS", payload: Object.assign({ action }, payload || {}) },
+            (response) => {
+                if (chrome.runtime.lastError) {
+                    reject(new Error(chrome.runtime.lastError.message));
+                    return;
+                }
+                if (!response || !response.success) {
+                    reject(new Error((response && response.error) || "书签请求失败"));
+                    return;
+                }
+                resolve(response.data);
+            }
+        );
+    });
+}
+
+if (_isTrustedBookmarkBridgeOrigin() && typeof document !== "undefined" && document.head && !document.querySelector('meta[name="ld-notion-ext"]')) {
     const marker = document.createElement("meta");
     marker.name = "ld-notion-ext";
     marker.content = "ready";
@@ -924,17 +1039,17 @@ function rejectBookmarkBridgeRequest(requestId, error) {
 }
 
 // 兼容 userscript 的 CustomEvent 书签桥接协议
-// v3.14.6 (AUD-ARCH-03): 移除 DOM 活动根门 —— 页面未渲染/已关闭面板时
-// 桥接请求被拒致自动同步失效; 且该门可被页面 JS 注入伪造 div 绕过,
-// 无真实防护。信任边界为 manifest content_scripts @match 白名单。
+// MV3 下 chrome.bookmarks 仅在 background 可用，此处经 _extBookmarkRpc 代理，
+// 并由 _isTrustedBookmarkBridgeOrigin + background sender 校验构成双层来源白名单防线。
 ${GENERATED_SECTION_MARKERS.bookmarkEventBridgeStart}
 window.addEventListener("ld-notion-request-bookmarks", async (event) => {
+    if (!_isTrustedBookmarkBridgeOrigin()) return;
     const { requestId, folderId } = event.detail || {};
     if (!requestId) return;
     try {
         const data = folderId
-            ? await chrome.bookmarks.getChildren(folderId)
-            : await chrome.bookmarks.getTree();
+            ? await _extBookmarkRpc("getChildren", { folderId })
+            : await _extBookmarkRpc("getTree");
         dispatchBookmarkBridgeResponse({ requestId, success: true, data });
     } catch (error) {
         rejectBookmarkBridgeRequest(requestId, error?.message || String(error));
@@ -942,55 +1057,25 @@ window.addEventListener("ld-notion-request-bookmarks", async (event) => {
 });
 
 window.addEventListener("ld-notion-search-bookmarks", async (event) => {
+    if (!_isTrustedBookmarkBridgeOrigin()) return;
     const { requestId, query } = event.detail || {};
     if (!requestId) return;
     try {
-        const data = await chrome.bookmarks.search(query || "");
+        const data = await _extBookmarkRpc("search", { query: query || "" });
         dispatchBookmarkBridgeResponse({ requestId, success: true, data });
     } catch (error) {
         rejectBookmarkBridgeRequest(requestId, error?.message || String(error));
     }
 });
 
-// 20260914: 书签写回整理 —— 白名单仅 ensureFolder/move, 不提供 remove/update。
-// 浏览器书签 remove 不可逆, 整理器采用「移动优先、零删除」设计;
-// 物理删除由用户在浏览器书签管理器手动完成。移动可通过撤销记录回派(原 parentId 持久化)。
+// 20260914: 书签写回整理 —— 白名单仅 ensureFolder/move，实际在 background service worker 执行。
 window.addEventListener("ld-notion-organize-bookmarks", async (event) => {
+    if (!_isTrustedBookmarkBridgeOrigin()) return;
     const { requestId, operations } = event.detail || {};
     if (!requestId || !Array.isArray(operations)) return;
     try {
-        const results = [];
-        const folderCache = new Map();
-        const refMap = Object.create(null);
-        const ensureFolder = async (parentId, title) => {
-            const key = parentId + "::" + title;
-            if (folderCache.has(key)) return folderCache.get(key);
-            const siblings = await chrome.bookmarks.getChildren(parentId);
-            const hit = siblings.find((n) => !n.url && n.title === title);
-            const node = hit || (await chrome.bookmarks.create({ parentId, title }));
-            folderCache.set(key, node.id);
-            return node.id;
-        };
-        for (const op of operations) {
-            try {
-                if (op.action === "ensureFolder") {
-                    const id = await ensureFolder(op.parentId, op.title);
-                    if (op.ref) refMap[op.ref] = id;
-                    results.push({ ok: true, action: op.action, id, ref: op.ref || "" });
-                } else if (op.action === "move") {
-                    const parentId = op.parentIdRef ? refMap[op.parentIdRef] : op.parentId;
-                    if (!parentId) throw new Error("move-target-missing");
-                    await chrome.bookmarks.move(op.id, { parentId });
-                    results.push({ ok: true, action: op.action, id: op.id });
-                } else {
-                    // 白名单外动作(含 remove/update)一律拒绝, 不落到 chrome.bookmarks
-                    results.push({ ok: false, action: op.action || "", id: op.id || "", error: "unsupported-action" });
-                }
-            } catch (opError) {
-                results.push({ ok: false, action: op.action || "", id: op.id || "", error: opError?.message || String(opError) });
-            }
-        }
-        dispatchBookmarkBridgeResponse({ requestId, success: true, data: results });
+        const data = await _extBookmarkRpc("organize", { operations });
+        dispatchBookmarkBridgeResponse({ requestId, success: true, data });
     } catch (error) {
         rejectBookmarkBridgeRequest(requestId, error?.message || String(error));
     }

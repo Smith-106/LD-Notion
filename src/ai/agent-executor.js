@@ -259,6 +259,44 @@ ${availableTools}
 7. 参数值必须是具体的值，不要用占位符`;
     },
 
+    // snake_case Agent 工具名到 OperationGuard.OPERATION_LEVELS 权威键的白名单映射；
+    // 未登记工具保持原名透传，由 OperationGuard.canExecute 默认拒绝（CWE-862）。
+    TOOL_GUARD_OPERATIONS: Object.freeze({
+        batch_tag: "updatePage",
+        append_content: "appendBlocks",
+        append_block_children: "appendBlocks",
+        search_replace_page_markdown: "updatePageMarkdown",
+        replace_page_markdown: "replacePageMarkdown",
+        create_comment: "createComment",
+        update_page_property: "updatePage",
+        create_page: "createDatabasePage",
+        batch_create_pages: "createDatabasePage",
+        update_page_metadata: "updatePage",
+        update_page: "updatePage",
+        batch_update_pages: "updatePage",
+        update_block_content: "updateBlock",
+        classify_pages: "updatePage",
+        move_page: "movePage",
+        copy_page: "duplicatePage",
+        archive_page: "deletePage",
+        restore_page: "restorePage",
+        create_database: "createDatabase",
+        generate_formula: "updateDatabase",
+        batch_translate_database: "updatePage",
+        extract_to_database: "createDatabase",
+        generate_structured_pages: "agentTask",
+    }),
+
+    _resolveGuardOperation: (toolName, tool) => {
+        if (tool && typeof tool.guardOperation === "string" && tool.guardOperation) {
+            return tool.guardOperation;
+        }
+        if (Object.prototype.hasOwnProperty.call(AgentExecutor.TOOL_GUARD_OPERATIONS, toolName)) {
+            return AgentExecutor.TOOL_GUARD_OPERATIONS[toolName];
+        }
+        return toolName;
+    },
+
     // 执行单次 Agent 工具调用（4 分支：未知工具/权限不足/Level≥1需确认/Level=0直接执行）。
     // W5 (MAINT-003/011): 从 runAgentLoop 提取，保留 OperationGuard.execute 闸门 + 取消语义。
     _executeAgentToolCall: async (toolCall, settings, permLevel) => {
@@ -285,13 +323,15 @@ ${availableTools}
                         { source: "tool", name: toolCall.tool, status: "error" }
                     );
                 } else {
+                    const guardOperation = AgentExecutor._resolveGuardOperation(toolCall.tool, tool);
                     try {
-                        result = await OperationGuard.execute(toolCall.tool, async () => {
+                        result = await OperationGuard.execute(guardOperation, async () => {
                             return await tool.execute(toolCall.args || {}, settings);
                         }, {
                             source: "ai-agent-loop",
                             actor: "ai",
                             itemName: toolCall.tool,
+                            toolName: toolCall.tool,
                             trigger: "ai_tool_execution",
                             // v3.14.6 (S-04): AI 常规写也弹确认, 取消记 guard.cancelled
                             requireConfirm: true,

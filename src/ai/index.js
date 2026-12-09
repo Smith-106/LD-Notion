@@ -1359,10 +1359,8 @@ Object.assign(AIAssistant, require("./guarded-write").GuardedWrite);
 // 不再经 AIAssistant.getSettings() 字面调用（为 TASK-007 拆分 settings 簇做准备）。
 const getAISettings = () => AIAssistant.getSettings();
 
-// v3.14.6 (S-01/S-06/XN-05): 共享输入隔离 —— 逐字符转义 < >, 输出零字面尖括号,
-// 杜绝 </user_input>/<user_content> 标签逃逸(S-06 原 $& 回插破损修复: 替换结果仍含字面闭合标签)
-const isolateContent = (content) => String(content ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-AIService.isolateContent = isolateContent;
+// v3.14.6 (S-01/S-06/XN-05): 共享输入隔离统一以 ai-service.js 为真源，防止 AIService.classify 游离引用
+const isolateContent = AIService.isolateContent;
 Object.assign(AIAssistant, { isolateContent });
 
 module.exports = { AIService, ChatState, QUICK_INTENT_PATTERNS, QUICK_INTENT_RULES, AI_AGENT_TOOLS, AIHandlers, AIAssistant, AIWelcomeUI, ChatUI, AIClassifier, AgentTrace, getAISettings };

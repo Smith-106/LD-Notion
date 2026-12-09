@@ -11,7 +11,11 @@ const { Storage } = require("../storage");
 const { NotionAPI } = require("../api");
 const { UrlValidator } = require("../security/UrlValidator");
 
+// 共享输入隔离 —— 逐字符转义 < >，杜绝 </user_input>/<user_content> 标签逃逸
+const isolateContent = (content) => String(content ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 const AIService = {
+    isolateContent,
     // 标准化 + 安全校验 baseUrl，返回 null 表示非法（调用方应 reject）
     // versionPath: "v1" 或 "v1beta"
     _normalizeBaseUrl: (baseUrl, versionPath) => {
@@ -539,4 +543,4 @@ const AIService = {
         });
     },
 };
-module.exports = { AIService };
+module.exports = { AIService, isolateContent };
