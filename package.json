@@ -8,6 +8,7 @@
     "test": "npx vitest run && npm run test:legacy",
     "test:legacy": "node tests/utils.test.js && node tests/logic-modules.test.js && node tests/notion-oauth.test.js",
     "verify:baseline": "node scripts/verify-baseline.js",
+    "verify:arch": "node scripts/arch-guard.js",
     "build:extension": "node scripts/build-extension.js --src dist/LinuxDo-Bookmarks-to-Notion.user.js",
     "verify:extension:bounded": "node -e \"const fs=require('fs'); const os=require('os'); const path=require('path'); const { buildExtension } = require('./scripts/build-extension.js'); const outDir=fs.mkdtempSync(path.join(os.tmpdir(),'ld-notion-build-bounded-')); try { buildExtension({ manifestProfile: 'bounded_hosts', outDir }); } finally { fs.rmSync(outDir, { recursive: true, force: true }); }\"",
     "verify:bridge-extension": "node scripts/verify-bridge-extension.js",

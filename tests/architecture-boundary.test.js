@@ -1,0 +1,117 @@
+"use strict";
+
+// tests/architecture-boundary.test.js — 确定性架构边界护栏测试（POS-REAL + 7 条负向变异实证 + POS-NOISE 零误报）。
+
+import { describe, it, expect } from "vitest";
+
+const { analyzeArchitecture, DEFAULT_FILE_LOC_LIMIT } = require("../scripts/arch-guard");
+
+describe("架构边界护栏 (ARCH-01 ~ ARCH-07)", () => {
+    it("POS-REAL: 真实代码库 0 违规且全量静态扫描在 1000ms 内完成", () => {
+        const report = analyzeArchitecture();
+        expect(report.violations).toEqual([]);
+        expect(report.ok).toBe(true);
+        expect(report.stats.crossLayerCycles).toBe(0);
+        expect(report.stats.elapsedMs).toBeLessThan(1000);
+    });
+
+    it("NEG-01 (ARCH-01): 拦截非 UI 层逆向依赖 src/ui 与跨层越权依赖", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/ai/__neg01__.js": "const { UI } = require('../ui'); module.exports = { UI };\n",
+            },
+        });
+        expect(report.ok).toBe(false);
+        expect(report.violations.some((v) => v.rule === "ARCH-01" && v.file === "src/ai/__neg01__.js")).toBe(true);
+    });
+
+    it("NEG-02 (ARCH-02): 拦截跨层绕过 barrel 深导 src/workspace 内部文件", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/ui/__neg02__.js": "const pub = require('../workspace/publisher'); module.exports = { pub };\n",
+            },
+        });
+        expect(report.ok).toBe(false);
+        expect(report.violations.some((v) => v.rule === "ARCH-02" && v.file === "src/ui/__neg02__.js")).toBe(true);
+    });
+
+    it("NEG-03 (ARCH-03): 拦截 src/workspace 域内绕过 ports.js 导入外部层以及跨层循环依赖", () => {
+        const portLeak = analyzeArchitecture({
+            overlayFiles: {
+                "src/workspace/__neg03__.js": "const { Storage } = require('../storage'); module.exports = { Storage };\n",
+            },
+        });
+        expect(portLeak.ok).toBe(false);
+        expect(portLeak.violations.some((v) => v.rule === "ARCH-03" && v.file === "src/workspace/__neg03__.js")).toBe(true);
+
+        const cycleReport = analyzeArchitecture({
+            overlayFiles: {
+                "src/adapter/__neg_cycle_a__.js": "const b = require('../bridge/BookmarkBridge'); module.exports = { b };\n",
+                "src/bridge/__neg_cycle_b__.js": "const a = require('../adapter/__neg_cycle_a__'); module.exports = { a };\n",
+                "src/bridge/BookmarkBridge.js": "const b = require('./__neg_cycle_b__'); module.exports = { b };\n",
+            },
+        });
+        expect(cycleReport.ok).toBe(false);
+        expect(cycleReport.violations.some((v) => v.rule === "ARCH-03" && v.message.includes("跨层循环依赖"))).toBe(true);
+    });
+
+    it("NEG-04 (ARCH-04): 拦截新文件超过 800 LOC 上限与历史文件突破棘轮上限", () => {
+        const oversizedNew = `${"// line\n".repeat(DEFAULT_FILE_LOC_LIMIT + 1)}`;
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/workspace/__neg04__.js": oversizedNew,
+            },
+        });
+        expect(report.ok).toBe(false);
+        expect(report.violations.some((v) => v.rule === "ARCH-04" && v.file === "src/workspace/__neg04__.js")).toBe(true);
+    });
+
+    it("NEG-05 (ARCH-05): 拦截纯域层访问 DOM 及非 UI 服务层泄露 #ldb-* 面板选择器", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/workspace/__neg05_dom__.js": "function bad() { return document.querySelector('#ldb-panel'); }\nmodule.exports = { bad };\n",
+                "src/ai/__neg05_panel__.js": "function bad() { return '#ldb-ai-box'; }\nmodule.exports = { bad };\n",
+            },
+        });
+        expect(report.ok).toBe(false);
+        expect(report.violations.some((v) => v.rule === "ARCH-05" && v.file === "src/workspace/__neg05_dom__.js")).toBe(true);
+        expect(report.violations.some((v) => v.rule === "ARCH-05" && v.file === "src/ai/__neg05_panel__.js")).toBe(true);
+    });
+
+    it("NEG-06 (ARCH-06): 拦截动态/计算式 require(expr) 绕过静态检查", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/workspace/__neg06__.js": "function load(mod) { return require(mod); }\nmodule.exports = { load };\n",
+            },
+        });
+        expect(report.ok).toBe(false);
+        expect(report.violations.some((v) => v.rule === "ARCH-06" && v.file === "src/workspace/__neg06__.js")).toBe(true);
+    });
+
+    it("NEG-07 (ARCH-07): 拦截 src/workspace 域内绕过 notionPort 裸调 NotionAPI 写入方法", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/workspace/__neg07__.js": "async function bypass(NotionAPI) { return NotionAPI.createChildPage('p1', 't', [], 'k'); }\nmodule.exports = { bypass };\n",
+            },
+        });
+        expect(report.ok).toBe(false);
+        expect(report.violations.some((v) => v.rule === "ARCH-07" && v.file === "src/workspace/__neg07__.js")).toBe(true);
+    });
+
+    it("POS-NOISE: 注释、正则字面量与对象属性名中的伪代码产生 0 误报", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/workspace/__noise__.js": [
+                    "// require('../ui') document.querySelector('#ldb-panel') NotionAPI.createChildPage()",
+                    "/* require(dynamicName) #gclip-box */",
+                    "const rx = /require\\('..\\/ui'\\)|document\\.querySelector\\('#ldb-x'\\)/;",
+                    "const obj = { require: (x) => x };",
+                    "const msg = 'document.querySelector NotionAPI.updateDatabase';",
+                    "module.exports = { rx, obj, msg };",
+                ].join("\n"),
+            },
+        });
+        expect(report.violations.filter((v) => v.file === "src/workspace/__noise__.js")).toEqual([]);
+        expect(report.ok).toBe(true);
+    });
+});
