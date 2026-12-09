@@ -190,9 +190,27 @@ const AIService = {
         throw new Error(`不支持的 AI 服务: ${aiService}`);
     },
 
+    // 解析 HTTP 429 Retry-After 响应头（支持秒数或 HTTP 日期，上限 60s）
+    _parseRetryAfterSec: (responseHeaders) => {
+        if (!responseHeaders || typeof responseHeaders !== "string") return null;
+        const m = responseHeaders.match(/^retry-after:\s*([^\r\n]+)/im);
+        if (!m) return null;
+        const raw = m[1].trim();
+        const secs = Number(raw);
+        if (Number.isFinite(secs) && secs >= 0) {
+            return Math.min(60, Math.max(1, Math.ceil(secs)));
+        }
+        const targetMs = Date.parse(raw);
+        if (Number.isFinite(targetMs)) {
+            const deltaSec = Math.ceil((targetMs - Date.now()) / 1000);
+            return Math.min(60, Math.max(1, deltaSec));
+        }
+        return null;
+    },
+
     // OpenAI 对话请求
-    // AI 请求重试包装（M1 reliability）：瞬时网络抖动/超时/5xx/429 重试 2 次（1s/2s 指数退避），
-    // 401/400 等不可重试错误直接 reject。对比 NotionAPI 429 重试。
+    // AI 请求重试包装（M1 reliability）：瞬时网络抖动/超时/5xx/429 重试 2 次（1s/2s 指数退避，429 遵循 Retry-After），
+    // 400/401/403/404/422 等不可重试错误直接 reject。对比 NotionAPI 429 重试。
     _retryable: async (requestFn, retries = 2) => {
         let lastError;
         for (let attempt = 0; attempt <= retries; attempt++) {
@@ -200,15 +218,22 @@ const AIService = {
                 return await requestFn();
             } catch (error) {
                 lastError = error;
+                const status = Number(error?.status ?? error?.statusCode);
                 const msg = String(error?.message || error);
-                // 不可重试：鉴权失败/参数错误（401/403/400），直接抛出
+                // 不可重试：鉴权失败/参数错误/资源不存在（400/401/403/404/422），直接抛出
                 // P4 收敛(c03): 裸 invalid 子串会误伤瞬时错误(如 "invalid upstream response"/"500 invalid JSON")
-                // → 收紧为状态码词边界 + 具体凭证/请求类错误码
-                if (/\b(401|403|400)\b|鉴权|授权|unauthorized|forbidden|invalid[_ -]?(api[ _-]?key|token|client|grant|request|param)/i.test(msg)) {
+                // → 收紧为结构化 status + 状态码词边界 + 具体凭证/请求类错误码
+                if (
+                    status === 400 || status === 401 || status === 403 || status === 404 || status === 422 ||
+                    /\b(401|403|400|404|422)\b|鉴权|授权|unauthorized|forbidden|invalid[_ -]?(api[ _-]?key|token|client|grant|request|param)/i.test(msg)
+                ) {
                     throw error;
                 }
                 if (attempt < retries) {
-                    const delay = 1000 * Math.pow(2, attempt); // 1s, 2s
+                    const retryAfterMs = (status === 429 && Number.isFinite(error?.retryAfterSec) && error.retryAfterSec > 0)
+                        ? Math.min(60, error.retryAfterSec) * 1000
+                        : null;
+                    const delay = retryAfterMs ?? (1000 * Math.pow(2, attempt)); // 429 Retry-After 或 1s/2s
                     await new Promise((r) => setTimeout(r, delay));
                 }
             }
@@ -233,22 +258,47 @@ const AIService = {
                 headers: headers,
                 data: JSON.stringify(body),
                 onload: (response) => {
+                    const status = Number(response?.status || 0);
+                    let result = null;
+                    let parseErr = null;
                     try {
-                        const result = JSON.parse(response.responseText);
-                        if (response.status >= 200 && response.status < 300) {
-                            // OBS-001 & REV-L01: 先上报 usage 再提取 content —— OpenAI/Claude 返回 usage，Gemini 返回 usageMetadata
-                            if (typeof onUsage === "function") {
-                                try { onUsage(result?.usage || result?.usageMetadata); } catch { /* 用量记录失败不阻断主流程 */ }
-                            }
-                            resolve(extractResponse(result));
-                        } else {
-                            reject(new Error(result.error?.message || `${errorPrefix}错误: ${response.status} ${Utils.truncateText(response.responseText || "", 300)}`));
-                        }
+                        result = JSON.parse(response.responseText);
                     } catch (e) {
-                        reject(new Error(`解析响应失败: ${e.message}`));
+                        parseErr = e;
+                    }
+                    if (status >= 200 && status < 300) {
+                        if (parseErr) {
+                            reject(new Error(`解析响应失败: ${parseErr.message}`));
+                            return;
+                        }
+                        // OBS-001 & REV-L01: 先上报 usage 再提取 content —— OpenAI/Claude 返回 usage，Gemini 返回 usageMetadata
+                        if (typeof onUsage === "function") {
+                            try { onUsage(result?.usage || result?.usageMetadata); } catch { /* 用量记录失败不阻断主流程 */ }
+                        }
+                        try {
+                            resolve(extractResponse(result));
+                        } catch (e) {
+                            reject(new Error(`解析响应失败: ${e.message}`));
+                        }
+                    } else {
+                        const err = new Error(
+                            result?.error?.message ||
+                            `${errorPrefix}错误: ${status} ${Utils.truncateText(response.responseText || "", 300)}`
+                        );
+                        err.status = status;
+                        err.statusCode = status;
+                        if (status === 401 || status === 403) {
+                            err.isAuthTerminal = true;
+                        }
+                        if (status === 429) {
+                            const retryAfterSec = AIService._parseRetryAfterSec(response.responseHeaders);
+                            if (retryAfterSec !== null) err.retryAfterSec = retryAfterSec;
+                        }
+                        reject(err);
                     }
                 },
                 onerror: (error) => reject(new Error(`网络请求失败: ${Utils.formatRequestError(error)}`)),
+                onabort: () => reject(new Error("AI 对话请求已取消")),
                 timeout: timeout,
                 ontimeout: () => reject(new Error("AI 对话请求超时")),
             });
