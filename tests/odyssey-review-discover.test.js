@@ -16,10 +16,11 @@ describe("Odyssey Review Generalize/Discover 兄弟缺陷回归测试 (DISC-01..
         vi.restoreAllMocks();
     });
 
-    it("DISC-01: export-bindings.js 两处 Obsidian 图片 GM_xmlhttpRequest 均校验 finalUrl SSRF", () => {
+    it("DISC-01: export-bindings.js Obsidian 图片下载经共享 downloadVerifiedImageBlob 统一校验 finalUrl SSRF", () => {
         const src = fs.readFileSync(path.join(ROOT, "src/ui/events/export-bindings.js"), "utf8");
-        const matches = src.match(/图片重定向目标未通过安全校验/g) || [];
-        expect(matches.length).toBe(2);
+        expect(src).toContain("图片重定向目标未通过安全校验");
+        const downloadCalls = src.match(/downloadVerifiedImageBlob\(/g) || [];
+        expect(downloadCalls.length).toBeGreaterThanOrEqual(2);
     });
 
     it("DISC-02: events.js 不再存在未挂 .catch() 的 void UICommandService.execute 调用", () => {

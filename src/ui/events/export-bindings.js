@@ -17,6 +17,111 @@ const { BookmarkExporter } = require("../../bridge");
 const { UICommandService } = require("../../coordination/UICommandService");
 const { HTMLToMarkdown, ObsidianAPI } = require("../../api");
 
+// IMP-H20: 抽取 Obsidian 批量导出与图片处理共享助手，消除 file/base64 双重实现并压平深层嵌套
+const waitIfPausedOrCancelled = async () => {
+    if (Exporter.isCancelled) return true;
+    while (Exporter.isPaused) {
+        await Utils.sleep(200);
+        if (Exporter.isCancelled) return true;
+    }
+    return !!Exporter.isCancelled;
+};
+
+const downloadVerifiedImageBlob = async (url) => {
+    // SSRF 防护（SEC-003）：url 来自导入页面 Markdown/HTML 解析的 img src，
+    // 远程不可信。校验外链 URL 拒内网/私有地址后再下载（@connect 白名单已限制可达域，
+    // 但白名单含 *.amazonaws.com/zhihu.com 宽泛域，此处补私有地址过滤）。
+    if (!UrlValidator.validatePageExternalUrl(url)) {
+        throw new Error("图片 URL 未通过安全校验");
+    }
+    return new Promise((resolve, reject) => {
+        GM_xmlhttpRequest({
+            method: "GET",
+            url,
+            responseType: "blob",
+            timeout: 30000,
+            onload: (r) => {
+                // DISC-01 (PAT-SEM-03): 防 302 重定向至内网/元数据端点（与 notion-upload.js 同口径）
+                const finalUrl = r.finalUrl || r.responseURL || "";
+                if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                    reject(new Error("图片重定向目标未通过安全校验"));
+                    return;
+                }
+                // P4 收敛(c13): onload 对 4xx/5xx 同样触发 —— 错误页字节不得当图片写入
+                if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
+                else reject(new Error(`图片下载失败: HTTP ${r.status}`));
+            },
+            onerror: (e) => reject(e),
+            ontimeout: () => reject(new Error("图片下载超时")),
+        });
+    });
+};
+
+const buildObsidianImageName = (url) => {
+    const extMatch = url.split(/[?#]/)[0].match(/\.([a-zA-Z0-9]{1,8})$/);
+    const ext = (extMatch ? extMatch[1] : "png").toLowerCase();
+    const nameBytes = new Uint8Array(4);
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+        crypto.getRandomValues(nameBytes);
+    } else {
+        throw new Error("crypto.getRandomValues 不可用，无法生成 Obsidian 图片文件名");
+    }
+    const safeName = `img-${Date.now()}-${Array.from(nameBytes, (b) => b.toString(16).padStart(2, "0")).join("")}.${ext}`;
+    return { ext, safeName };
+};
+
+const rewriteObsidianImages = async (rawMd, { obsImgMode, obsImgDir, obsUrl, obsKey, topicTitle }) => {
+    let md = rawMd;
+    if (obsImgMode !== "file" && obsImgMode !== "base64") {
+        return { md, imageFailures: 0 };
+    }
+    const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
+    const imgDownloads = [];
+    let match;
+    while ((match = imgRegex.exec(md)) !== null) {
+        imgDownloads.push({ full: match[0], alt: match[1], url: match[2] });
+    }
+    let imageFailures = 0;
+    const ordered = obsImgMode === "base64" ? [...imgDownloads].reverse() : imgDownloads;
+
+    for (const img of ordered) {
+        // P4 收敛(c13): 与主题循环同口径 —— 取消/暂停必须穿透图片下载/内嵌循环
+        if (await waitIfPausedOrCancelled()) break;
+        try {
+            if (obsImgMode === "file") {
+                const { ext, safeName } = buildObsidianImageName(img.url);
+                const imgPath = `${obsImgDir}/${safeName}`;
+                const blob = await downloadVerifiedImageBlob(img.url);
+                // REV-L02: Obsidian 图片写入走 OperationGuard.execute，补齐成功/失败审计轨迹
+                await OperationGuard.execute(
+                    "obsidian.writeImage",
+                    async () => {
+                        const imgResult = await ObsidianAPI.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType(ext));
+                        if (!imgResult.ok) throw new Error(imgResult.error);
+                        return imgResult;
+                    },
+                    { itemName: topicTitle, trigger: "user_requested_write", source: "main-ui" }
+                );
+                // P4 收敛(c13): 替换串中的 __BODY__/$1/$ 会被 String.replace 解释 ——
+                // 用函数形式避免 alt 含 $ 时损坏 Markdown
+                md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
+            } else {
+                const blob = await downloadVerifiedImageBlob(img.url);
+                const b64 = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.readAsDataURL(blob);
+                });
+                md = md.replace(img.full, () => `![${img.alt}](${b64})`);
+            }
+        } catch {
+            // 图片下载失败，保留原始链接
+            imageFailures++;
+        }
+    }
+    return { md, imageFailures };
+};
+
 const bindExport = (ctx) => {
     const { UI, panel, refs, getInputValue, getSensitiveValue, updateExportButtonState, syncUndoOrganizeBtn } = ctx;
 
@@ -251,227 +356,108 @@ const bindExport = (ctx) => {
             try {
                 // v3.17: GitHub 收藏源已移除,Obsidian 导出恒走 Linux.do 路径。
                 for (let i = 0; i < selected.length; i++) {
-                if (Exporter.isCancelled) break;
-                while (Exporter.isPaused) {
-                    await Utils.sleep(200);
-                    if (Exporter.isCancelled) break;
-                }
-                if (Exporter.isCancelled) break;
+                    if (await waitIfPausedOrCancelled()) break;
 
-                const bookmark = selected[i];
-                const topicId = LinuxDoAPI.resolveTopicId(bookmark);
-                if (!topicId) {
-                    results.failed.push({ topicId: "", title: bookmark.title || bookmark.fancy_title || bookmark.name || "未知标题", error: "无法解析话题 ID" });
-                    continue;
-                }
-                UI.showProgress(i + 1, selected.length, "导出帖子到 Obsidian...");
+                    const bookmark = selected[i];
+                    const topicId = LinuxDoAPI.resolveTopicId(bookmark);
+                    if (!topicId) {
+                        results.failed.push({ topicId: "", title: bookmark.title || bookmark.fancy_title || bookmark.name || "未知标题", error: "无法解析话题 ID" });
+                        continue;
+                    }
+                    UI.showProgress(i + 1, selected.length, "导出帖子到 Obsidian...");
 
-                try {
-                    const { topic, posts } = await LinuxDoAPI.fetchAllPosts(topicId);
-                    const filteredPosts = Exporter.filterPosts(posts, topic, {
-                        onlyFirst: refs.onlyFirstCheckbox.checked,
-                        onlyOp: refs.onlyOpCheckbox.checked,
-                        rangeStart: parseInt(refs.rangeStartInput.value) || 1,
-                        rangeEnd: parseInt(refs.rangeEndInput.value) || 999999,
-                        imgFilter: refs.filterImgSelect.value,
-                        filterUsers: refs.filterUsersInput.value.trim(),
-                        filterInclude: refs.filterIncludeInput.value.trim(),
-                        filterExclude: refs.filterExcludeInput.value.trim(),
-                        filterMinLen: parseInt(refs.filterMinLenInput.value) || 0,
-                    });
+                    try {
+                        const { topic, posts } = await LinuxDoAPI.fetchAllPosts(topicId);
+                        const filteredPosts = Exporter.filterPosts(posts, topic, {
+                            onlyFirst: refs.onlyFirstCheckbox.checked,
+                            onlyOp: refs.onlyOpCheckbox.checked,
+                            rangeStart: parseInt(refs.rangeStartInput.value) || 1,
+                            rangeEnd: parseInt(refs.rangeEndInput.value) || 999999,
+                            imgFilter: refs.filterImgSelect.value,
+                            filterUsers: refs.filterUsersInput.value.trim(),
+                            filterInclude: refs.filterIncludeInput.value.trim(),
+                            filterExclude: refs.filterExcludeInput.value.trim(),
+                            filterMinLen: parseInt(refs.filterMinLenInput.value) || 0,
+                        });
 
-                    const meta = {
-                        title: topic.title,
-                        url: topic.url,
-                        author: topic.opUsername,
-                        topicId: topic.topicId || topic.topic_id,
-                        category: topic.categoryName || topic.category,
-                        tags: topic.tags || [],
-                        floors: filteredPosts.length,
-                    };
-                    let md = HTMLToMarkdown.buildFrontmatter(meta);
+                        const meta = {
+                            title: topic.title,
+                            url: topic.url,
+                            author: topic.opUsername,
+                            topicId: topic.topicId || topic.topic_id,
+                            category: topic.categoryName || topic.category,
+                            tags: topic.tags || [],
+                            floors: filteredPosts.length,
+                        };
+                        let md = HTMLToMarkdown.buildFrontmatter(meta);
+                        md += `> [!info] 帖子信息\n`;
+                        md += `> - **原始链接**: ${Utils.mdLink(topic.title, topic.url)}\n`;
+                        md += `> - **楼主**: @${topic.opUsername || "未知"}\n`;
+                        md += `> - **分类**: ${meta.category || "无"}\n`;
+                        md += `> - **标签**: ${(topic.tags || []).join(", ") || "无"}\n`;
+                        md += `> - **导出时间**: ${new Date().toLocaleString("zh-CN")}\n\n`;
 
-                    md += `> [!info] 帖子信息\n`;
-                    md += `> - **原始链接**: ${Utils.mdLink(topic.title, topic.url)}\n`;
-                    md += `> - **楼主**: @${topic.opUsername || "未知"}\n`;
-                    md += `> - **分类**: ${meta.category || "无"}\n`;
-                    md += `> - **标签**: ${(topic.tags || []).join(", ") || "无"}\n`;
-                    md += `> - **导出时间**: ${new Date().toLocaleString("zh-CN")}\n\n`;
+                        filteredPosts.forEach((post, idx) => {
+                            const isOp = post.username === topic.opUsername;
+                            md += HTMLToMarkdown.buildPostCallout(post, idx, isOp);
+                        });
 
-                    filteredPosts.forEach((post, idx) => {
-                        const isOp = post.username === topic.opUsername;
-                        md += HTMLToMarkdown.buildPostCallout(post, idx, isOp);
-                    });
+                        const rewritten = await rewriteObsidianImages(md, {
+                            obsImgMode,
+                            obsImgDir,
+                            obsUrl,
+                            obsKey,
+                            topicTitle: topic.title,
+                        });
+                        md = rewritten.md;
+                        imageFailures += rewritten.imageFailures;
 
-                    if (obsImgMode === "file") {
-                        const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-                        let match;
-                        const imgDownloads = [];
-                        while ((match = imgRegex.exec(md)) !== null) {
-                            imgDownloads.push({ full: match[0], alt: match[1], url: match[2] });
+                        const fileName = UI.sanitizeObsidianFileName(topic.title, `topic-${topicId}`);
+                        // REV-L02: Obsidian 笔记写入走 OperationGuard.execute，补齐成功/失败审计轨迹
+                        await OperationGuard.execute(
+                            "obsidian.writeNote",
+                            async () => {
+                                const noteResult = await ObsidianAPI.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
+                                if (!noteResult.ok) throw new Error(noteResult.error);
+                                return noteResult;
+                            },
+                            { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
+                        );
+                        // v3.14.3 修复: Obsidian 导出成功同样写入已导出账本(与 Notion 导出同构),
+                        // 否则 UI 恒显示“待导出”致重复导出。
+                        Storage.markTopicExported(topicId);
+                        results.success.push({
+                            title: topic.title,
+                            url: topic.url,
+                        });
+                        if (results.success.length % 20 === 0) {
+                            DedupStore.flushBatch("linuxdo");
                         }
-                        for (const img of imgDownloads) {
-                            // P4 收敛(c13): 与主题循环同口径 —— 取消/暂停必须穿透图片下载循环
-                            if (Exporter.isCancelled) break;
-                            while (Exporter.isPaused) {
-                                await Utils.sleep(200);
-                                if (Exporter.isCancelled) break;
-                            }
-                            if (Exporter.isCancelled) break;
-                            try {
-                                const extMatch = img.url.split(/[?#]/)[0].match(/\.([a-zA-Z0-9]{1,8})$/);
-                                const ext = (extMatch ? extMatch[1] : "png").toLowerCase();
-                                const nameBytes = new Uint8Array(4);
-                                if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                                    crypto.getRandomValues(nameBytes);
-                                } else {
-                                    throw new Error("crypto.getRandomValues 不可用，无法生成 Obsidian 图片文件名");
-                                }
-                                const safeName = `img-${Date.now()}-${Array.from(nameBytes, b => b.toString(16).padStart(2, "0")).join("")}.${ext}`;
-                                const imgPath = `${obsImgDir}/${safeName}`;
-                                // SSRF 防护（SEC-003）：img.url 来自导入页面 Markdown/HTML 解析的 img src，
-                                // 远程不可信。校验外链 URL 拒内网/私有地址后再下载（@connect 白名单已限制可达域，
-                                // 但白名单含 *.amazonaws.com/zhihu.com 宽泛域，此处补私有地址过滤）。
-                                if (!UrlValidator.validatePageExternalUrl(img.url)) {
-                                    throw new Error("图片 URL 未通过安全校验");
-                                }
-                                const blob = await new Promise((resolve, reject) => {
-                                    GM_xmlhttpRequest({
-                                        method: "GET",
-                                        url: img.url,
-                                        responseType: "blob",
-                                        timeout: 30000,
-                                        onload: (r) => {
-                                            // DISC-01 (PAT-SEM-03): 防 302 重定向至内网/元数据端点（与 notion-upload.js 同口径）
-                                            const finalUrl = r.finalUrl || r.responseURL || "";
-                                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                                                reject(new Error("图片重定向目标未通过安全校验"));
-                                                return;
-                                            }
-                                            // P4 收敛(c13): onload 对 4xx/5xx 同样触发 ——
-                                            // 错误页字节不得当图片写入
-                                            if (r.status >= 200 && r.status < 300) resolve(r.response);
-                                            else reject(new Error(`图片下载失败: HTTP ${r.status}`));
-                                        },
-                                        onerror: (e) => reject(e),
-                                        ontimeout: () => reject(new Error("图片下载超时")),
-                                    });
+                    } catch (error) {
+                        results.failed.push({
+                            title: bookmark.title || `帖子 ${topicId}`,
+                            error: error.message,
+                        });
+                        // 认证/连接终态 fail-fast(v3.14.5):Obsidian key 无效或连接拒绝是系统性错误,
+                        // 逐项重试只会重复注定失败的请求——中止批次,剩余项留待重试
+                        const msgText = String(error?.message || "");
+                        // 认证/连接终态(Obsidian HTTP 401/403 或本地服务拒绝):系统性错误 fail-fast
+                        if (/\bHTTP\s*40[13]\b/.test(msgText) || msgText.includes("invalid") || msgText.includes("Invalid") || msgText.includes("ECONNREFUSED") || msgText.includes("refused")) {
+                            results.authAborted = { reason: error.message, at: i + 1 };
+                            for (let k = i + 1; k < selected.length; k++) {
+                                const skippedBm = selected[k];
+                                results.skipped.push({
+                                    title: skippedBm.title || skippedBm.fancy_title || skippedBm.name || `帖子 ${LinuxDoAPI.resolveTopicId(skippedBm)}`,
                                 });
-                                // REV-L02: Obsidian 图片写入走 OperationGuard.execute，补齐成功/失败审计轨迹
-                                await OperationGuard.execute(
-                                    "obsidian.writeImage",
-                                    async () => {
-                                        const imgResult = await ObsidianAPI.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType(ext));
-                                        if (!imgResult.ok) throw new Error(imgResult.error);
-                                        return imgResult;
-                                    },
-                                    { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
-                                );
-                                // P4 收敛(c13): 替换串中的 __BODY__/$1/$ 会被 String.replace 解释 ——
-                                // 用函数形式避免 alt 含 $ 时损坏 Markdown
-                                md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
-                            } catch {
-                                // 图片下载失败，保留原始链接
-                                imageFailures++;
                             }
-                        }
-                    } else if (obsImgMode === "base64") {
-                        const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-                        const matches = [];
-                        let m;
-                        while ((m = imgRegex.exec(md)) !== null) matches.push(m);
-                        for (const match of matches.reverse()) {
-                            // P4 收敛(c13): 与主题循环同口径 —— 取消/暂停必须穿透图片内嵌循环
-                            if (Exporter.isCancelled) break;
-                            while (Exporter.isPaused) {
-                                await Utils.sleep(200);
-                                if (Exporter.isCancelled) break;
-                            }
-                            if (Exporter.isCancelled) break;
-                            try {
-                                // SSRF 防护（SEC-003）：match[2] 同为页面解析的 img src，校验外链 URL。
-                                if (!UrlValidator.validatePageExternalUrl(match[2])) {
-                                    throw new Error("图片 URL 未通过安全校验");
-                                }
-                                const resp = await new Promise((resolve, reject) => {
-                                    GM_xmlhttpRequest({
-                                        method: "GET",
-                                        url: match[2],
-                                        responseType: "blob",
-                                        timeout: 30000,
-                                        // P4 收敛(c13) & DISC-01: 校验重定向 finalUrl 与 2xx 状态码，防 SSRF 与错误页入 data URL
-                                        onload: (r) => {
-                                            const finalUrl = r.finalUrl || r.responseURL || "";
-                                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                                                reject(new Error("图片重定向目标未通过安全校验"));
-                                                return;
-                                            }
-                                            if (r.status >= 200 && r.status < 300) resolve(r);
-                                            else reject(new Error(`图片下载失败: HTTP ${r.status}`));
-                                        },
-                                        onerror: (e) => reject(e),
-                                        ontimeout: () => reject(new Error("图片下载超时")),
-                                    });
-                                });
-                                const b64 = await new Promise((resolve) => {
-                                    const reader = new FileReader();
-                                    reader.onloadend = () => resolve(reader.result);
-                                    reader.readAsDataURL(resp.response);
-                                });
-                                md = md.replace(match[0], () => `![${match[1]}](${b64})`);
-                            } catch {
-                                // 跳过失败的图片
-                                imageFailures++;
-                            }
+                            break;
                         }
                     }
 
-                    const fileName = UI.sanitizeObsidianFileName(topic.title, `topic-${topicId}`);
-                    // REV-L02: Obsidian 笔记写入走 OperationGuard.execute，补齐成功/失败审计轨迹
-                    await OperationGuard.execute(
-                        "obsidian.writeNote",
-                        async () => {
-                            const noteResult = await ObsidianAPI.writeNote(obsUrl, obsKey, `${obsDir}/${fileName}.md`, md);
-                            if (!noteResult.ok) throw new Error(noteResult.error);
-                            return noteResult;
-                        },
-                        { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
-                    );
-                    // v3.14.3 修复: Obsidian 导出成功同样写入已导出账本(与 Notion 导出同构),
-                    // 否则 UI 恒显示“待导出”致重复导出。
-                    Storage.markTopicExported(topicId);
-                    results.success.push({
-                        title: topic.title,
-                        url: topic.url,
-                    });
-                    if (results.success.length % 20 === 0) {
-                        DedupStore.flushBatch("linuxdo");
-                    }
-                } catch (error) {
-                    results.failed.push({
-                        title: bookmark.title || `帖子 ${topicId}`,
-                        error: error.message,
-                    });
-                    // 认证/连接终态 fail-fast(v3.14.5):Obsidian key 无效或连接拒绝是系统性错误,
-                    // 逐项重试只会重复注定失败的请求——中止批次,剩余项留待重试
-                    const msgText = String(error?.message || "");
-                    // 认证/连接终态(Obsidian HTTP 401/403 或本地服务拒绝):系统性错误 fail-fast
-                    if (/\bHTTP\s*40[13]\b/.test(msgText) || msgText.includes("invalid") || msgText.includes("Invalid") || msgText.includes("ECONNREFUSED") || msgText.includes("refused")) {
-                        results.authAborted = { reason: error.message, at: i + 1 };
-                        for (let k = i + 1; k < selected.length; k++) {
-                            const skippedBm = selected[k];
-                            results.skipped.push({
-                                title: skippedBm.title || skippedBm.fancy_title || skippedBm.name || `帖子 ${LinuxDoAPI.resolveTopicId(skippedBm)}`,
-                            });
-                        }
-                        break;
+                    if (i < selected.length - 1) {
+                        await Utils.sleep(300);
                     }
                 }
-
-                if (i < selected.length - 1) {
-                    await Utils.sleep(300);
-                }
-                    }
 
                 UI.hideProgress();
                 UI.showReport(results);
