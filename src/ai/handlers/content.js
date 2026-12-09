@@ -43,14 +43,27 @@ _extractPageContent: async (pageId, apiKey, maxChars = 4000) => {
     const allBlocks = [];
     let cursor = null;
     const seenCursors = new Set();
+    const MAX_PAGES = 100;
+    const hasCharLimit = Number.isFinite(maxChars) && maxChars > 0;
+    let pageCount = 0;
+    let accumulatedChars = 0;
     do {
         const data = await NotionAPI.fetchBlocks(pageId, cursor, apiKey);
-        allBlocks.push(...(data.results || []));
+        const pageBlocks = data.results || [];
+        allBlocks.push(...pageBlocks);
+        pageCount++;
+        if (hasCharLimit) {
+            accumulatedChars += AIClassifier.extractText(pageBlocks).length;
+            if (accumulatedChars >= maxChars) {
+                cursor = null;
+                break;
+            }
+        }
         const nextCursor = data.has_more ? data.next_cursor : null;
         // P4 3/3 共识(dsf+glm+qwen): has_more=true 但游标为空/重复时终止, 防静默截断与死循环
         cursor = (nextCursor && !seenCursors.has(nextCursor)) ? nextCursor : null;
         if (cursor) seenCursors.add(cursor);
-    } while (cursor);
+    } while (cursor && pageCount < MAX_PAGES);
     return AIClassifier.extractText(allBlocks).slice(0, maxChars);
 },
 

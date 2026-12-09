@@ -78,4 +78,43 @@ describe("odyssey-improve High Performance fixes", () => {
             );
         });
     });
+
+    describe("IMP-H14: fetchPageBlocks & _extractPageContent early-stop on maxChars and MAX_PAGES", () => {
+        it("stops paginating fetchPageBlocks once accumulated text reaches maxChars", async () => {
+            const { AIClassifier } = require("../src/ai/ai-classifier");
+            const { NotionAPI } = require("../src/api");
+
+            const fetchSpy = vi.spyOn(NotionAPI, "fetchBlocks").mockResolvedValue({
+                results: [{
+                    type: "paragraph",
+                    paragraph: { rich_text: [{ plain_text: "A".repeat(2500) }] },
+                }],
+                has_more: true,
+                next_cursor: "next-page",
+            });
+
+            const blocks = await AIClassifier.fetchPageBlocks("page-1", "ntn_tok", 2000);
+            expect(blocks.length).toBe(1);
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+        });
+
+        it("stops _extractPageContent block fallback early once maxChars reached", async () => {
+            const { AIAssistant } = require("../src/ai");
+            const { NotionAPI } = require("../src/api");
+
+            vi.spyOn(NotionAPI, "fetchPageMarkdown").mockRejectedValueOnce(new Error("404"));
+            const fetchSpy = vi.spyOn(NotionAPI, "fetchBlocks").mockResolvedValue({
+                results: [{
+                    type: "paragraph",
+                    paragraph: { rich_text: [{ plain_text: "B".repeat(300) }] },
+                }],
+                has_more: true,
+                next_cursor: "next-page",
+            });
+
+            const text = await AIAssistant._extractPageContent("page-2", "ntn_tok", 200);
+            expect(text.length).toBe(200);
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+        });
+    });
 });

@@ -125,8 +125,8 @@ const AIClassifier = {
     classifyPage: async (page, settings) => {
         const title = AIClassifier.getPageTitle(page);
 
-        // 获取页面内容
-        const blocks = await AIClassifier.fetchPageBlocks(page.id, settings.notionApiKey);
+        // 获取页面内容（分类摘要只需前 4000 字符，提前终止深分页）
+        const blocks = await AIClassifier.fetchPageBlocks(page.id, settings.notionApiKey, 4000);
         const content = AIClassifier.extractText(blocks);
 
         // 调用 AI 分类
@@ -149,19 +149,29 @@ const AIClassifier = {
         return category;
     },
 
-    // 获取页面所有块
-    fetchPageBlocks: async (pageId, apiKey) => {
+    // 获取页面所有块（支持可选 maxChars 提前停止分页，避免长页面全量拉取 100 页块）
+    fetchPageBlocks: async (pageId, apiKey, maxChars = Infinity) => {
         const blocks = [];
         let cursor = null;
         // P4 收敛(c03): 与 fetchAllPages 同口径——重复 next_cursor 会死循环, 超大页面无界增长
         const seenCursors = new Set();
         const MAX_PAGES = 100;
+        const hasCharLimit = Number.isFinite(maxChars) && maxChars > 0;
         let pageCount = 0;
+        let accumulatedChars = 0;
 
         do {
             const response = await NotionAPI.fetchBlocks(pageId, cursor, apiKey);
-            blocks.push(...(response.results || []));
+            const pageBlocks = response.results || [];
+            blocks.push(...pageBlocks);
             pageCount++;
+            if (hasCharLimit) {
+                accumulatedChars += AIClassifier.extractText(pageBlocks).length;
+                if (accumulatedChars >= maxChars) {
+                    cursor = null;
+                    break;
+                }
+            }
             const nextCursor = response.has_more ? response.next_cursor : null;
             cursor = (nextCursor && !seenCursors.has(nextCursor)) ? nextCursor : null;
             if (cursor) seenCursors.add(nextCursor);
