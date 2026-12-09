@@ -74,4 +74,34 @@ describe("odyssey-improve High Reliability fixes", () => {
             }
         });
     });
+
+    describe("IMP-H05: Exporter.exportBookmarks outer try/finally guarantees SyncLock & lease cleanup on early throw", () => {
+        it("clears SyncLock.isExporting when acquireLease throws", async () => {
+            const { Exporter } = require("../src/export");
+            const { SyncLock } = require("../src/sync-lock");
+
+            SyncLock.isExporting = false;
+            vi.spyOn(SyncLock, "acquireLease").mockRejectedValueOnce(new Error("lease storage boom"));
+
+            await expect(Exporter.exportBookmarks([{ id: 1, title: "t1" }], { concurrency: 1 })).rejects.toThrow("lease storage boom");
+            expect(SyncLock.isExporting).toBe(false);
+        });
+
+        it("releases lease, clears renewTimer, and resets SyncLock.isExporting when beginBatch throws", async () => {
+            const { Exporter } = require("../src/export");
+            const { SyncLock } = require("../src/sync-lock");
+            const { DedupStore } = require("../src/storage");
+
+            SyncLock.isExporting = false;
+            const releaseSpy = vi.spyOn(SyncLock, "releaseLease").mockImplementation(() => {});
+            vi.spyOn(SyncLock, "acquireLease").mockResolvedValueOnce({ owner: "test-owner" });
+            vi.spyOn(DedupStore, "beginBatch").mockImplementationOnce(() => {
+                throw new Error("beginBatch boom");
+            });
+
+            await expect(Exporter.exportBookmarks([{ id: 1, title: "t1" }], { concurrency: 1 })).rejects.toThrow("beginBatch boom");
+            expect(SyncLock.isExporting).toBe(false);
+            expect(releaseSpy).toHaveBeenCalledTimes(1);
+        });
+    });
 });

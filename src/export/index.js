@@ -906,149 +906,151 @@ const Exporter = {
         // 随后并发 acquireLease 的写-复读仲裁存在 TOCTOU 残留(后写者复读到自己) → 同 tab
         // 双 worker 并发写 Notion。JS 单线程下检查与置位之间无交错点。
         SyncLock.isExporting = true;
-        Exporter.reset();
-        const lease = await SyncLock.acquireLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE);
-        if (!lease) {
-            // 未实际持有租约 → 立即让出互斥, 否则本 tab 导出永久自锁
-            SyncLock.isExporting = false;
-            return {
-                success: [],
-                failed: [],
-                skipped: bookmarks.slice(startIndex).map((b) => Exporter._bookmarkReportOf(b)),
-                message: "其他标签页正在导出/同步，已跳过本次请求",
-            };
-        }
+        let lease = null;
+        let renewTimer = null;
+        let batchStarted = false;
         const results = { success: [], failed: [], skipped: [] };
-        // isExporting 已在入口同步置位(见上), 此处不再重复设置
-        // 持有期间每 30s 续约(< 180s TTL); 续约失配(被他 tab 抢占)置 leaseLost 中止批次,
-        // 绝不双持有并发写(S1 owner 复核语义, 与 BookmarkAutoImporter CC-04 同构)
-        let leaseLost = false;
-        const renewTimer = setInterval(() => {
-            // dsf P1 共识: 续约抛错必须视为失租, 否则异常逃逸且 leaseLost 永不置位
-            let renewed;
-            try {
-                renewed = SyncLock.renewLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
-            } catch (renewError) {
-                console.warn("[LD-Notion] 导出续约失败:", renewError);
-                renewed = false;
-            }
-            if (!renewed) {
-                leaseLost = true;
-                clearInterval(renewTimer);
-            }
-        }, 30000);
-        Exporter.currentIndex = startIndex;
-        const concurrency = settings.concurrency || 1;
-        const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
-
-        // 显式任务队列，避免共享 nextIndex++ 的非原子更新风险
         const remaining = [];
-        for (let i = startIndex; i < bookmarks.length; i++) remaining.push(i);
-        let completedCount = 0;
-
-        const worker = async () => {
-            // glm P1 共识(3/3): 失租中止必须在暂停循环内也生效 —— 原实现仅在暂停退出后
-            // 检查, 暂停期间失租则 worker 永困轮询、Promise.all 不返回、isExporting 永为 true
-            const abortIfLeaseLost = () => {
-                if (!leaseLost) return false;
-                Exporter.cancel();
-                results.leaseLost = true;
-                return true;
-            };
-            while (true) {
-                // 检查暂停
-                while (Exporter.isPaused) {
-                    await Utils.sleep(200);
-                    if (Exporter.isCancelled) return;
-                    if (abortIfLeaseLost()) return;
-                }
-                if (Exporter.isCancelled) return;
-
-                // 租约被他 tab 抢占: 中止批次(剩余项入 skipped), 不与他 tab 双持有并发写
-                if (abortIfLeaseLost()) return;
-
-                // 取任务（shift 在单线程事件循环下是原子的）
-                const i = remaining.shift();
-                if (i === undefined) return;
-
-                const bookmark = bookmarks[i];
-                const topicId = LinuxDoAPI.resolveTopicId(bookmark);
-                const title = bookmark.title || bookmark.fancy_title || bookmark.name || `帖子 ${topicId}`;
-                const taskNum = i - startIndex + 1;
-
-                try {
-                    onProgress?.({
-                        current: taskNum,
-                        total: bookmarks.length,
-                        title: title,
-                        stage: "start",
-                        isPaused: Exporter.isPaused,
-                    });
-                } catch (progressError) {
-                    console.warn("[LD-Notion] onProgress 回调异常:", progressError);
-                }
-
-                try {
-                    // v3.14.7 (AUD-ARCH-11 残余修复): 每项开工前重解析 apiKey——
-                    // 导出开始时捕获的 settings.apiKey 快照在 OAuth 续签后失效(getAccessToken
-                    // liveValue 优先遮蔽 Storage 新 token), 导致每项 401+续签风暴。
-                    // OAuth 用户 liveApiKey 为空 → 每项读 Storage 最新 token; 手动覆盖用户
-                    // liveApiKey 非空 → 保持其覆盖语义不变。
-                    if (!settings.liveApiKey) {
-                        settings.apiKey = NotionOAuth.getAccessToken("");
-                    }
-                    await Exporter.exportTopic(bookmark, settings, (detail) => {
-                        try {
-                            onProgress?.({
-                                current: taskNum,
-                                total: bookmarks.length,
-                                title: title,
-                                isPaused: Exporter.isPaused,
-                                ...detail,
-                            });
-                        } catch (progressError) {
-                            console.warn("[LD-Notion] onProgress 回调异常:", progressError);
-                        }
-                    });
-                    results.success.push({ topicId, title, url: `https://linux.do/t/${topicId}` });
-                } catch (error) {
-                    console.error(`[LD-Notion] 导出失败: ${title}`, error);
-                    // v3.14.17 (P0-1): 透传 ux 分类供报告区展示可行动建议(字符串 message 之外附加,兼容旧消费方)
-                    results.failed.push({ topicId, title, error: error.message, ux: error.ux || undefined });
-                    // 认证终态 fail-fast(v3.14.5):token 无效且无法续签时,
-                    // 剩余项逐个请求只会重复注定失败的 401(此前 464 项全部报
-                    // "API token is invalid")。中止批次,剩余项进 skipped 供重试。
-                    if (Exporter.isAuthTerminalError(error)) {
-                        Exporter.cancel();
-                        results.authAborted = {
-                            reason: error.message,
-                            at: completedCount + startIndex,
-                            // v3.14.12 (三模型共识): 透传 authCode 供 UI 分支文案
-                            authCode: error.authCode || "unauthorized",
-                        };
-                        return;
-                    }
-                }
-
-                completedCount++;
-                Exporter.currentIndex = completedCount + startIndex;
-                // 批量导出每 20 条周期性刷盘一次，兼顾崩溃安全与 O(N) 存储吞吐
-                if (completedCount % 20 === 0) {
-                    DedupStore.flushBatch("linuxdo");
-                }
-
-                // 请求间隔
-                if (delay > 0 && remaining.length > 0 && !Exporter.isCancelled) {
-                    await Utils.sleep(delay);
-                }
-            }
-        };
-
-        // 启动 N 个 worker（外层开启 DedupStore 批量模式避免逐条 JSON 序列化 O(N*M)）
-        const workerCount = Math.min(concurrency, bookmarks.length - startIndex);
-        const workers = [];
-        DedupStore.beginBatch("linuxdo");
         try {
+            Exporter.reset();
+            lease = await SyncLock.acquireLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE);
+            if (!lease) {
+                return {
+                    success: [],
+                    failed: [],
+                    skipped: bookmarks.slice(startIndex).map((b) => Exporter._bookmarkReportOf(b)),
+                    message: "其他标签页正在导出/同步，已跳过本次请求",
+                };
+            }
+            // isExporting 已在入口同步置位(见上), 此处不再重复设置
+            // 持有期间每 30s 续约(< 180s TTL); 续约失配(被他 tab 抢占)置 leaseLost 中止批次,
+            // 绝不双持有并发写(S1 owner 复核语义, 与 BookmarkAutoImporter CC-04 同构)
+            let leaseLost = false;
+            renewTimer = setInterval(() => {
+                // dsf P1 共识: 续约抛错必须视为失租, 否则异常逃逸且 leaseLost 永不置位
+                let renewed;
+                try {
+                    renewed = SyncLock.renewLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
+                } catch (renewError) {
+                    console.warn("[LD-Notion] 导出续约失败:", renewError);
+                    renewed = false;
+                }
+                if (!renewed) {
+                    leaseLost = true;
+                    clearInterval(renewTimer);
+                }
+            }, 30000);
+            Exporter.currentIndex = startIndex;
+            const concurrency = settings.concurrency || 1;
+            const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
+
+            // 显式任务队列，避免共享 nextIndex++ 的非原子更新风险
+            for (let i = startIndex; i < bookmarks.length; i++) remaining.push(i);
+            let completedCount = 0;
+
+            const worker = async () => {
+                // glm P1 共识(3/3): 失租中止必须在暂停循环内也生效 —— 原实现仅在暂停退出后
+                // 检查, 暂停期间失租则 worker 永困轮询、Promise.all 不返回、isExporting 永为 true
+                const abortIfLeaseLost = () => {
+                    if (!leaseLost) return false;
+                    Exporter.cancel();
+                    results.leaseLost = true;
+                    return true;
+                };
+                while (true) {
+                    // 检查暂停
+                    while (Exporter.isPaused) {
+                        await Utils.sleep(200);
+                        if (Exporter.isCancelled) return;
+                        if (abortIfLeaseLost()) return;
+                    }
+                    if (Exporter.isCancelled) return;
+
+                    // 租约被他 tab 抢占: 中止批次(剩余项入 skipped), 不与他 tab 双持有并发写
+                    if (abortIfLeaseLost()) return;
+
+                    // 取任务（shift 在单线程事件循环下是原子的）
+                    const i = remaining.shift();
+                    if (i === undefined) return;
+
+                    const bookmark = bookmarks[i];
+                    const topicId = LinuxDoAPI.resolveTopicId(bookmark);
+                    const title = bookmark.title || bookmark.fancy_title || bookmark.name || `帖子 ${topicId}`;
+                    const taskNum = i - startIndex + 1;
+
+                    try {
+                        onProgress?.({
+                            current: taskNum,
+                            total: bookmarks.length,
+                            title: title,
+                            stage: "start",
+                            isPaused: Exporter.isPaused,
+                        });
+                    } catch (progressError) {
+                        console.warn("[LD-Notion] onProgress 回调异常:", progressError);
+                    }
+
+                    try {
+                        // v3.14.7 (AUD-ARCH-11 残余修复): 每项开工前重解析 apiKey——
+                        // 导出开始时捕获的 settings.apiKey 快照在 OAuth 续签后失效(getAccessToken
+                        // liveValue 优先遮蔽 Storage 新 token), 导致每项 401+续签风暴。
+                        // OAuth 用户 liveApiKey 为空 → 每项读 Storage 最新 token; 手动覆盖用户
+                        // liveApiKey 非空 → 保持其覆盖语义不变。
+                        if (!settings.liveApiKey) {
+                            settings.apiKey = NotionOAuth.getAccessToken("");
+                        }
+                        await Exporter.exportTopic(bookmark, settings, (detail) => {
+                            try {
+                                onProgress?.({
+                                    current: taskNum,
+                                    total: bookmarks.length,
+                                    title: title,
+                                    isPaused: Exporter.isPaused,
+                                    ...detail,
+                                });
+                            } catch (progressError) {
+                                console.warn("[LD-Notion] onProgress 回调异常:", progressError);
+                            }
+                        });
+                        results.success.push({ topicId, title, url: `https://linux.do/t/${topicId}` });
+                    } catch (error) {
+                        console.error(`[LD-Notion] 导出失败: ${title}`, error);
+                        // v3.14.17 (P0-1): 透传 ux 分类供报告区展示可行动建议(字符串 message 之外附加,兼容旧消费方)
+                        results.failed.push({ topicId, title, error: error.message, ux: error.ux || undefined });
+                        // 认证终态 fail-fast(v3.14.5):token 无效且无法续签时,
+                        // 剩余项逐个请求只会重复注定失败的 401(此前 464 项全部报
+                        // "API token is invalid")。中止批次,剩余项进 skipped 供重试。
+                        if (Exporter.isAuthTerminalError(error)) {
+                            Exporter.cancel();
+                            results.authAborted = {
+                                reason: error.message,
+                                at: completedCount + startIndex,
+                                // v3.14.12 (三模型共识): 透传 authCode 供 UI 分支文案
+                                authCode: error.authCode || "unauthorized",
+                            };
+                            return;
+                        }
+                    }
+
+                    completedCount++;
+                    Exporter.currentIndex = completedCount + startIndex;
+                    // 批量导出每 20 条周期性刷盘一次，兼顾崩溃安全与 O(N) 存储吞吐
+                    if (completedCount % 20 === 0) {
+                        DedupStore.flushBatch("linuxdo");
+                    }
+
+                    // 请求间隔
+                    if (delay > 0 && remaining.length > 0 && !Exporter.isCancelled) {
+                        await Utils.sleep(delay);
+                    }
+                }
+            };
+
+            // 启动 N 个 worker（外层开启 DedupStore 批量模式避免逐条 JSON 序列化 O(N*M)）
+            const workerCount = Math.min(concurrency, bookmarks.length - startIndex);
+            const workers = [];
+            DedupStore.beginBatch("linuxdo");
+            batchStarted = true;
             for (let w = 0; w < workerCount; w++) {
                 workers.push(worker());
                 // 错开启动避免同时请求
@@ -1056,10 +1058,15 @@ const Exporter = {
             }
             await Promise.all(workers);
         } finally {
-            DedupStore.endBatch("linuxdo");
-            // worker 内 onProgress 抛错/任意异常都必须释放互斥锁, 否则自动同步永久瘫痪
-            clearInterval(renewTimer);
-            SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
+            if (batchStarted) {
+                try { DedupStore.endBatch("linuxdo"); } catch (e) { console.warn("[LD-Notion] DedupStore.endBatch 异常:", e); }
+            }
+            if (renewTimer !== null) {
+                clearInterval(renewTimer);
+            }
+            if (lease) {
+                try { SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease); } catch (e) { console.warn("[LD-Notion] releaseLease 异常:", e); }
+            }
             SyncLock.isExporting = false;
         }
 
