@@ -48,6 +48,7 @@ const UpdateChecker = {
             GM_xmlhttpRequest({
                 method: "GET",
                 url: "https://api.github.com/repos/Smith-106/LD-Notion/releases/latest",
+                anonymous: true,
                 headers: {
                     "Accept": "application/vnd.github+json",
                     "User-Agent": "LD-Notion-UserScript",
@@ -64,6 +65,11 @@ const UpdateChecker = {
                         const version = String(data.tag_name || data.name || "").replace(/^v/i, "").trim();
                         if (!version) {
                             reject(new Error("未获取到版本号"));
+                            return;
+                        }
+                        // F-14: 严格校验 SemVer，防止伪造 tag_name/name 携带钓鱼或欺骗文案注入更新提示
+                        if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.-]{1,32})?$/.test(version)) {
+                            reject(new Error("版本号格式无效"));
                             return;
                         }
                         resolve(version);

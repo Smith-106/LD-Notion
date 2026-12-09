@@ -10,29 +10,42 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-upload:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      zip_name: ${{ steps.pack.outputs.zip_name }}
 
     steps:
-      - name: Resolve target tag
+      - name: Resolve and validate target tag
         id: vars
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+            TAG="$RELEASE_TAG"
           fi
+          if ! [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Checkout target tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ steps.vars.outputs.tag }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
           cache: npm
@@ -44,8 +57,11 @@ jobs:
         run: npm run verify:delivery
 
       - name: Package extension zip
+        id: pack
+        env:
+          TAG: ${{ steps.vars.outputs.tag }}
         run: |
-          TAG="${{ steps.vars.outputs.tag }}"
+          set -euo pipefail
           VERSION="${TAG#v}"
           ZIP_NAME="LD-Notion-chrome-extension-full-${TAG}.zip"
           if [ "$TAG" = "$VERSION" ]; then
@@ -53,12 +69,36 @@ jobs:
           fi
           cd "$GITHUB_WORKSPACE"
           zip -r "$ZIP_NAME" chrome-extension-full
-          echo "zip_name=$ZIP_NAME" >> "$GITHUB_OUTPUT"
-        id: pack
+          mkdir -p release-assets
+          cp "$ZIP_NAME" release-assets/
+          cp "LinuxDo-Bookmarks-to-Notion.user.js" release-assets/
+          printf 'zip_name=%s\n' "$ZIP_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Upload asset to release
-        uses: softprops/action-gh-release@v2
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          files: ${{ steps.pack.outputs.zip_name }}
+          name: release-assets
+          path: release-assets/
+          retention-days: 1
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Upload assets to release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          files: |
+            release-assets/${{ needs.build.outputs.zip_name }}
+            release-assets/LinuxDo-Bookmarks-to-Notion.user.js
           overwrite_files: true

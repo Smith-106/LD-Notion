@@ -82,3 +82,13 @@ coverage/
 .codegraph/
 docs/.vitepress/cache/
 .pi/
+
+# Secrets & local credentials (F-33)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc

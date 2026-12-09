@@ -17,8 +17,8 @@ const USERSCRIPT_HEADER = `// ==UserScript==
 // @description  将 Linux.do 与 Notion 深度连接：AI 对话式助手管理 Notion 工作区，批量导出帖子到 Notion / Obsidian，知乎内容导出，浏览器书签导入，精细筛选，AI 自动分类与批量打标签
 // @author       基于 flobby 和 JackLiii 的作品改编
 // @license      MIT
-// @updateURL    https://raw.githubusercontent.com/Smith-106/LD-Notion/main/LinuxDo-Bookmarks-to-Notion.user.js
-// @downloadURL  https://raw.githubusercontent.com/Smith-106/LD-Notion/main/LinuxDo-Bookmarks-to-Notion.user.js
+// @updateURL    https://github.com/Smith-106/LD-Notion/releases/latest/download/LinuxDo-Bookmarks-to-Notion.user.js
+// @downloadURL  https://github.com/Smith-106/LD-Notion/releases/latest/download/LinuxDo-Bookmarks-to-Notion.user.js
 // @match        https://linux.do/*
 // @match        https://*.linux.do/*
 // @match        https://www.notion.so/*
@@ -116,43 +116,36 @@ async function build() {
     //       // [LD-NOTION-BUILD:USER_SCRIPT_BODY_END]
     //   })();
 
-    // 移除 esbuild 在 IIFE 之前添加的 "use strict";
-    // esbuild 输出第一行是 "use strict";\n，然后是 (() => {
-    bundleContent = bundleContent.replace(/^"use strict";\n/, "");
+    // 移除 esbuild 在 IIFE 之前添加的 "use strict";（兼容普通与 --minify 压缩输出）
+    const strictPrefixRe = /^"use strict";\r?\n?/;
+    if (!strictPrefixRe.test(bundleContent)) {
+        throw new Error("esbuild 输出缺少预期的 \"use strict\"; 前缀");
+    }
+    bundleContent = bundleContent.replace(strictPrefixRe, "");
 
-    // 替换 esbuild 的箭头函数 IIFE 为传统 function IIFE
-    // (() => { ... })();
-    // → (function () { ... })();
-    bundleContent = bundleContent.replace(/^\(\(\) => \{/, "(function () {");
-    bundleContent = bundleContent.replace(/\}\)\(\);\s*$/, "})();");
-
-    // 在 IIFE 开始后插入 BUILD 标记和 "use strict";
+    // 替换 esbuild 的箭头函数 IIFE 为传统 function IIFE（兼容 --minify 压缩形态）
+    const iifeStartRe = /^\(\(\)\s*=>\s*\{\r?\n?/;
+    const iifeEndRe = /\r?\n?\}\)\(\);\s*$/;
+    if (!iifeStartRe.test(bundleContent) || !iifeEndRe.test(bundleContent)) {
+        throw new Error("esbuild 输出不符合预期的箭头函数 IIFE 包装形态");
+    }
     bundleContent = bundleContent.replace(
-        /\(function \(\) \{\n/,
+        iifeStartRe,
         "(function () {\n    // [LD-NOTION-BUILD:USER_SCRIPT_BODY_START]\n    \"use strict\";\n"
     );
-
-    // 在 IIFE 结束前插入 BUILD 标记
     bundleContent = bundleContent.replace(
-        /\n\}\)\(\);\s*$/,
+        iifeEndRe,
         "\n    // [LD-NOTION-BUILD:USER_SCRIPT_BODY_END]\n})();\n"
     );
 
-    // 修正缩进：esbuild 使用 2 空格缩进，原始文件使用 4 空格缩进
-    // 为了与 build-extension.js 兼容，我们保持 esbuild 的 2 空格缩进
-    // build-extension.js 只查找 BUILD 标记，不关心缩进
-
-    // 将字符串形式的 BUILD 标记转换回注释
-    // 在 bridge 模块中，我们用字符串字面量保存标记以防止 esbuild 移除注释
-    // 现在需要将它们转换回注释格式
-    bundleContent = bundleContent.replace(
-        /var __LD_NOTION_BUILD_BOOKMARK_BRIDGE_START__ = "\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_START\]";/g,
-        "// [LD-NOTION-BUILD:BOOKMARK_BRIDGE_START]"
-    );
-    bundleContent = bundleContent.replace(
-        /var __LD_NOTION_BUILD_BOOKMARK_BRIDGE_END__ = "\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_END\]";/g,
-        "// [LD-NOTION-BUILD:BOOKMARK_BRIDGE_END]"
-    );
+    // 将字符串形式的 BUILD 标记转换回注释（兼容非压缩与 --minify 压缩形态）
+    const bridgeStartRe = /(?:var\s+)?__LD_NOTION_BUILD_BOOKMARK_BRIDGE_START__\s*=\s*"\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_START\]"[;,]?/g;
+    const bridgeEndRe = /(?:var\s+)?__LD_NOTION_BUILD_BOOKMARK_BRIDGE_END__\s*=\s*"\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_END\]"[;,]?/g;
+    if (!bridgeStartRe.test(bundleContent) || !bridgeEndRe.test(bundleContent)) {
+        throw new Error("esbuild 输出缺少 BookmarkBridge 构建锚点占位符");
+    }
+    bundleContent = bundleContent.replace(bridgeStartRe, "\n// [LD-NOTION-BUILD:BOOKMARK_BRIDGE_START]\n");
+    bundleContent = bundleContent.replace(bridgeEndRe, "\n// [LD-NOTION-BUILD:BOOKMARK_BRIDGE_END]\n");
 
     // 第三步：拼接 userscript 头 + IIFE 主体
     const finalContent = USERSCRIPT_HEADER + "\n" + bundleContent;
