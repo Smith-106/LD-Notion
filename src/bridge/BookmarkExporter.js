@@ -731,7 +731,7 @@ const BookmarkExporter = {
                 if (authAborted) {
                     const bulkSkipped = newBookmarks.length - i;
                     if (bulkSkipped > 0) {
-                        BatchTrace.record(batchTrace, { key: `bulk:${bulkSkipped}项未尝试`, action: "export", status: "skipped", reason: "认证中止整批" });
+                        BatchTrace.record(batchTrace, { key: `bulk:${bulkSkipped}项未尝试`, action: "export", status: "skipped", count: bulkSkipped, reason: "认证中止整批" });
                     }
                     skipped += bulkSkipped;
                     break;
@@ -740,11 +740,10 @@ const BookmarkExporter = {
                 await Promise.allSettled(batch.map((bm, j) => processOne(bm, i + j)));
                 // 认证终态:本批内并发项已全部收尾,中止后续批(剩余全部进 skipped)
                 if (authAborted) {
-                    // OBS-002: 未开工项未进 processOne(不逐项 record),此处补一条聚合 skipped 记录
-                    // 保证 trace.counts.skipped 与真实 skipped 一致(items 摘要用 batch 标记)。
+                    // OBS-002 & IMP-M15: 未开工项未进 processOne，聚合 skipped 传真实 count，保证 trace.counts.skipped 与真实 skipped 一致。
                     const bulkSkipped = newBookmarks.length - i - batch.length;
                     if (bulkSkipped > 0) {
-                        BatchTrace.record(batchTrace, { key: `bulk:${bulkSkipped}项未尝试`, action: "export", status: "skipped", reason: "认证中止整批" });
+                        BatchTrace.record(batchTrace, { key: `bulk:${bulkSkipped}项未尝试`, action: "export", status: "skipped", count: bulkSkipped, reason: "认证中止整批" });
                     }
                     skipped += bulkSkipped;
                     break;

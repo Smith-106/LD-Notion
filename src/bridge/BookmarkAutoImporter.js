@@ -369,7 +369,21 @@ BookmarkAutoImporter.run = async () => {
     // 泛化 AgentTrace 模式到非 AI 业务路径(GM FIFO rotate)。批级观测,与逐项 OperationLog 互补。
     // try/catch 块外声明,catch 路径也可 persist(成功/异常均落盘)。
     const { BatchTrace } = require("../security");
-    let batchTrace = null;
+    // IMP-M15: 提前初始化 batchTrace 与累计计数，确保前置建库/加载异常时也落盘 trace 并保留已有进度计数
+    const batchTrace = BatchTrace.create({
+        operation: "bookmark-auto-sync",
+        source: "bookmark-auto-sync",
+        actor: "system",
+        itemTotal: 0,
+    });
+    let created = 0;
+    let updated = 0;
+    let archived = 0;
+    let unchanged = 0;
+    let failed = 0;
+    const failedErrors = [];
+    // v3.14.17 (P0-4): 权限不足跳过独立计数——与 failed 区分,聚合提示而非静默丢弃
+    let deniedCount = 0;
 
     try {
         SyncState.updateBookmarkState({
@@ -413,21 +427,7 @@ BookmarkAutoImporter.run = async () => {
         const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
         const enrichContext = { aiUsedCount: 0, aiMaxItems: 20 };
 
-        batchTrace = BatchTrace.create({
-            operation: "bookmark-auto-sync",
-            source: "bookmark-auto-sync",
-            actor: "system",
-            itemTotal: currentBookmarks.length,
-        });
-
-        let created = 0;
-        let updated = 0;
-        let archived = 0;
-        let unchanged = 0;
-        let failed = 0;
-        const failedErrors = [];
-        // v3.14.17 (P0-4): 权限不足跳过独立计数——与 failed 区分,聚合提示而非静默丢弃
-        let deniedCount = 0;
+        batchTrace.itemTotal = currentBookmarks.length;
 
         // 分批并发处理（每批 3 个，避免 Notion API 速率限制）
         const CONCURRENCY = 3;
@@ -795,16 +795,20 @@ BookmarkAutoImporter.run = async () => {
         }
     } catch (error) {
         console.error("[LD-Notion] 浏览器书签自动同步出错:", error);
-        // ISS-20260728-018 (OBS-002): 异常路径批量 trace 也落盘(若已 create)
+        // ISS-20260728-018 (OBS-002) & IMP-M15: 异常路径同样落盘 trace 并透传已累计计数
         if (batchTrace) {
             BatchTrace.recordError(batchTrace, error);
-            BatchTrace.persist(batchTrace, "failed");
+            BatchTrace.persist(batchTrace, "failed", {
+                created, updated, archived, unchanged, failed, denied: deniedCount,
+            });
         }
         SyncState.updateBookmarkState({
             lastAttemptAt: attemptAt,
             lastOutcome: "error",
             lastError: error?.message || String(error),
-            lastStats: {},
+            lastStats: (created || updated || archived || unchanged || failed || deniedCount)
+                ? { created, updated, archived, unchanged, failed, denied: deniedCount }
+                : {},
         });
         // v3.14.13 (三模型共识): 按 authCode 分支——用户看到裸 401 文案无法区分场景
         const authCode = String(error?.authCode || "").toLowerCase();

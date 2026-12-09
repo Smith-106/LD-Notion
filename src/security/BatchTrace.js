@@ -86,8 +86,10 @@ const BatchTrace = {
     record(trace, item = {}) {
         if (!trace) return;
         // 计数桶: 无对应 count 名时按 action:status 兜底,保证任意 action/status 组合可观测
+        // IMP-M15: 支持聚合条目的显式 count（默认 1），使 authAborted 整批跳过的 trace.counts.skipped 与真实未尝试数对齐
         const bucket = item.status || "unknown";
-        trace.counts[bucket] = (trace.counts[bucket] || 0) + 1;
+        const delta = Number.isInteger(item.count) && item.count > 0 ? item.count : 1;
+        trace.counts[bucket] = (trace.counts[bucket] || 0) + delta;
         if (trace.items.length >= this.MAX_ITEMS) return; // 超出仅计数
         const entry = {
             key: String(item.key ?? "").slice(0, 200),
