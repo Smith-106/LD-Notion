@@ -9336,7 +9336,7 @@ ${partNumber}\r
         // 阻断嵌套方括号、跨行目标、引用式图片及 !![x](a)(url) 二次拼接复活。
         sanitizeAIMarkdown: (markdown) => {
           if (typeof markdown !== "string" || !markdown) return String(markdown ?? "");
-          const sanitizePlainLabel = (raw) => String(raw || "").replace(/[\[\]!]/g, "").replace(/\s+/g, " ").trim();
+          const sanitizePlainLabel = (raw) => String(raw || "").replace(/[\[\]!<>]/g, "").replace(/\s+/g, " ").trim();
           const formatFilteredImage = (rawAlt) => {
             const label = sanitizePlainLabel(rawAlt);
             return label ? `\uFF08\u56FE\u7247\u5DF2\u8FC7\u6EE4\uFF1A${label}\uFF09` : "\uFF08\u56FE\u7247\u5DF2\u8FC7\u6EE4\uFF09";
@@ -9353,13 +9353,15 @@ ${partNumber}\r
                 let ticks = 1;
                 while (i + ticks < text.length && text[i + ticks] === "`") ticks++;
                 const marker = "`".repeat(ticks);
+                const lineEnd = text.indexOf("\n", i + ticks);
+                const limit = lineEnd === -1 ? text.length : lineEnd;
                 let searchFrom = i + ticks;
                 let closeIdx = -1;
-                while (searchFrom < text.length) {
+                while (searchFrom < limit) {
                   const hit = text.indexOf(marker, searchFrom);
-                  if (hit === -1) break;
+                  if (hit === -1 || hit + ticks > limit) break;
                   const beforeOk = hit === 0 || text[hit - 1] !== "`";
-                  const afterOk = hit + ticks >= text.length || text[hit + ticks] !== "`";
+                  const afterOk = hit + ticks >= limit || text[hit + ticks] !== "`";
                   if (beforeOk && afterOk) {
                     closeIdx = hit;
                     break;
@@ -9389,15 +9391,13 @@ ${partNumber}\r
           };
           const normalizeRefKey = (raw) => String(raw || "").trim().replace(/\s+/g, " ").toLowerCase();
           const sanitizeChunk = (text, imageRefs2, linkRefs2, depth = 0) => {
-            if (!text || depth > 4) return text;
+            if (!text) return text;
+            if (depth > 8) return "\uFF08\u6DF1\u5C42\u5D4C\u5957\u5DF2\u8FC7\u6EE4\uFF09";
             const codeSpans = findCodeSpans(text);
             const codeStartMap = /* @__PURE__ */ new Map();
             for (const [s, e] of codeSpans) codeStartMap.set(s, e);
             const bracketMatch = /* @__PURE__ */ new Map();
             const bracketStack = [];
-            const parenMatch = /* @__PURE__ */ new Map();
-            const parenStack = [];
-            let inAngleInParen = false;
             for (let i2 = 0; i2 < text.length; ) {
               const spanEnd = codeStartMap.get(i2);
               if (spanEnd !== void 0) {
@@ -9409,12 +9409,24 @@ ${partNumber}\r
                 i2 += 2;
                 continue;
               }
-              if (ch === "\n") inAngleInParen = false;
               if (ch === "[") {
                 bracketStack.push(i2);
               } else if (ch === "]" && bracketStack.length > 0) {
                 bracketMatch.set(bracketStack.pop(), i2);
-              } else if (ch === "<" && parenStack.length > 0 && !inAngleInParen) {
+              }
+              i2++;
+            }
+            const parenMatch = /* @__PURE__ */ new Map();
+            const parenStack = [];
+            let inAngleInParen = false;
+            for (let i2 = 0; i2 < text.length; i2++) {
+              const ch = text[i2];
+              if (ch === "\\" && i2 + 1 < text.length) {
+                i2++;
+                continue;
+              }
+              if (ch === "\n") inAngleInParen = false;
+              if (ch === "<" && parenStack.length > 0 && !inAngleInParen && (i2 === 0 || /[\s(]/.test(text[i2 - 1]))) {
                 inAngleInParen = true;
               } else if (ch === ">" && inAngleInParen) {
                 inAngleInParen = false;
@@ -9425,7 +9437,6 @@ ${partNumber}\r
                   parenMatch.set(parenStack.pop(), i2);
                 }
               }
-              i2++;
             }
             let out = "";
             let i = 0;
@@ -9584,18 +9595,22 @@ ${partNumber}\r
             }
           };
           for (let i = 0; i < lines.length; i++) {
-            const trimmed = lines[i].trimStart();
-            const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+            const fenceMatch = lines[i].match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
             if (fenceMatch) {
               const ch = fenceMatch[1][0];
               const len = fenceMatch[1].length;
+              const rest = fenceMatch[2] || "";
               if (!fence) {
+                if (ch === "`" && rest.includes("`")) {
+                  curLines.push(lines[i]);
+                  continue;
+                }
                 flushSegment();
                 fence = { ch, len };
                 curIsFence = true;
                 curLines.push(lines[i]);
                 continue;
-              } else if (fence.ch === ch && len >= fence.len && trimmed.slice(len).trim() === "") {
+              } else if (fence.ch === ch && len >= fence.len && /^[ \t]*$/.test(rest)) {
                 curLines.push(lines[i]);
                 flushSegment();
                 fence = null;

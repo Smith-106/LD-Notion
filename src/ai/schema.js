@@ -305,7 +305,7 @@ const AISchema = {
         if (typeof markdown !== "string" || !markdown) return String(markdown ?? "");
 
         const sanitizePlainLabel = (raw) => String(raw || "")
-            .replace(/[\[\]!]/g, "")
+            .replace(/[\[\]!<>]/g, "")
             .replace(/\s+/g, " ")
             .trim();
 
@@ -326,13 +326,17 @@ const AISchema = {
                     let ticks = 1;
                     while (i + ticks < text.length && text[i + ticks] === "`") ticks++;
                     const marker = "`".repeat(ticks);
+                    // 安全边界：行内代码跨度仅限单行内配对（多行代码由外层 CommonMark §4.5 围栏保护），
+                    // 阻断攻击者用跨行反引号配对吞并中间段落的恶意图片/链接逃逸消毒
+                    const lineEnd = text.indexOf("\n", i + ticks);
+                    const limit = lineEnd === -1 ? text.length : lineEnd;
                     let searchFrom = i + ticks;
                     let closeIdx = -1;
-                    while (searchFrom < text.length) {
+                    while (searchFrom < limit) {
                         const hit = text.indexOf(marker, searchFrom);
-                        if (hit === -1) break;
+                        if (hit === -1 || hit + ticks > limit) break;
                         const beforeOk = hit === 0 || text[hit - 1] !== "`";
-                        const afterOk = hit + ticks >= text.length || text[hit + ticks] !== "`";
+                        const afterOk = hit + ticks >= limit || text[hit + ticks] !== "`";
                         if (beforeOk && afterOk) {
                             closeIdx = hit;
                             break;
@@ -365,28 +369,38 @@ const AISchema = {
         const normalizeRefKey = (raw) => String(raw || "").trim().replace(/\s+/g, " ").toLowerCase();
 
         const sanitizeChunk = (text, imageRefs, linkRefs, depth = 0) => {
-            if (!text || depth > 4) return text;
+            if (!text) return text;
+            // fail-closed: 超出递归层数上限时剥离整段深层嵌套，绝不原样放行未消毒文本
+            if (depth > 8) return "（深层嵌套已过滤）";
             const codeSpans = findCodeSpans(text);
             const codeStartMap = new Map();
             for (const [s, e] of codeSpans) codeStartMap.set(s, e);
 
-            // 单遍栈预计算 `[` -> `]` 与 `(` -> `)` 匹配表（严格 O(N)，阻断未闭合括号二次退化）
+            // 单遍栈预计算 `[` -> `]`（跳过行内代码跨度）与 `(` -> `)`（严格 O(N)，且不应用 codeStartMap：
+            // CommonMark §6.5 规定链接目标 `(...)` 内不解析反引号代码跨度，防目标内反引号吞并闭合 `)`）
             const bracketMatch = new Map();
             const bracketStack = [];
-            const parenMatch = new Map();
-            const parenStack = [];
-            let inAngleInParen = false;
             for (let i = 0; i < text.length; ) {
                 const spanEnd = codeStartMap.get(i);
                 if (spanEnd !== undefined) { i = spanEnd; continue; }
                 const ch = text[i];
                 if (ch === "\\" && i + 1 < text.length) { i += 2; continue; }
-                if (ch === "\n") inAngleInParen = false;
                 if (ch === "[") {
                     bracketStack.push(i);
                 } else if (ch === "]" && bracketStack.length > 0) {
                     bracketMatch.set(bracketStack.pop(), i);
-                } else if (ch === "<" && parenStack.length > 0 && !inAngleInParen) {
+                }
+                i++;
+            }
+
+            const parenMatch = new Map();
+            const parenStack = [];
+            let inAngleInParen = false;
+            for (let i = 0; i < text.length; i++) {
+                const ch = text[i];
+                if (ch === "\\" && i + 1 < text.length) { i++; continue; }
+                if (ch === "\n") inAngleInParen = false;
+                if (ch === "<" && parenStack.length > 0 && !inAngleInParen && (i === 0 || /[\s(]/.test(text[i - 1]))) {
                     inAngleInParen = true;
                 } else if (ch === ">" && inAngleInParen) {
                     inAngleInParen = false;
@@ -397,7 +411,6 @@ const AISchema = {
                         parenMatch.set(parenStack.pop(), i);
                     }
                 }
-                i++;
             }
 
             let out = "";
@@ -571,18 +584,23 @@ const AISchema = {
             }
         };
         for (let i = 0; i < lines.length; i++) {
-            const trimmed = lines[i].trimStart();
-            const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+            // CommonMark §4.5: 围栏仅允许 0-3 个前导空格，且反引号围栏的 info string 禁止包含反引号
+            const fenceMatch = lines[i].match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
             if (fenceMatch) {
                 const ch = fenceMatch[1][0];
                 const len = fenceMatch[1].length;
+                const rest = fenceMatch[2] || "";
                 if (!fence) {
+                    if (ch === "`" && rest.includes("`")) {
+                        curLines.push(lines[i]);
+                        continue;
+                    }
                     flushSegment();
                     fence = { ch, len };
                     curIsFence = true;
                     curLines.push(lines[i]);
                     continue;
-                } else if (fence.ch === ch && len >= fence.len && trimmed.slice(len).trim() === "") {
+                } else if (fence.ch === ch && len >= fence.len && /^[ \t]*$/.test(rest)) {
                     curLines.push(lines[i]);
                     flushSegment();
                     fence = null;

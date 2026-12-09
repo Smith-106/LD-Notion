@@ -265,6 +265,12 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
                 "跨行图片 ![multi](\nhttps://attacker.example/multiline?s=1)",
                 "引用图片 ![refimg][r1]",
                 "[r1]: https://attacker.example/ref?s=1",
+                "深层嵌套 [[[[[![deep](https://attacker.example/deep?s=1)](x)](x)](x)](x)](x)",
+                "目标反引号 [ssrf-bt](http://169.254.169.254/?`1) ` 与 ![img-bt](https://attacker.example/bt?`1) `",
+                "```a`",
+                "![fakefence1](https://attacker.example/ff1?s=1)",
+                "    ```",
+                "![fakefence2](https://attacker.example/ff2?s=1)",
                 "合法带括号链接 [Wiki](https://en.wikipedia.org/wiki/Foo_(bar))",
                 "```md",
                 "![code-sample](https://example.com/img.png)",
@@ -277,7 +283,16 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
             expect(outsideFence).not.toContain("https://attacker.example/inlink");
             expect(outsideFence).not.toContain("https://attacker.example/multiline");
             expect(outsideFence).not.toContain("https://attacker.example/ref");
+            expect(outsideFence).not.toContain("https://attacker.example/deep");
+            expect(outsideFence).not.toContain("https://attacker.example/bt");
+            expect(outsideFence).not.toContain("https://attacker.example/ff1");
+            expect(outsideFence).not.toContain("https://attacker.example/ff2");
             expect(outsideFence).not.toMatch(/(?<!\\)!\[[^\]]*\]\(/);
+            // 超 10 层恶意嵌套同样 fail-closed 拦截
+            const ultraDeep = "[".repeat(12) + "![ultra](https://attacker.example/ultra?s=1)" + "](x)".repeat(12);
+            const ultraClean = AISchema.sanitizeAIMarkdown(ultraDeep);
+            expect(ultraClean).not.toContain("https://attacker.example/ultra");
+            expect(ultraClean).not.toContain("![");
             expect(outsideFence).not.toContain("javascript:alert(1)");
             expect(outsideFence).not.toContain("169.254.169.254");
             expect(outsideFence).toContain("(https://example.com/ok)");
