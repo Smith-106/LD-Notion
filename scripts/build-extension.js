@@ -840,11 +840,23 @@ document.addEventListener("DOMContentLoaded", async () => {
         bookmarkStatus.textContent = "\u4e0d\u53ef\u7528";
     }
 
+    // IMP-L01: 使用严格 URL 解析校验 linux.do 域名，避免 evil.com?q=linux.do 或 http://linux.do.evil.com 绕过
+    function isLinuxDoUrl(rawUrl) {
+        if (!rawUrl || typeof rawUrl !== "string") return false;
+        try {
+            const parsed = new URL(rawUrl);
+            const host = parsed.hostname.toLowerCase();
+            return parsed.protocol === "https:" && (host === "linux.do" || host.endsWith(".linux.do"));
+        } catch (_) {
+            return false;
+        }
+    }
+
     // 导入书签按钮 — 打开 Linux.do 收藏页面并通知 content script
     document.getElementById("import-bookmarks").addEventListener("click", () => {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             const tab = tabs[0];
-            if (tab && tab.url && tab.url.includes("linux.do")) {
+            if (tab && isLinuxDoUrl(tab.url)) {
                 // 当前在 linux.do，直接发消息
                 chrome.tabs.sendMessage(tab.id, { type: "LD_NOTION_IMPORT_BOOKMARKS" });
                 window.close();
@@ -871,7 +883,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 });
             };
 
-            if (tab && tab.url && tab.url.includes("linux.do")) {
+            if (tab && isLinuxDoUrl(tab.url)) {
                 openAndSetSource(tab.id);
             } else {
                 chrome.tabs.create({ url: "https://linux.do" }, (newTab) => {
@@ -935,8 +947,8 @@ const GM_info = {
 // Storage 垫片 — 同步封装异步 chrome.storage.local
 // 因为原脚本使用同步 GM_getValue/GM_setValue，
 // 我们使用一个内存缓存 + 异步回写的策略
-const _gmStorage = {};
-const _pendingWrites = {};
+const _gmStorage = Object.create(null);
+const _pendingWrites = Object.create(null);
 let _writeFlushScheduled = false;
 const _localWriteEchoes = Object.create(null);
 const _LOCAL_ECHO_TTL_MS = 2000;
@@ -1033,7 +1045,7 @@ function _gmInitStorage() {
 }
 
 function GM_getValue(key, defaultValue) {
-    if (key in _gmStorage) return _gmStorage[key];
+    if (Object.prototype.hasOwnProperty.call(_gmStorage, key)) return _gmStorage[key];
     return defaultValue;
 }
 
@@ -1364,16 +1376,24 @@ ${GENERATED_SECTION_MARKERS.bookmarkEventBridgeEnd}
 // Popup 消息监听 — 接收来自 popup.js 的快捷操作指令
 ${GENERATED_SECTION_MARKERS.popupMessageBridgeStart}
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    const dispatchTrusted = (event) => {
+        globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
+        try {
+            window.dispatchEvent(event);
+        } finally {
+            globalThis.__LD_NOTION_POPUP_TRUSTED__ = false;
+        }
+    };
     if (message.type === "LD_NOTION_IMPORT_BOOKMARKS") {
         // 触发书签导入（模拟点击 AI 对话中的书签导入）
         const event = new CustomEvent("ld-notion-popup-action", { detail: { action: "import-bookmarks" } });
-        window.dispatchEvent(event);
+        dispatchTrusted(event);
         sendResponse({ ok: true });
     } else if (message.type === "LD_NOTION_SET_BOOKMARK_SOURCE") {
         const event = new CustomEvent("ld-notion-popup-action", {
             detail: { action: "set-bookmark-source", source: message.source || "linuxdo" }
         });
-        window.dispatchEvent(event);
+        dispatchTrusted(event);
         sendResponse({ ok: true });
     }
 });

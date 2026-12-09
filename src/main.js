@@ -44,8 +44,18 @@ try {
     NotionOAuth.captureCallbackSnapshot();
 } catch (_) { /* 快照失败不阻断启动 */ }
 
-// 监听扩展 Popup 快捷操作（仅在 Chrome 扩展版中生效）
+// 监听扩展 Popup 快捷操作（仅在 Chrome 扩展版孤立世界可信派发且位于 https://linux.do 时生效）
 window.addEventListener("ld-notion-popup-action", (event) => {
+    if (globalThis.__LD_NOTION_POPUP_TRUSTED__ !== true) return;
+    let isLinuxDo = false;
+    try {
+        const u = new URL(String(window.location?.href || ""));
+        const host = u.hostname.toLowerCase();
+        isLinuxDo = u.protocol === "https:" && (host === "linux.do" || host.endsWith(".linux.do"));
+    } catch (_) {
+        isLinuxDo = false;
+    }
+    if (!isLinuxDo) return;
     const { action } = event.detail || {};
 
     if (action === "set-bookmark-source") {
