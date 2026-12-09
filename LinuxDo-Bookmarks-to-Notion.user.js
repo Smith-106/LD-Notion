@@ -343,6 +343,8 @@
         // Audio
         "aac",
         "adts",
+        "aiff",
+        "flac",
         "mid",
         "midi",
         "mp3",
@@ -352,12 +354,17 @@
         "mp4",
         "oga",
         "ogg",
+        "opus",
         "wav",
+        "weba",
         "wma",
-        // Document
+        // Document & Archive (排除可执行/脚本扩展名如 js/exe/dll/so/bat/ps1/sh)
         "pdf",
         "txt",
+        "md",
+        "csv",
         "json",
+        "xml",
         "doc",
         "dot",
         "docx",
@@ -373,9 +380,17 @@
         "ppa",
         "pptx",
         "potx",
+        "zip",
+        "rar",
+        "7z",
+        "tar",
+        "gz",
         // Image
+        "avif",
+        "bmp",
         "gif",
         "heic",
+        "heif",
         "jpeg",
         "jpg",
         "png",
@@ -385,6 +400,7 @@
         "webp",
         "ico",
         // Video
+        "3gp",
         "amv",
         "asf",
         "wmv",
@@ -395,6 +411,8 @@
         "m4v",
         "mp4",
         "mkv",
+        "mpg",
+        "ogv",
         "webm",
         "mov",
         "qt",
@@ -404,6 +422,8 @@
         // Audio
         aac: "audio/aac",
         adts: "audio/aac",
+        aiff: "audio/aiff",
+        flac: "audio/flac",
         mid: "audio/midi",
         midi: "audio/midi",
         mp3: "audio/mpeg",
@@ -412,12 +432,17 @@
         m4b: "audio/mp4",
         oga: "audio/ogg",
         ogg: "audio/ogg",
+        opus: "audio/opus",
         wav: "audio/wav",
+        weba: "audio/webm",
         wma: "audio/x-ms-wma",
-        // Document
+        // Document & Archive
         pdf: "application/pdf",
         txt: "text/plain",
+        md: "text/markdown",
+        csv: "text/csv",
         json: "application/json",
+        xml: "application/xml",
         doc: "application/msword",
         dot: "application/msword",
         docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -433,9 +458,17 @@
         ppa: "application/vnd.ms-powerpoint",
         pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         potx: "application/vnd.openxmlformats-officedocument.presentationml.template",
+        zip: "application/zip",
+        rar: "application/vnd.rar",
+        "7z": "application/x-7z-compressed",
+        tar: "application/x-tar",
+        gz: "application/gzip",
         // Image
+        avif: "image/avif",
+        bmp: "image/bmp",
         gif: "image/gif",
         heic: "image/heic",
+        heif: "image/heif",
         jpeg: "image/jpeg",
         jpg: "image/jpeg",
         png: "image/png",
@@ -445,6 +478,7 @@
         webp: "image/webp",
         ico: "image/vnd.microsoft.icon",
         // Video
+        "3gp": "video/3gpp",
         amv: "video/x-amv",
         asf: "video/x-ms-asf",
         wmv: "video/x-ms-asf",
@@ -454,6 +488,8 @@
         m4v: "video/mp4",
         mp4: "video/mp4",
         mkv: "video/mp4",
+        mpg: "video/mpeg",
+        ogv: "video/ogg",
         webm: "video/webm",
         mov: "video/quicktime",
         qt: "video/quicktime",
@@ -462,6 +498,8 @@
       var FILE_TYPE_CATEGORY2 = Object.freeze({
         aac: "audio",
         adts: "audio",
+        aiff: "audio",
+        flac: "audio",
         mid: "audio",
         midi: "audio",
         mp3: "audio",
@@ -470,11 +508,16 @@
         m4b: "audio",
         oga: "audio",
         ogg: "audio",
+        opus: "audio",
         wav: "audio",
+        weba: "audio",
         wma: "audio",
         pdf: "file",
         txt: "file",
+        md: "file",
+        csv: "file",
         json: "file",
+        xml: "file",
         doc: "file",
         dot: "file",
         docx: "file",
@@ -490,8 +533,16 @@
         ppa: "file",
         pptx: "file",
         potx: "file",
+        zip: "file",
+        rar: "file",
+        "7z": "file",
+        tar: "file",
+        gz: "file",
+        avif: "image",
+        bmp: "image",
         gif: "image",
         heic: "image",
+        heif: "image",
         jpeg: "image",
         jpg: "image",
         png: "image",
@@ -500,6 +551,7 @@
         tiff: "image",
         webp: "image",
         ico: "image",
+        "3gp": "video",
         amv: "video",
         asf: "video",
         wmv: "video",
@@ -510,12 +562,14 @@
         m4v: "video",
         mp4: "video",
         mkv: "video",
+        mpg: "video",
+        ogv: "video",
         webm: "video",
         mov: "video",
         qt: "video",
         mpeg: "video"
       });
-      var SUPPORTED_IMAGE_TYPES2 = /* @__PURE__ */ new Set(["gif", "heic", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "ico"]);
+      var SUPPORTED_IMAGE_TYPES2 = /* @__PURE__ */ new Set(["avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "ico"]);
       var MULTI_PART_THRESHOLD2 = 20 * 1024 * 1024;
       function isSupportedFileType2(ext) {
         return SUPPORTED_FILE_TYPES2.has((ext || "").toLowerCase());
@@ -549,6 +603,170 @@
         getFileCategory: getFileCategory2,
         MSG: MSG2
       };
+    }
+  });
+
+  // src/utils/sha256.js
+  var require_sha256 = __commonJS({
+    "src/utils/sha256.js"(exports, module) {
+      "use strict";
+      var SHA256_K = new Uint32Array([
+        1116352408,
+        1899447441,
+        3049323471,
+        3921009573,
+        961987163,
+        1508970993,
+        2453635748,
+        2870763221,
+        3624381080,
+        310598401,
+        607225278,
+        1426881987,
+        1925078388,
+        2162078206,
+        2614888103,
+        3248222580,
+        3835390401,
+        4022224774,
+        264347078,
+        604807628,
+        770255983,
+        1249150122,
+        1555081692,
+        1996064986,
+        2554220882,
+        2821834349,
+        2952996808,
+        3210313671,
+        3336571891,
+        3584528711,
+        113926993,
+        338241895,
+        666307205,
+        773529912,
+        1294757372,
+        1396182291,
+        1695183700,
+        1986661051,
+        2177026350,
+        2456956037,
+        2730485921,
+        2820302411,
+        3259730800,
+        3345764771,
+        3516065817,
+        3600352804,
+        4094571909,
+        275423344,
+        430227734,
+        506948616,
+        659060556,
+        883997877,
+        958139571,
+        1322822218,
+        1537002063,
+        1747873779,
+        1955562222,
+        2024104815,
+        2227730452,
+        2361852424,
+        2428436474,
+        2756734187,
+        3204031479,
+        3329325298
+      ]);
+      function _utf8Bytes(str) {
+        const out = [];
+        for (let i = 0; i < str.length; i++) {
+          let code = str.charCodeAt(i);
+          if (code < 128) {
+            out.push(code);
+          } else if (code < 2048) {
+            out.push(192 | code >> 6, 128 | code & 63);
+          } else if (code >= 55296 && code <= 56319) {
+            const low = i + 1 < str.length ? str.charCodeAt(i + 1) : -1;
+            if (low >= 56320 && low <= 57343) {
+              code = 65536 + (code - 55296 << 10) + (low - 56320);
+              out.push(240 | code >> 18, 128 | code >> 12 & 63, 128 | code >> 6 & 63, 128 | code & 63);
+              i++;
+            } else {
+              out.push(239, 191, 189);
+            }
+          } else if (code >= 56320 && code <= 57343) {
+            out.push(239, 191, 189);
+          } else if (code >= 65536) {
+            out.push(240 | code >> 18, 128 | code >> 12 & 63, 128 | code >> 6 & 63, 128 | code & 63);
+          } else {
+            out.push(224 | code >> 12, 128 | code >> 6 & 63, 128 | code & 63);
+          }
+        }
+        return out;
+      }
+      function _sha256Rounds(blockBytes, state) {
+        const w = new Uint32Array(64);
+        for (let i = 0; i < 16; i++) {
+          w[i] = blockBytes[i * 4] << 24 | blockBytes[i * 4 + 1] << 16 | blockBytes[i * 4 + 2] << 8 | blockBytes[i * 4 + 3];
+        }
+        for (let i = 16; i < 64; i++) {
+          const s0 = (w[i - 15] >>> 7 | w[i - 15] << 25) ^ (w[i - 15] >>> 18 | w[i - 15] << 14) ^ w[i - 15] >>> 3;
+          const s1 = (w[i - 2] >>> 17 | w[i - 2] << 15) ^ (w[i - 2] >>> 19 | w[i - 2] << 13) ^ w[i - 2] >>> 10;
+          w[i] = w[i - 16] + s0 + w[i - 7] + s1 | 0;
+        }
+        let a, b, c, d, e, f, g, h, a0, b0, c0, d0, e0, f0, g0, h0;
+        if (state) {
+          [a0, b0, c0, d0, e0, f0, g0, h0] = state;
+        } else {
+          a0 = 1779033703;
+          b0 = 3144134277;
+          c0 = 1013904242;
+          d0 = 2773480762;
+          e0 = 1359893119;
+          f0 = 2600822924;
+          g0 = 528734635;
+          h0 = 1541459225;
+        }
+        a = a0;
+        b = b0;
+        c = c0;
+        d = d0;
+        e = e0;
+        f = f0;
+        g = g0;
+        h = h0;
+        for (let i = 0; i < 64; i++) {
+          const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+          const ch = e & f ^ ~e & g;
+          const temp1 = h + S1 + ch + SHA256_K[i] + w[i] | 0;
+          const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+          const maj = a & b ^ a & c ^ b & c;
+          const temp2 = S0 + maj | 0;
+          h = g;
+          g = f;
+          f = e;
+          e = d + temp1 | 0;
+          d = c;
+          c = b;
+          b = a;
+          a = temp1 + temp2 | 0;
+        }
+        return [a + a0 | 0, b + b0 | 0, c + c0 | 0, d + d0 | 0, e + e0 | 0, f + f0 | 0, g + g0 | 0, h + h0 | 0];
+      }
+      function sha256HexSync(str) {
+        const bytes = _utf8Bytes(String(str ?? ""));
+        const bitLen = bytes.length * 8;
+        const padded = bytes.slice();
+        padded.push(128);
+        while (padded.length % 64 !== 56) padded.push(0);
+        padded.push(0, 0, 0, 0, bitLen >>> 24 & 255, bitLen >>> 16 & 255, bitLen >>> 8 & 255, bitLen & 255);
+        let state = null;
+        for (let off = 0; off < padded.length; off += 64) {
+          state = _sha256Rounds(padded.slice(off, off + 64), state);
+        }
+        const hex = (n) => (n >>> 0).toString(16).padStart(8, "0");
+        return state.map(hex).join("");
+      }
+      module.exports = { sha256HexSync };
     }
   });
 
@@ -746,9 +964,12 @@
           this._cache = parsed;
           return parsed;
         },
-        _save(state) {
+        _save(state, opts = {}) {
           this._cache = state;
           this._dirty = true;
+          if (!opts || opts.silent !== true) {
+            this._emitOnFlush = true;
+          }
           if (this._saveTimerId || this._savePending) return;
           const flush = () => {
             this._saveTimerId = null;
@@ -768,16 +989,21 @@
           this._saveTimerId = null;
           this._savePending = false;
           if (!this._dirty) return;
+          const shouldEmit = this._emitOnFlush !== false;
           this._dirty = false;
+          this._emitOnFlush = false;
           if (!this._cache) return;
           try {
             _setRaw(CONFIG2.STORAGE_KEYS.AUTO_SYNC_STATE, JSON.stringify(this._cache));
           } catch (error) {
             this._dirty = true;
+            if (shouldEmit) this._emitOnFlush = true;
             console.warn("[LD-Notion] \u540C\u6B65\u72B6\u6001\u5199\u5165\u5931\u8D25, \u5DF2\u4FDD\u7559\u5F85\u5199\u72B6\u6001:", error);
             return;
           }
-          emit("storage:state-committed", { kind: "watermark" });
+          if (shouldEmit) {
+            emit("storage:state-committed", { kind: "watermark" });
+          }
         },
         /**
          * 强制立即写入 (用于 sync 结束后等关键节点)
@@ -855,10 +1081,13 @@
           const stamps = state.settingsStamps;
           return stamps && typeof stamps === "object" ? stamps : {};
         },
-        setSettingsStamps(stamps) {
+        setSettingsStamps(stamps, opts = {}) {
           const state = this._load();
-          state.settingsStamps = stamps && typeof stamps === "object" ? stamps : {};
-          this._save(state);
+          const next = stamps && typeof stamps === "object" ? stamps : {};
+          const prev = state.settingsStamps && typeof state.settingsStamps === "object" ? state.settingsStamps : {};
+          if (JSON.stringify(prev) === JSON.stringify(next)) return;
+          state.settingsStamps = next;
+          this._save(state, opts);
         },
         buildWatermark(items = [], getTime, getId) {
           if (!Array.isArray(items) || items.length === 0) return null;
@@ -959,170 +1188,6 @@
     }
   });
 
-  // src/utils/sha256.js
-  var require_sha256 = __commonJS({
-    "src/utils/sha256.js"(exports, module) {
-      "use strict";
-      var SHA256_K = new Uint32Array([
-        1116352408,
-        1899447441,
-        3049323471,
-        3921009573,
-        961987163,
-        1508970993,
-        2453635748,
-        2870763221,
-        3624381080,
-        310598401,
-        607225278,
-        1426881987,
-        1925078388,
-        2162078206,
-        2614888103,
-        3248222580,
-        3835390401,
-        4022224774,
-        264347078,
-        604807628,
-        770255983,
-        1249150122,
-        1555081692,
-        1996064986,
-        2554220882,
-        2821834349,
-        2952996808,
-        3210313671,
-        3336571891,
-        3584528711,
-        113926993,
-        338241895,
-        666307205,
-        773529912,
-        1294757372,
-        1396182291,
-        1695183700,
-        1986661051,
-        2177026350,
-        2456956037,
-        2730485921,
-        2820302411,
-        3259730800,
-        3345764771,
-        3516065817,
-        3600352804,
-        4094571909,
-        275423344,
-        430227734,
-        506948616,
-        659060556,
-        883997877,
-        958139571,
-        1322822218,
-        1537002063,
-        1747873779,
-        1955562222,
-        2024104815,
-        2227730452,
-        2361852424,
-        2428436474,
-        2756734187,
-        3204031479,
-        3329325298
-      ]);
-      function _utf8Bytes(str) {
-        const out = [];
-        for (let i = 0; i < str.length; i++) {
-          let code = str.charCodeAt(i);
-          if (code < 128) {
-            out.push(code);
-          } else if (code < 2048) {
-            out.push(192 | code >> 6, 128 | code & 63);
-          } else if (code >= 55296 && code <= 56319) {
-            const low = i + 1 < str.length ? str.charCodeAt(i + 1) : -1;
-            if (low >= 56320 && low <= 57343) {
-              code = 65536 + (code - 55296 << 10) + (low - 56320);
-              out.push(240 | code >> 18, 128 | code >> 12 & 63, 128 | code >> 6 & 63, 128 | code & 63);
-              i++;
-            } else {
-              out.push(239, 191, 189);
-            }
-          } else if (code >= 56320 && code <= 57343) {
-            out.push(239, 191, 189);
-          } else if (code >= 65536) {
-            out.push(240 | code >> 18, 128 | code >> 12 & 63, 128 | code >> 6 & 63, 128 | code & 63);
-          } else {
-            out.push(224 | code >> 12, 128 | code >> 6 & 63, 128 | code & 63);
-          }
-        }
-        return out;
-      }
-      function _sha256Rounds(blockBytes, state) {
-        const w = new Uint32Array(64);
-        for (let i = 0; i < 16; i++) {
-          w[i] = blockBytes[i * 4] << 24 | blockBytes[i * 4 + 1] << 16 | blockBytes[i * 4 + 2] << 8 | blockBytes[i * 4 + 3];
-        }
-        for (let i = 16; i < 64; i++) {
-          const s0 = (w[i - 15] >>> 7 | w[i - 15] << 25) ^ (w[i - 15] >>> 18 | w[i - 15] << 14) ^ w[i - 15] >>> 3;
-          const s1 = (w[i - 2] >>> 17 | w[i - 2] << 15) ^ (w[i - 2] >>> 19 | w[i - 2] << 13) ^ w[i - 2] >>> 10;
-          w[i] = w[i - 16] + s0 + w[i - 7] + s1 | 0;
-        }
-        let a, b, c, d, e, f, g, h, a0, b0, c0, d0, e0, f0, g0, h0;
-        if (state) {
-          [a0, b0, c0, d0, e0, f0, g0, h0] = state;
-        } else {
-          a0 = 1779033703;
-          b0 = 3144134277;
-          c0 = 1013904242;
-          d0 = 2773480762;
-          e0 = 1359893119;
-          f0 = 2600822924;
-          g0 = 528734635;
-          h0 = 1541459225;
-        }
-        a = a0;
-        b = b0;
-        c = c0;
-        d = d0;
-        e = e0;
-        f = f0;
-        g = g0;
-        h = h0;
-        for (let i = 0; i < 64; i++) {
-          const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
-          const ch = e & f ^ ~e & g;
-          const temp1 = h + S1 + ch + SHA256_K[i] + w[i] | 0;
-          const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
-          const maj = a & b ^ a & c ^ b & c;
-          const temp2 = S0 + maj | 0;
-          h = g;
-          g = f;
-          f = e;
-          e = d + temp1 | 0;
-          d = c;
-          c = b;
-          b = a;
-          a = temp1 + temp2 | 0;
-        }
-        return [a + a0 | 0, b + b0 | 0, c + c0 | 0, d + d0 | 0, e + e0 | 0, f + f0 | 0, g + g0 | 0, h + h0 | 0];
-      }
-      function sha256HexSync(str) {
-        const bytes = _utf8Bytes(String(str ?? ""));
-        const bitLen = bytes.length * 8;
-        const padded = bytes.slice();
-        padded.push(128);
-        while (padded.length % 64 !== 56) padded.push(0);
-        padded.push(0, 0, 0, 0, bitLen >>> 24 & 255, bitLen >>> 16 & 255, bitLen >>> 8 & 255, bitLen & 255);
-        let state = null;
-        for (let off = 0; off < padded.length; off += 64) {
-          state = _sha256Rounds(padded.slice(off, off + 64), state);
-        }
-        const hex = (n) => (n >>> 0).toString(16).padStart(8, "0");
-        return state.map(hex).join("");
-      }
-      module.exports = { sha256HexSync };
-    }
-  });
-
   // src/storage/DedupStore.js
   var require_DedupStore = __commonJS({
     "src/storage/DedupStore.js"(exports, module) {
@@ -1178,13 +1243,17 @@
          * @param {string} sourceType
          */
         beginBatch(sourceType) {
-          if (this._batchCaches[sourceType]) return;
+          if (this._batchCaches[sourceType]) {
+            this._batchCaches[sourceType].depth = (this._batchCaches[sourceType].depth || 1) + 1;
+            return;
+          }
           this._batchCaches[sourceType] = {
             set: this._loadSet(sourceType),
             dirty: false,
             dirtyKeys: /* @__PURE__ */ new Set(),
             deleted: /* @__PURE__ */ new Map(),
-            wiped: false
+            wiped: false,
+            depth: 1
           };
         },
         /**
@@ -1235,13 +1304,28 @@
          * @param {string} [sourceType] 指定源; 省略时 flush 全部缓存
          */
         endBatch(sourceType) {
-          this.flushBatch(sourceType);
           if (sourceType) {
-            delete this._batchCaches[sourceType];
-          } else {
-            this._batchCaches = /* @__PURE__ */ Object.create(null);
+            const cache = this._batchCaches[sourceType];
+            if (!cache) return;
+            const nextDepth = (cache.depth || 1) - 1;
+            if (nextDepth > 0) {
+              cache.depth = nextDepth;
+              return;
+            }
+            try {
+              this.flushBatch(sourceType);
+            } finally {
+              delete this._batchCaches[sourceType];
+              emit("storage:batch-committed", { sourceType });
+            }
+            return;
           }
-          emit("storage:batch-committed", { sourceType: sourceType || "*" });
+          try {
+            this.flushBatch();
+          } finally {
+            this._batchCaches = /* @__PURE__ */ Object.create(null);
+            emit("storage:batch-committed", { sourceType: "*" });
+          }
         },
         _batchGet(sourceType) {
           return this._batchCaches[sourceType] || null;
@@ -1623,8 +1707,8 @@
     "src/utils/index.js"(exports, module) {
       "use strict";
       var { CONFIG: CONFIG2 } = require_config();
-      var { Storage: Storage2 } = require_storage();
       var { sha256HexSync } = require_sha256();
+      var getStorage = () => require_storage().Storage;
       var MD_URL_ESCAPE = { "(": "%28", ")": "%29", "<": "%3C", ">": "%3E", " ": "%20", "\\": "%5C" };
       var QUOTE_CHARS = "[\\u0022\\u201C\\u201D]";
       var QUOTE_RE = new RegExp(QUOTE_CHARS + "([^" + QUOTE_CHARS.slice(1) + "+)" + QUOTE_CHARS);
@@ -1704,15 +1788,34 @@
         },
         getUsernameFromUrl: () => {
           const match = window.location.pathname.match(/\/u\/([^/]+)/);
-          return match ? match[1] : null;
+          if (!match) return null;
+          try {
+            return decodeURIComponent(match[1]);
+          } catch {
+            return match[1];
+          }
         },
         getCurrentLinuxDoUsername: () => {
           var _a, _b, _c;
           let username = Utils2.getUsernameFromUrl();
           if (username) return username;
-          const meta = document.querySelector('meta[name="current-user-username"]');
+          const meta = document.querySelector('meta[name="current-user-username"]') || document.querySelector('meta[name="discourse-username"]');
           username = ((meta == null ? void 0 : meta.content) || "").trim();
           if (username) return username;
+          const userLink = document.querySelector('.current-user a[href^="/u/"]') || document.querySelector('.d-header-icons .current-user a[href^="/u/"]') || document.querySelector('.header-dropdown-toggle.current-user[href^="/u/"]');
+          if (userLink) {
+            const href = userLink.getAttribute("href") || "";
+            const hrefMatch = href.match(/\/u\/([^/?#]+)/);
+            if (hrefMatch) {
+              try {
+                const decoded = decodeURIComponent(hrefMatch[1]);
+                if (/^[A-Za-z0-9_.-]+$/.test(decoded)) return decoded;
+              } catch {
+              }
+            }
+            const card = (userLink.getAttribute("data-user-card") || "").trim();
+            if (card) return card;
+          }
           const headerAvatar = document.querySelector(".header-dropdown-toggle .avatar");
           username = ((headerAvatar == null ? void 0 : headerAvatar.getAttribute("title")) || (headerAvatar == null ? void 0 : headerAvatar.getAttribute("alt")) || "").trim();
           if (username) return username;
@@ -1722,6 +1825,16 @@
             if (username) return username;
           } catch (e) {
             console.warn("[LD-Notion] Discourse \u7528\u6237\u540D\u63A2\u6D4B\u5931\u8D25:", e);
+          }
+          const userMenu = document.querySelector(".user-menu .username, .user-menu .d-label");
+          if (userMenu) {
+            const text = (userMenu.textContent || "").trim();
+            if (text) return text;
+          }
+          const avatar = document.querySelector("img.avatar");
+          if (avatar) {
+            const alt = (avatar.getAttribute("alt") || "").trim();
+            if (alt) return alt;
           }
           return "";
         },
@@ -1934,16 +2047,16 @@
         // 同步 SHA-256 hex(实现见 ./sha256, 零依赖; 与 SyncCrypto.sha256Hex 互通, 去重键跨设备哈希用)
         sha256HexSync,
         getLinuxDoImportDedupMode: () => {
-          const mode = Storage2.get(CONFIG2.STORAGE_KEYS.LINUXDO_IMPORT_DEDUP_MODE, CONFIG2.DEFAULTS.linuxdoImportDedupMode);
+          const mode = getStorage().get(CONFIG2.STORAGE_KEYS.LINUXDO_IMPORT_DEDUP_MODE, CONFIG2.DEFAULTS.linuxdoImportDedupMode);
           return mode === "allow_duplicates" ? "allow_duplicates" : "strict";
         },
         isLinuxDoDedupStrict: () => Utils2.getLinuxDoImportDedupMode() === "strict",
         getBookmarkImportDedupMode: () => {
-          const mode = Storage2.get(CONFIG2.STORAGE_KEYS.BOOKMARK_IMPORT_DEDUP_MODE, CONFIG2.DEFAULTS.bookmarkImportDedupMode);
+          const mode = getStorage().get(CONFIG2.STORAGE_KEYS.BOOKMARK_IMPORT_DEDUP_MODE, CONFIG2.DEFAULTS.bookmarkImportDedupMode);
           return mode === "allow_duplicates" ? "allow_duplicates" : "strict";
         },
         isBookmarkDedupStrict: () => Utils2.getBookmarkImportDedupMode() === "strict",
-        parseAICategories: (raw, autoDedupEnabled = Storage2.get(CONFIG2.STORAGE_KEYS.AI_CATEGORY_AUTO_DEDUP, CONFIG2.DEFAULTS.aiCategoryAutoDedup)) => {
+        parseAICategories: (raw, autoDedupEnabled = getStorage().get(CONFIG2.STORAGE_KEYS.AI_CATEGORY_AUTO_DEDUP, CONFIG2.DEFAULTS.aiCategoryAutoDedup)) => {
           const categories = String(raw || "").split(/[,，]/).map((c) => c.trim()).filter(Boolean);
           if (!autoDedupEnabled) return categories;
           const seen = /* @__PURE__ */ new Set();
@@ -2124,7 +2237,7 @@
           for (const key of CredentialVault2.REDACT_IN_LOGS) {
             out = out.split(key).join("***REDACTED***");
           }
-          return out.replace(/ntn_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***").replace(/secret_[A-Za-z0-9]{20,}/g, "***REDACTED***").replace(/sk-[A-Za-z0-9_\-]{20,}/g, "***REDACTED***").replace(/Bearer\s+[A-Za-z0-9._\-]{10,}/gi, "Bearer ***REDACTED***").replace(/github_pat_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***").replace(/ghp_[A-Za-z0-9]{20,}/g, "***REDACTED***").replace(/gho_[A-Za-z0-9]{20,}/g, "***REDACTED***").replace(/gh[usr]_[A-Za-z0-9]{20,}/g, "***REDACTED***");
+          return out.replace(/ntn_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***").replace(/secret_[A-Za-z0-9_\-]{8,}/g, "***REDACTED***").replace(/sk-[A-Za-z0-9_\-]{20,}/g, "***REDACTED***").replace(/AIza[0-9A-Za-z_\-]{30,}/g, "***REDACTED***").replace(/Bearer\s+[A-Za-z0-9._\-]{10,}/gi, "Bearer ***REDACTED***").replace(/Basic\s+[A-Za-z0-9+/=]{12,}/gi, "Basic ***REDACTED***").replace(/github_pat_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***").replace(/ghp_[A-Za-z0-9]{20,}/g, "***REDACTED***").replace(/gho_[A-Za-z0-9]{20,}/g, "***REDACTED***").replace(/gh[usr]_[A-Za-z0-9]{20,}/g, "***REDACTED***").replace(/([?&](?:token|key|api_key|apikey|code|access_token|secret)=)[^&#\s]+/gi, "$1***REDACTED***");
         },
         hasVault: () => !!CredentialVault2._getVaultPayloadRaw(),
         isUnlocked: () => CredentialVault2._unlocked,
@@ -2181,6 +2294,9 @@
         },
         getFieldPlaceholder: (key, emptyPlaceholder = "") => {
           if (!CredentialVault2.hasPersistedValue(key)) return emptyPlaceholder;
+          if (CredentialVault2.SENSITIVE_KEYS.size === 0) {
+            return "\u5DF2\u914D\u7F6E\uFF08\u8F93\u5165\u65B0\u503C\u53EF\u66F4\u65B0\uFF09";
+          }
           if (CredentialVault2.isUnlocked()) {
             return "\u5DF2\u4FDD\u5B58\u5728\u4FDD\u9669\u7BB1\u4E2D\uFF0C\u8F93\u5165\u65B0\u503C\u53EF\u66F4\u65B0";
           }
@@ -3347,9 +3463,6 @@
           const config = NotionOAuth2.getConfig();
           if (!config.clientId) throw new Error("\u8BF7\u5148\u586B\u5199 Notion OAuth Client ID");
           if (!config.clientSecret) {
-            if (CredentialVault2.hasPersistedValue(CONFIG2.STORAGE_KEYS.NOTION_OAUTH_CLIENT_SECRET) && CredentialVault2.hasVault() && !CredentialVault2.isUnlocked()) {
-              throw new Error("Notion OAuth Client Secret \u5DF2\u4FDD\u5B58\u5728\u4FDD\u9669\u7BB1\u4E2D\uFF0C\u8BF7\u5148\u89E3\u9501\u51ED\u8BC1\u4FDD\u9669\u7BB1\u540E\u518D\u6388\u6743\u3002");
-            }
             throw new Error("\u8BF7\u5148\u586B\u5199 Notion OAuth Client Secret");
           }
           if (!config.redirectUri) throw new Error("\u8BF7\u5148\u586B\u5199 Redirect URI");
@@ -3464,15 +3577,9 @@
               const refreshToken = NotionOAuth2.getRefreshToken();
               const config = NotionOAuth2.getConfig();
               if (!refreshToken) {
-                if (CredentialVault2.hasPersistedValue(CONFIG2.STORAGE_KEYS.NOTION_OAUTH_REFRESH_TOKEN) && CredentialVault2.hasVault() && !CredentialVault2.isUnlocked()) {
-                  throw new Error("Notion OAuth refresh token \u5DF2\u4FDD\u5B58\u5728\u4FDD\u9669\u7BB1\u4E2D\uFF0C\u8BF7\u5148\u89E3\u9501\u51ED\u8BC1\u4FDD\u9669\u7BB1\u540E\u518D\u5237\u65B0\u4EE4\u724C\u3002");
-                }
                 throw new Error("\u5F53\u524D\u6CA1\u6709\u53EF\u5237\u65B0\u7684 Notion OAuth refresh_token");
               }
               if (!config.clientId || !config.clientSecret) {
-                if (CredentialVault2.hasPersistedValue(CONFIG2.STORAGE_KEYS.NOTION_OAUTH_CLIENT_SECRET) && CredentialVault2.hasVault() && !CredentialVault2.isUnlocked()) {
-                  throw new Error("Notion OAuth Client Secret \u5DF2\u4FDD\u5B58\u5728\u4FDD\u9669\u7BB1\u4E2D\uFF0C\u8BF7\u5148\u89E3\u9501\u51ED\u8BC1\u4FDD\u9669\u7BB1\u540E\u518D\u5237\u65B0\u4EE4\u724C\u3002");
-                }
                 throw new Error("\u7F3A\u5C11 Notion OAuth Client \u914D\u7F6E\uFF0C\u65E0\u6CD5\u5237\u65B0\u4EE4\u724C");
               }
               try {
@@ -4069,53 +4176,152 @@
         stopwatch: "\u23F1\uFE0F"
       };
       var NOTION_LANGUAGES2 = /* @__PURE__ */ new Set([
-        "javascript",
-        "typescript",
-        "python",
-        "java",
+        "abap",
+        "arduino",
+        "bash",
+        "basic",
         "c",
+        "clojure",
+        "coffeescript",
         "c++",
         "c#",
-        "go",
-        "rust",
-        "ruby",
-        "php",
-        "swift",
-        "kotlin",
-        "scala",
-        "html",
         "css",
-        "sql",
-        "shell",
-        "bash",
-        "powershell",
+        "dart",
+        "diff",
+        "docker",
+        "elixir",
+        "elm",
+        "erlang",
+        "flow",
+        "fortran",
+        "f#",
+        "gherkin",
+        "glsl",
+        "go",
+        "graphql",
+        "groovy",
+        "haskell",
+        "html",
+        "java",
+        "javascript",
         "json",
-        "yaml",
-        "xml",
+        "julia",
+        "kotlin",
+        "latex",
+        "less",
+        "lisp",
+        "livescript",
+        "lua",
+        "makefile",
         "markdown",
-        "plain text"
+        "markup",
+        "matlab",
+        "mermaid",
+        "nix",
+        "objective-c",
+        "ocaml",
+        "pascal",
+        "perl",
+        "php",
+        "plain text",
+        "powershell",
+        "prolog",
+        "protobuf",
+        "python",
+        "r",
+        "reason",
+        "ruby",
+        "rust",
+        "sass",
+        "scala",
+        "scheme",
+        "scss",
+        "shell",
+        "sql",
+        "swift",
+        "toml",
+        "typescript",
+        "vb.net",
+        "verilog",
+        "vhdl",
+        "visual basic",
+        "webassembly",
+        "xml",
+        "yaml",
+        "java/c/c++/c#"
       ]);
+      var LANGUAGE_ALIASES = {
+        js: "javascript",
+        jsx: "javascript",
+        ts: "typescript",
+        tsx: "typescript",
+        py: "python",
+        rb: "ruby",
+        sh: "shell",
+        bash: "shell",
+        zsh: "shell",
+        yml: "yaml",
+        md: "markdown",
+        cpp: "c++",
+        csharp: "c#",
+        cs: "c#",
+        golang: "go",
+        rs: "rust",
+        kt: "kotlin",
+        objc: "objective-c",
+        dockerfile: "docker"
+      };
       var normalizeLanguage2 = (lang) => {
         if (typeof lang !== "string" || !lang) return "plain text";
         const lower = lang.toLowerCase().trim();
+        if (!lower) return "plain text";
+        if (Object.prototype.hasOwnProperty.call(LANGUAGE_ALIASES, lower)) return LANGUAGE_ALIASES[lower];
         if (NOTION_LANGUAGES2.has(lower)) return lower;
-        const aliases = {
-          js: "javascript",
-          ts: "typescript",
-          py: "python",
-          rb: "ruby",
-          sh: "shell",
-          yml: "yaml",
-          md: "markdown",
-          cpp: "c++",
-          csharp: "c#",
-          cs: "c#",
-          golang: "go",
-          rs: "rust"
-        };
-        return Object.prototype.hasOwnProperty.call(aliases, lower) ? aliases[lower] : "plain text";
+        return "plain text";
       };
-      module.exports = { SiteDetector: SiteDetector2, InstallHelper: InstallHelper2, EMOJI_MAP: EMOJI_MAP2, NOTION_LANGUAGES: NOTION_LANGUAGES2, normalizeLanguage: normalizeLanguage2 };
+      var safeCutIndex = (text, index) => {
+        const cut = Math.max(0, Math.min(index, text.length));
+        if (cut > 0 && cut < text.length) {
+          const code = text.charCodeAt(cut - 1);
+          if (code >= 55296 && code <= 56319) return cut - 1;
+        }
+        return cut;
+      };
+      var splitLongText = (text, annotations) => {
+        const str = String(text ?? "");
+        const maxLength = 2e3;
+        const maxItems = 100;
+        const makeChunk = (content) => annotations !== void 0 ? { type: "text", text: { content }, annotations: { ...annotations } } : { type: "text", text: { content } };
+        const chunks = [];
+        if (str.length <= maxLength) {
+          chunks.push(makeChunk(str));
+        } else {
+          let remaining = str;
+          while (remaining.length > 0 && chunks.length < maxItems) {
+            const cut = safeCutIndex(remaining, maxLength);
+            const chunk = remaining.substring(0, cut);
+            chunks.push(makeChunk(chunk));
+            remaining = remaining.substring(cut);
+          }
+          if (remaining.length > 0 && chunks.length > 0) {
+            const marker = `\u2026\uFF08\u5185\u5BB9\u8FC7\u957F\uFF0C\u5DF2\u622A\u65AD ${remaining.length} \u5B57\u7B26\uFF09`;
+            const last = chunks[chunks.length - 1];
+            last.text.content = last.text.content.slice(0, safeCutIndex(last.text.content, maxLength - marker.length)) + marker;
+            console.warn(`[LD-Notion] rich_text \u8FBE ${maxItems} \u9879\u4E0A\u9650, \u5DF2\u622A\u65AD ${remaining.length} \u5B57\u7B26`);
+          }
+        }
+        return chunks;
+      };
+      module.exports = {
+        SiteDetector: SiteDetector2,
+        InstallHelper: InstallHelper2,
+        EMOJI_MAP: EMOJI_MAP2,
+        NOTION_LANGUAGES: NOTION_LANGUAGES2,
+        LANGUAGE_ALIASES,
+        normalizeLanguage: normalizeLanguage2,
+        safeCutIndex,
+        splitLongText
+      };
     }
   });
 
@@ -4357,16 +4563,8 @@
       "use strict";
       var { isSupportedFileType: isSupportedFileType2 } = require_config();
       var { Utils: Utils2 } = require_utils();
-      var { normalizeLanguage: normalizeLanguage2, EMOJI_MAP: EMOJI_MAP2 } = require_constants();
+      var { normalizeLanguage: normalizeLanguage2, EMOJI_MAP: EMOJI_MAP2, safeCutIndex, splitLongText } = require_constants();
       var { DomSpec } = require_DomSpec();
-      var safeCutIndex = (text, index) => {
-        const cut = Math.max(0, Math.min(index, text.length));
-        if (cut > 0 && cut < text.length) {
-          const code = text.charCodeAt(cut - 1);
-          if (code >= 55296 && code <= 56319) return cut - 1;
-        }
-        return cut;
-      };
       var DOMToNotion2 = {
         // ===== cookedToBlocks 各元素处理器（MNT-003 提取，保持 if 顺序与逻辑等价）=====
         // 过滤导入页面（帖子 HTML）中的外部 URL：地址判据单一驻 DomSpec.safeUrl
@@ -4785,29 +4983,7 @@
           });
         },
         // ===== 通用文本切分与序列化 =====
-        splitLongText: (text, annotations = {}) => {
-          const maxLength = 2e3;
-          const maxItems = 100;
-          const chunks = [];
-          if (text.length <= maxLength) {
-            chunks.push({ type: "text", text: { content: text }, annotations: { ...annotations } });
-          } else {
-            let remaining = text;
-            while (remaining.length > 0 && chunks.length < maxItems) {
-              const cut = safeCutIndex(remaining, maxLength);
-              const chunk = remaining.substring(0, cut);
-              chunks.push({ type: "text", text: { content: chunk }, annotations: { ...annotations } });
-              remaining = remaining.substring(cut);
-            }
-            if (remaining.length > 0 && chunks.length > 0) {
-              const marker = `\u2026\uFF08\u5185\u5BB9\u8FC7\u957F\uFF0C\u5DF2\u622A\u65AD ${remaining.length} \u5B57\u7B26\uFF09`;
-              const last = chunks[chunks.length - 1];
-              last.text.content = last.text.content.slice(0, safeCutIndex(last.text.content, maxLength - marker.length)) + marker;
-              console.warn(`[LD-Notion] rich_text \u8FBE ${maxItems} \u9879\u4E0A\u9650, \u5DF2\u622A\u65AD ${remaining.length} \u5B57\u7B26`);
-            }
-          }
-          return chunks;
-        },
+        splitLongText: (text, annotations = {}) => splitLongText(text, annotations),
         // options.skipNestedLists: 由 _cookList 的 li 分支传入 —— 嵌套 ul/ol 已分派给 _cookList 产出
         // 独立列表块, 本函数跳过该子树以免同一内容重复落块(wave17 共识 glm/qwen)
         serializeRichText: (node, options = {}) => {
@@ -5720,158 +5896,99 @@ ${quoted}
   var require_notion_upload = __commonJS({
     "src/api/notion-upload.js"(exports, module) {
       "use strict";
-      var { CONFIG: CONFIG2 } = require_config();
+      var { CONFIG: CONFIG2, isSupportedFileType: isSupportedFileType2, getFileCategory: getFileCategory2, getMimeType: getMimeType2, MULTI_PART_THRESHOLD: MULTI_PART_THRESHOLD2 } = require_config();
       var { Utils: Utils2 } = require_utils();
       var { NotionOAuth: NotionOAuth2 } = require_auth();
       var { UrlValidator } = require_UrlValidator();
-      var SUPPORTED_EXTENSIONS = {
-        image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "tiff", "tif", "avif", "heic", "heif"],
-        video: ["mp4", "webm", "mov", "avi", "mkv", "m4v", "wmv", "flv", "mpeg", "mpg", "3gp", "ogv"],
-        audio: ["mp3", "wav", "ogg", "m4a", "aac", "flac", "wma", "aiff", "opus", "weba"],
-        file: [
-          "pdf",
-          "txt",
-          "md",
-          "csv",
-          "json",
-          "xml",
-          "html",
-          "css",
-          "js",
-          "ts",
-          "py",
-          "java",
-          "c",
-          "cpp",
-          "h",
-          "hpp",
-          "doc",
-          "docx",
-          "xls",
-          "xlsx",
-          "ppt",
-          "pptx",
-          "zip",
-          "rar",
-          "7z",
-          "tar",
-          "gz",
-          "bin",
-          "exe",
-          "dll",
-          "so",
-          "yaml",
-          "yml",
-          "toml",
-          "ini",
-          "cfg",
-          "conf",
-          "sh",
-          "bat",
-          "ps1",
-          "rb",
-          "go",
-          "rs",
-          "swift",
-          "kt",
-          "scala"
-        ]
-      };
-      var MIME_TYPES = {
-        png: "image/png",
-        jpg: "image/jpeg",
-        jpeg: "image/jpeg",
-        gif: "image/gif",
-        webp: "image/webp",
-        svg: "image/svg+xml",
-        bmp: "image/bmp",
-        ico: "image/x-icon",
-        tiff: "image/tiff",
-        tif: "image/tiff",
-        avif: "image/avif",
-        heic: "image/heic",
-        heif: "image/heif",
-        mp4: "video/mp4",
-        webm: "video/webm",
-        mov: "video/quicktime",
-        avi: "video/x-msvideo",
-        mkv: "video/x-matroska",
-        m4v: "video/x-m4v",
-        wmv: "video/x-ms-wmv",
-        flv: "video/x-flv",
-        mpeg: "video/mpeg",
-        mpg: "video/mpeg",
-        "3gp": "video/3gpp",
-        ogv: "video/ogg",
-        mp3: "audio/mpeg",
-        wav: "audio/wav",
-        ogg: "audio/ogg",
-        m4a: "audio/mp4",
-        aac: "audio/aac",
-        flac: "audio/flac",
-        wma: "audio/x-ms-wma",
-        aiff: "audio/aiff",
-        opus: "audio/opus",
-        weba: "audio/webm",
-        pdf: "application/pdf",
-        txt: "text/plain",
-        md: "text/markdown",
-        csv: "text/csv",
-        json: "application/json",
-        xml: "application/xml",
-        html: "text/html",
-        css: "text/css",
-        js: "application/javascript",
-        ts: "application/typescript",
-        py: "text/x-python",
-        java: "text/x-java-source",
-        c: "text/x-c",
-        cpp: "text/x-c++",
-        h: "text/x-c",
-        hpp: "text/x-c++",
-        doc: "application/msword",
-        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        xls: "application/vnd.ms-excel",
-        xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        ppt: "application/vnd.ms-powerpoint",
-        pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        zip: "application/zip",
-        rar: "application/vnd.rar",
-        "7z": "application/x-7z-compressed",
-        tar: "application/x-tar",
-        gz: "application/gzip",
-        bin: "application/octet-stream",
-        yaml: "text/yaml",
-        yml: "text/yaml",
-        toml: "text/toml",
-        ini: "text/plain",
-        sh: "application/x-sh",
-        bat: "application/x-bat",
-        ps1: "application/x-powershell",
-        rb: "text/x-ruby",
-        go: "text/x-go",
-        rs: "text/x-rust",
-        swift: "text/x-swift",
-        kt: "text/x-kotlin",
-        scala: "text/x-scala"
-      };
-      var MULTI_PART_THRESHOLD2 = 20 * 1024 * 1024;
-      function isSupportedFileType2(ext) {
-        const e = (ext || "").toLowerCase();
-        return Object.values(SUPPORTED_EXTENSIONS).some((arr) => arr.includes(e));
-      }
-      function getFileCategory2(ext) {
-        const e = (ext || "").toLowerCase();
-        for (const [cat, exts] of Object.entries(SUPPORTED_EXTENSIONS)) {
-          if (exts.includes(e)) return cat;
-        }
-        return "file";
-      }
-      function getMimeType2(ext) {
-        const key = (ext || "").toLowerCase();
-        return Object.prototype.hasOwnProperty.call(MIME_TYPES, key) ? MIME_TYPES[key] : "application/octet-stream";
-      }
       var sanitizeMultipartFilename = (name) => String(name || "").replace(/["\r\n]/g, "");
+      var buildMultipartPayload = ({ boundaryPrefix, filename, contentType, arrayBuffer, partNumber }) => {
+        const boundaryBytes = new Uint8Array(8);
+        if (typeof crypto === "undefined" || !crypto.getRandomValues) {
+          throw new Error("crypto.getRandomValues \u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u751F\u6210 multipart boundary");
+        }
+        crypto.getRandomValues(boundaryBytes);
+        const boundary = boundaryPrefix + Array.from(boundaryBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        const safeName = sanitizeMultipartFilename(filename);
+        const safeContentType = String(contentType || "application/octet-stream").replace(/[\r\n"]/g, "") || "application/octet-stream";
+        const uint8Array = new Uint8Array(arrayBuffer);
+        const fileHeader = `--${boundary}\r
+Content-Disposition: form-data; name="file"; filename="${safeName}"\r
+Content-Type: ${safeContentType}\r
+\r
+`;
+        const partNumberField = partNumber !== void 0 ? `\r
+--${boundary}\r
+Content-Disposition: form-data; name="part_number"\r
+\r
+${partNumber}\r
+` : "\r\n";
+        const footer = `--${boundary}--\r
+`;
+        const encoder = new TextEncoder();
+        const headerBytes = encoder.encode(fileHeader);
+        const middleBytes = encoder.encode(partNumberField);
+        const footerBytes = encoder.encode(footer);
+        const body = new Uint8Array(headerBytes.length + uint8Array.length + middleBytes.length + footerBytes.length);
+        body.set(headerBytes, 0);
+        body.set(uint8Array, headerBytes.length);
+        body.set(middleBytes, headerBytes.length + uint8Array.length);
+        body.set(footerBytes, headerBytes.length + uint8Array.length + middleBytes.length);
+        return { boundary, buffer: body.buffer };
+      };
+      var _downloadExternalBlob = (fileUrl) => {
+        if (!UrlValidator.validatePageExternalUrl(String(fileUrl || "").trim())) {
+          return Promise.reject(new Error("\u4E0D\u652F\u6301\u7684\u6587\u4EF6 URL\uFF08\u4EC5\u5141\u8BB8 http(s) \u516C\u7F51\u5730\u5740\uFF09"));
+        }
+        return new Promise((resolve, reject) => {
+          GM_xmlhttpRequest({
+            method: "GET",
+            url: fileUrl,
+            responseType: "blob",
+            timeout: 6e4,
+            onload: (r) => {
+              const finalUrl = r.finalUrl || r.responseURL || "";
+              if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                reject(new Error("\u4E0D\u652F\u6301\u7684\u6587\u4EF6 URL\uFF08\u4EC5\u5141\u8BB8 http(s) \u516C\u7F51\u5730\u5740\uFF09"));
+                return;
+              }
+              if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
+              else reject(new Error(`\u4E0B\u8F7D\u5931\u8D25: ${r.status}`));
+            },
+            onerror: (e) => reject(new Error(`\u4E0B\u8F7D\u5931\u8D25: ${Utils2.formatRequestError(e)}`)),
+            ontimeout: () => reject(new Error("\u4E0B\u8F7D\u8D85\u65F6"))
+          });
+        });
+      };
+      var _uploadBlobToNotion = async (NotionAPI2, blob, filename, contentType, apiKey, wrapTypedBlob = false) => {
+        if (blob.size > MULTI_PART_THRESHOLD2) {
+          const PART_SIZE = 20 * 1024 * 1024;
+          const totalParts = Math.ceil(blob.size / PART_SIZE);
+          if (totalParts > 1e3) {
+            throw new Error(`\u6587\u4EF6\u8FC7\u5927: \u9700 ${totalParts} \u4E2A\u5206\u7247\uFF0C\u8D85\u8FC7 Notion \u5355\u6587\u4EF6 1000 \u5206\u7247\u4E0A\u9650`);
+          }
+          const multiUpload = await NotionAPI2.createMultiPartUpload(
+            filename,
+            contentType,
+            blob.size,
+            apiKey,
+            totalParts
+          );
+          if (!(multiUpload == null ? void 0 : multiUpload.id)) throw new Error("\u521B\u5EFA\u591A\u5206\u7247\u4E0A\u4F20\u5931\u8D25");
+          for (let i = 0; i < totalParts; i++) {
+            const start = i * PART_SIZE;
+            const end = Math.min(start + PART_SIZE, blob.size);
+            const partBlob = blob.slice(start, end);
+            await NotionAPI2.sendFilePart(multiUpload.id, partBlob, i + 1, apiKey, filename);
+          }
+          await NotionAPI2.completeFileUpload(multiUpload.id, apiKey);
+          return multiUpload.id;
+        }
+        const uploadBlob = wrapTypedBlob ? new Blob([blob], { type: contentType }) : blob;
+        const fileUpload = await NotionAPI2.createFileUpload(filename, contentType, apiKey);
+        if (!(fileUpload == null ? void 0 : fileUpload.upload_url) || !(fileUpload == null ? void 0 : fileUpload.id)) throw new Error("\u521B\u5EFA\u4E0A\u4F20\u5931\u8D25");
+        await NotionAPI2.uploadFileContent(fileUpload.upload_url, uploadBlob, contentType, filename);
+        return fileUpload.id;
+      };
       function installUploadMethods(NotionAPI2) {
         Object.assign(NotionAPI2, {
           // 创建文件上传 (single_part ≤ 20MB)
@@ -5926,37 +6043,14 @@ ${quoted}
               const reader = new FileReader();
               reader.onload = () => {
                 try {
-                  const boundaryBytes = new Uint8Array(8);
-                  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                    crypto.getRandomValues(boundaryBytes);
-                  } else {
-                    reject(new Error("crypto.getRandomValues \u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u751F\u6210 multipart boundary"));
-                    return;
-                  }
-                  const boundary = "----LDNotionFormBoundary" + Array.from(boundaryBytes, (b) => b.toString(16).padStart(2, "0")).join("");
                   const partName = sanitizeMultipartFilename(filename) || `part-${partNumber}.bin`;
-                  const uint8Array = new Uint8Array(reader.result);
-                  const fileHeader = `--${boundary}\r
-Content-Disposition: form-data; name="file"; filename="${partName}"\r
-Content-Type: application/octet-stream\r
-\r
-`;
-                  const partNumberField = `\r
---${boundary}\r
-Content-Disposition: form-data; name="part_number"\r
-\r
-${partNumber}\r
-`;
-                  const footer = `--${boundary}--\r
-`;
-                  const headerBytes = new TextEncoder().encode(fileHeader);
-                  const partNumberBytes = new TextEncoder().encode(partNumberField);
-                  const footerBytes = new TextEncoder().encode(footer);
-                  const body = new Uint8Array(headerBytes.length + uint8Array.length + partNumberBytes.length + footerBytes.length);
-                  body.set(headerBytes, 0);
-                  body.set(uint8Array, headerBytes.length);
-                  body.set(partNumberBytes, headerBytes.length + uint8Array.length);
-                  body.set(footerBytes, headerBytes.length + uint8Array.length + partNumberBytes.length);
+                  const { boundary, buffer } = buildMultipartPayload({
+                    boundaryPrefix: "----LDNotionFormBoundary",
+                    filename: partName,
+                    contentType: "application/octet-stream",
+                    arrayBuffer: reader.result,
+                    partNumber
+                  });
                   GM_xmlhttpRequest({
                     method: "POST",
                     url: NotionAPI2.Transport.buildUrl(`/file_uploads/${uploadId}/send`),
@@ -5965,7 +6059,7 @@ ${partNumber}\r
                       "Notion-Version": CONFIG2.API.NOTION_VERSION,
                       "Content-Type": `multipart/form-data; boundary=${boundary}`
                     },
-                    data: body.buffer,
+                    data: buffer,
                     binary: true,
                     timeout: 12e4,
                     onload: (response) => {
@@ -6021,29 +6115,12 @@ ${partNumber}\r
               const reader = new FileReader();
               reader.onload = () => {
                 try {
-                  const bytes = new Uint8Array(8);
-                  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                    crypto.getRandomValues(bytes);
-                  } else {
-                    reject(new Error("crypto.getRandomValues \u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u751F\u6210 multipart boundary"));
-                    return;
-                  }
-                  const boundary = "----WebKitFormBoundary" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-                  const uint8Array = new Uint8Array(reader.result);
-                  const safeContentType = String(contentType || "application/octet-stream").replace(/[\r\n"]/g, "") || "application/octet-stream";
-                  const header = `--${boundary}\r
-Content-Disposition: form-data; name="file"; filename="${sanitizeMultipartFilename(filename)}"\r
-Content-Type: ${safeContentType}\r
-\r
-`;
-                  const headerBytes = new TextEncoder().encode(header);
-                  const footerBytes = new TextEncoder().encode(`\r
---${boundary}--\r
-`);
-                  const body = new Uint8Array(headerBytes.length + uint8Array.length + footerBytes.length);
-                  body.set(headerBytes, 0);
-                  body.set(uint8Array, headerBytes.length);
-                  body.set(footerBytes, headerBytes.length + uint8Array.length);
+                  const { boundary, buffer } = buildMultipartPayload({
+                    boundaryPrefix: "----WebKitFormBoundary",
+                    filename,
+                    contentType,
+                    arrayBuffer: reader.result
+                  });
                   GM_xmlhttpRequest({
                     method: "POST",
                     url: uploadUrl,
@@ -6051,7 +6128,7 @@ Content-Type: ${safeContentType}\r
                       // 预签名 URL 已包含授权信息，发送 API Key 会造成安全泄露
                       "Content-Type": `multipart/form-data; boundary=${boundary}`
                     },
-                    data: body.buffer,
+                    data: buffer,
                     binary: true,
                     onload: (response) => {
                       if (response.status === 200 || response.status === 204) {
@@ -6092,25 +6169,7 @@ Content-Type: ${safeContentType}\r
             if (!isSupportedFileType2(ext)) {
               throw new Error(`\u4E0D\u652F\u6301\u7684\u6587\u4EF6\u7C7B\u578B: .${ext}`);
             }
-            const blob = await new Promise((resolve, reject) => {
-              GM_xmlhttpRequest({
-                method: "GET",
-                url: fileUrl,
-                responseType: "blob",
-                timeout: 6e4,
-                onload: (r) => {
-                  const finalUrl = r.finalUrl || r.responseURL || "";
-                  if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                    reject(new Error("\u4E0D\u652F\u6301\u7684\u6587\u4EF6 URL\uFF08\u4EC5\u5141\u8BB8 http(s) \u516C\u7F51\u5730\u5740\uFF09"));
-                    return;
-                  }
-                  if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
-                  else reject(new Error(`\u4E0B\u8F7D\u5931\u8D25: ${r.status}`));
-                },
-                onerror: (e) => reject(new Error(`\u4E0B\u8F7D\u5931\u8D25: ${Utils2.formatRequestError(e)}`)),
-                ontimeout: () => reject(new Error("\u4E0B\u8F7D\u8D85\u65F6"))
-              });
-            });
+            const blob = await _downloadExternalBlob(fileUrl);
             const contentType = blob.type || getMimeType2(ext);
             const category = getFileCategory2(ext);
             let blockType = "image";
@@ -6118,34 +6177,8 @@ Content-Type: ${safeContentType}\r
             else if (category === "audio") blockType = "audio";
             else if (category === "file") blockType = "file";
             const filename = originalFileName || `${blockType}-${Date.now()}.${ext}`;
-            if (blob.size > MULTI_PART_THRESHOLD2) {
-              const PART_SIZE = 20 * 1024 * 1024;
-              const totalParts = Math.ceil(blob.size / PART_SIZE);
-              if (totalParts > 1e3) {
-                throw new Error(`\u6587\u4EF6\u8FC7\u5927: \u9700 ${totalParts} \u4E2A\u5206\u7247\uFF0C\u8D85\u8FC7 Notion \u5355\u6587\u4EF6 1000 \u5206\u7247\u4E0A\u9650`);
-              }
-              const multiUpload = await NotionAPI2.createMultiPartUpload(
-                filename,
-                contentType,
-                blob.size,
-                apiKey,
-                totalParts
-              );
-              if (!(multiUpload == null ? void 0 : multiUpload.id)) throw new Error("\u521B\u5EFA\u591A\u5206\u7247\u4E0A\u4F20\u5931\u8D25");
-              for (let i = 0; i < totalParts; i++) {
-                const start = i * PART_SIZE;
-                const end = Math.min(start + PART_SIZE, blob.size);
-                const partBlob = blob.slice(start, end);
-                await NotionAPI2.sendFilePart(multiUpload.id, partBlob, i + 1, apiKey, filename);
-              }
-              await NotionAPI2.completeFileUpload(multiUpload.id, apiKey);
-              return { fileId: multiUpload.id, blockType };
-            }
-            const typedBlob = new Blob([blob], { type: contentType });
-            const fileUpload = await NotionAPI2.createFileUpload(filename, contentType, apiKey);
-            if (!(fileUpload == null ? void 0 : fileUpload.upload_url) || !(fileUpload == null ? void 0 : fileUpload.id)) throw new Error("\u521B\u5EFA\u4E0A\u4F20\u5931\u8D25");
-            await NotionAPI2.uploadFileContent(fileUpload.upload_url, typedBlob, contentType, filename);
-            return { fileId: fileUpload.id, blockType };
+            const fileId = await _uploadBlobToNotion(NotionAPI2, blob, filename, contentType, apiKey, true);
+            return { fileId, blockType };
           },
           // 下载并上传图片到 Notion（保留向后兼容，内部委托给 uploadFileToNotion）
           uploadImageToNotion: async (imageUrl, apiKey, returnDetails = false) => {
@@ -6161,54 +6194,10 @@ Content-Type: ${safeContentType}\r
               }
               console.warn("[LD-Notion] \u56FE\u7247\u4E0A\u4F20\u5931\u8D25:", String(imageUrl).split("?")[0], error.message);
               try {
-                const blob = await new Promise((resolve, reject) => {
-                  GM_xmlhttpRequest({
-                    method: "GET",
-                    url: imageUrl,
-                    responseType: "blob",
-                    timeout: 6e4,
-                    onload: (r) => {
-                      if (r.status >= 200 && r.status < 300 && r.response) {
-                        const finalUrl = r.finalUrl || r.responseURL || "";
-                        if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                          reject(new Error("\u4E0D\u652F\u6301\u7684\u6587\u4EF6 URL\uFF08\u4EC5\u5141\u8BB8 http(s) \u516C\u7F51\u5730\u5740\uFF09"));
-                          return;
-                        }
-                        resolve(r.response);
-                      } else reject(new Error(`\u4E0B\u8F7D\u5931\u8D25: ${r.status}`));
-                    },
-                    onerror: (e) => reject(new Error(`\u4E0B\u8F7D\u5931\u8D25: ${Utils2.formatRequestError(e)}`)),
-                    ontimeout: () => reject(new Error("\u4E0B\u8F7D\u8D85\u65F6"))
-                  });
-                });
+                const blob = await _downloadExternalBlob(imageUrl);
                 const filename = `file-${Date.now()}.bin`;
-                if (blob.size > MULTI_PART_THRESHOLD2) {
-                  const PART_SIZE = 20 * 1024 * 1024;
-                  const totalParts = Math.ceil(blob.size / PART_SIZE);
-                  if (totalParts > 1e3) {
-                    throw new Error(`\u6587\u4EF6\u8FC7\u5927: \u9700 ${totalParts} \u4E2A\u5206\u7247\uFF0C\u8D85\u8FC7 Notion \u5355\u6587\u4EF6 1000 \u5206\u7247\u4E0A\u9650`);
-                  }
-                  const multiUpload = await NotionAPI2.createMultiPartUpload(
-                    filename,
-                    "application/octet-stream",
-                    blob.size,
-                    apiKey,
-                    totalParts
-                  );
-                  if (!(multiUpload == null ? void 0 : multiUpload.id)) throw new Error("\u521B\u5EFA\u591A\u5206\u7247\u4E0A\u4F20\u5931\u8D25");
-                  for (let i = 0; i < totalParts; i++) {
-                    const partBlob = blob.slice(i * PART_SIZE, Math.min((i + 1) * PART_SIZE, blob.size));
-                    await NotionAPI2.sendFilePart(multiUpload.id, partBlob, i + 1, apiKey, filename);
-                  }
-                  await NotionAPI2.completeFileUpload(multiUpload.id, apiKey);
-                  const result2 = { fileId: multiUpload.id, blockType: "file" };
-                  if (!returnDetails) return result2.fileId;
-                  return result2;
-                }
-                const fileUpload = await NotionAPI2.createFileUpload(filename, "application/octet-stream", apiKey);
-                if (!(fileUpload == null ? void 0 : fileUpload.upload_url) || !(fileUpload == null ? void 0 : fileUpload.id)) throw new Error("\u521B\u5EFA\u4E0A\u4F20\u5931\u8D25");
-                await NotionAPI2.uploadFileContent(fileUpload.upload_url, blob, "application/octet-stream", filename);
-                const result = { fileId: fileUpload.id, blockType: "file" };
+                const fileId = await _uploadBlobToNotion(NotionAPI2, blob, filename, "application/octet-stream", apiKey, false);
+                const result = { fileId, blockType: "file" };
                 if (!returnDetails) return result.fileId;
                 return result;
               } catch (fallbackError) {
@@ -6676,22 +6665,31 @@ Content-Type: ${safeContentType}\r
           }
           return await NotionAPI2.request("POST", `/databases/${databaseId}/query`, data, apiKey);
         },
-        // 20260914: 目标库「链接」属性实际内容索引(分页) —— 自动导入对账用(ground truth)。
+        // 20260914 & IMP-H13: 目标库「链接」属性实际内容索引(分页) —— 自动导入与剪藏对账用(ground truth)。
+        // 支持可选 options.targetUrl：按「链接」starts_with 服务端过滤并命中即停，避免单页剪藏触发全库分页扫描。
         // 返回归一化 URL Set(去尾斜杠); apiKey/databaseId 缺失时返回空集(不抛错, 调用方据空集全量导出)。
-        collectDatabaseUrls: async (apiKey, databaseId) => {
+        collectDatabaseUrls: async (apiKey, databaseId, options = {}) => {
           var _a, _b;
           const urls = /* @__PURE__ */ new Set();
           if (!apiKey || !databaseId) return urls;
           const norm = (u) => String(u || "").trim().replace(/\/+$/, "");
+          const targetKey = options && options.targetUrl ? norm(options.targetUrl) : "";
+          const filter = targetKey ? { property: "\u94FE\u63A5", url: { starts_with: targetKey } } : void 0;
           const seenCursors = /* @__PURE__ */ new Set();
           const MAX_PAGES = 100;
           let cursor = null;
           let pageCount = 0;
           do {
-            const response = await NotionAPI2.queryDatabase(databaseId, void 0, null, cursor, apiKey, 100);
+            const response = await NotionAPI2.queryDatabase(databaseId, filter, null, cursor, apiKey, 100);
             for (const page of (response == null ? void 0 : response.results) || []) {
               const u = ((_b = (_a = page == null ? void 0 : page.properties) == null ? void 0 : _a["\u94FE\u63A5"]) == null ? void 0 : _b.url) || "";
-              if (u) urls.add(norm(u));
+              if (u) {
+                const normalized = norm(u);
+                urls.add(normalized);
+                if (targetKey && normalized === targetKey) {
+                  return urls;
+                }
+              }
             }
             pageCount++;
             const nextCursor = (response == null ? void 0 : response.has_more) ? response.next_cursor : null;
@@ -7599,28 +7597,57 @@ Content-Type: ${safeContentType}\r
             endTime: entry.endTime || entry.startTime || Date.now()
           };
         },
-        // 敏感字段脱敏：将所有 SENSITIVE_KEYS 对应的值替换为 ***REDACTED***
+        // 敏感字段脱敏：递归脱敏 context/payload 及错误文本，防嵌套对象与自由文本泄露凭据
         redactSensitiveFields: (entry) => {
           if (!entry || typeof entry !== "object") return entry;
           const redacted = { ...entry };
-          const context = { ...entry.context || {} };
           const sensitiveKeys = CredentialVault2 && CredentialVault2.REDACT_IN_LOGS ? CredentialVault2.REDACT_IN_LOGS : /* @__PURE__ */ new Set();
-          for (const key of sensitiveKeys) {
-            if (Object.prototype.hasOwnProperty.call(context, key)) {
-              context[key] = "***REDACTED***";
+          const redactString = (value) => CredentialVault2 && typeof CredentialVault2.redactText === "function" ? CredentialVault2.redactText(value) : String(value);
+          const sensitiveKeyRe = /api[_-]?key|token|secret|passphrase|password|authorization|cookie/i;
+          const redactValue = (val, depth = 0, seen = /* @__PURE__ */ new WeakSet()) => {
+            if (typeof val === "string") return redactString(val);
+            if (!val || typeof val !== "object") return val;
+            if (depth >= 6 || seen.has(val)) return "[Truncated]";
+            seen.add(val);
+            if (Array.isArray(val)) {
+              return val.map((item) => redactValue(item, depth + 1, seen));
+            }
+            const out = {};
+            for (const key of Object.keys(val)) {
+              if (sensitiveKeys.has(key) || sensitiveKeyRe.test(key)) {
+                out[key] = "***REDACTED***";
+              } else {
+                out[key] = redactValue(val[key], depth + 1, seen);
+              }
+            }
+            return out;
+          };
+          redacted.context = redactValue(entry.context || {});
+          if (entry.payload && typeof entry.payload === "object") {
+            redacted.payload = redactValue(entry.payload);
+          }
+          if (typeof entry.error === "string" && entry.error) {
+            redacted.error = redactString(entry.error);
+          }
+          if (entry.result && typeof entry.result === "object") {
+            redacted.result = { ...entry.result };
+            if (typeof redacted.result.reason === "string" && redacted.result.reason) {
+              redacted.result.reason = redactString(redacted.result.reason);
             }
           }
-          for (const key of Object.keys(context)) {
-            if (/api[_-]?key|token|secret|passphrase|password/i.test(key)) {
-              context[key] = "***REDACTED***";
+          if (entry.target && typeof entry.target === "object") {
+            redacted.target = { ...entry.target };
+            if (typeof redacted.target.title === "string" && redacted.target.title) {
+              redacted.target.title = redactString(redacted.target.title);
             }
           }
-          redacted.context = context;
           return redacted;
         },
-        // 获取所有日志(损坏存储兜底: JSON 解析成功但非数组时返回 [] ,
-        // 否则 add 中 logs.unshift 抛 TypeError → OperationGuard 放行前崩溃, 全盘审计修复)
-        getAll: () => {
+        _batchDepth: 0,
+        _batchBuffer: [],
+        _BATCH_AUTO_FLUSH_SIZE: 20,
+        // 获取持久化存储中的日志(不含未刷盘缓冲)
+        _readPersisted: () => {
           const data = Storage2.get(CONFIG2.STORAGE_KEYS.OPERATION_LOG, "[]");
           try {
             const parsed = JSON.parse(data);
@@ -7629,16 +7656,10 @@ Content-Type: ${safeContentType}\r
             return [];
           }
         },
-        // 添加日志条目
-        add: (entry, options = {}) => {
-          const { force = false } = options;
-          const isMandatorySecurityEvent = (entry == null ? void 0 : entry.audit_event) === "guard.denied";
-          if (!force && !isMandatorySecurityEvent && !OperationLog2.isEnabled()) return;
-          const logEntry = OperationLog2.redactSensitiveFields(OperationLog2.normalizeAuditEntry(entry));
-          const fresh = OperationLog2.getAll();
+        _mergeAndCapLogs: (incoming, existing) => {
           const seenIds = /* @__PURE__ */ new Set();
           const union = [];
-          for (const item of [logEntry, ...fresh]) {
+          for (const item of [...incoming, ...existing]) {
             const id = item && item.event_id ? String(item.event_id) : "";
             if (id) {
               if (seenIds.has(id)) continue;
@@ -7649,6 +7670,63 @@ Content-Type: ${safeContentType}\r
           if (union.length > CONFIG2.API.MAX_LOG_ENTRIES) {
             union.length = CONFIG2.API.MAX_LOG_ENTRIES;
           }
+          return union;
+        },
+        // 获取所有日志(损坏存储兜底: JSON 解析成功但非数组时返回 [] ,
+        // 否则 add 中 logs.unshift 抛 TypeError → OperationGuard 放行前崩溃, 全盘审计修复)
+        getAll: () => {
+          const persisted = OperationLog2._readPersisted();
+          if (OperationLog2._batchBuffer.length === 0) {
+            return persisted;
+          }
+          return OperationLog2._mergeAndCapLogs(OperationLog2._batchBuffer, persisted);
+        },
+        // 开启批量审计模式（引用计数支持嵌套；消除批量导出循环内逐条 JSON.parse/stringify O(N²)）
+        beginBatch: () => {
+          OperationLog2._batchDepth += 1;
+        },
+        // 将批内缓存审计条目一次性 rebase 合并落盘并单次广播
+        flushBatch: () => {
+          if (OperationLog2._batchBuffer.length === 0) return;
+          const pending = OperationLog2._batchBuffer;
+          OperationLog2._batchBuffer = [];
+          try {
+            const fresh = OperationLog2.getAll();
+            const union = OperationLog2._mergeAndCapLogs(pending, fresh);
+            Storage2.set(CONFIG2.STORAGE_KEYS.OPERATION_LOG, JSON.stringify(union));
+            emit("oplog:changed", OperationLog2.projectForBroadcast(union));
+          } catch (error) {
+            OperationLog2._batchBuffer = [...pending, ...OperationLog2._batchBuffer];
+            throw error;
+          }
+        },
+        // 结束批量审计模式（外层结束时刷盘，try/finally 保障深度复位）
+        endBatch: () => {
+          if (OperationLog2._batchDepth <= 0) {
+            OperationLog2._batchDepth = 0;
+            OperationLog2.flushBatch();
+            return;
+          }
+          OperationLog2._batchDepth -= 1;
+          if (OperationLog2._batchDepth === 0) {
+            OperationLog2.flushBatch();
+          }
+        },
+        // 添加日志条目
+        add: (entry, options = {}) => {
+          const { force = false } = options;
+          const isMandatorySecurityEvent = (entry == null ? void 0 : entry.audit_event) === "guard.denied";
+          if (!force && !isMandatorySecurityEvent && !OperationLog2.isEnabled()) return;
+          const logEntry = OperationLog2.redactSensitiveFields(OperationLog2.normalizeAuditEntry(entry));
+          if (OperationLog2._batchDepth > 0) {
+            OperationLog2._batchBuffer.unshift(logEntry);
+            if (force || isMandatorySecurityEvent || OperationLog2._batchBuffer.length >= OperationLog2._BATCH_AUTO_FLUSH_SIZE) {
+              OperationLog2.flushBatch();
+            }
+            return logEntry;
+          }
+          const fresh = OperationLog2.getAll();
+          const union = OperationLog2._mergeAndCapLogs([logEntry], fresh);
           Storage2.set(CONFIG2.STORAGE_KEYS.OPERATION_LOG, JSON.stringify(union));
           emit("oplog:changed", OperationLog2.projectForBroadcast(union));
           return logEntry;
@@ -7657,7 +7735,7 @@ Content-Type: ${safeContentType}\r
         // audit_event/result:{status,reason 截断}); UI 渲染走 getAll 全量(已脱敏), 事件总线零敏感载荷
         projectForBroadcast: (logs = []) => {
           return logs.map((entry) => {
-            var _a, _b, _c, _d;
+            var _a, _b, _c, _d, _e;
             return {
               id: entry.id,
               timestamp: entry.timestamp || entry.at || entry.startTime,
@@ -7668,13 +7746,14 @@ Content-Type: ${safeContentType}\r
               audit_event: entry.audit_event,
               result: {
                 status: ((_c = entry.result) == null ? void 0 : _c.status) || entry.status,
-                reason: String(((_d = entry.result) == null ? void 0 : _d.reason) || "").slice(0, 120)
+                reason: (CredentialVault2 && typeof CredentialVault2.redactText === "function" ? CredentialVault2.redactText(String(((_d = entry.result) == null ? void 0 : _d.reason) || "")) : String(((_e = entry.result) == null ? void 0 : _e.reason) || "")).slice(0, 120)
               }
             };
           });
         },
         // 清空日志
         clear: () => {
+          OperationLog2._batchBuffer = [];
           Storage2.set(CONFIG2.STORAGE_KEYS.OPERATION_LOG, "[]");
           emit("oplog:changed", []);
         },
@@ -7846,7 +7925,8 @@ Content-Type: ${safeContentType}\r
             dialog._countdownTimer = timer;
           }
           if (nameInput) {
-            nameInput.oninput = () => {
+            nameInput.oninput = (e) => {
+              if (e && e.isTrusted === false) return;
               canConfirm = nameInput.value.trim() === rawItemName;
               if (remaining <= 0 && canConfirm) {
                 okBtn.disabled = false;
@@ -7859,8 +7939,9 @@ Content-Type: ${safeContentType}\r
           cancelBtn.onclick = () => {
             cleanup(false);
           };
-          okBtn.onclick = () => {
-            if (okBtn.disabled) return;
+          okBtn.onclick = (e) => {
+            if (e && e.isTrusted === false) return;
+            if (remaining > 0 || !canConfirm || okBtn.disabled) return;
             cleanup(true);
             if (typeof onConfirm === "function") {
               try {
@@ -8066,42 +8147,8 @@ Content-Type: ${safeContentType}\r
       var { Utils: Utils2 } = require_utils();
       var { Storage: Storage2, SyncState: SyncState2 } = require_storage();
       var LinuxDoAPI2 = {
-        _getUsername: () => {
-          var _a, _b, _c, _d;
-          const path = window.location.pathname;
-          const match = path.match(/\/u\/([^/]+)/);
-          if (match) return decodeURIComponent(match[1]);
-          const meta = document.querySelector('meta[name="discourse-username"]');
-          if (meta == null ? void 0 : meta.content) return meta.content.trim();
-          const userLink = document.querySelector('.current-user a[href^="/u/"]') || document.querySelector('.d-header-icons .current-user a[href^="/u/"]') || document.querySelector('.header-dropdown-toggle.current-user[href^="/u/"]');
-          if (userLink) {
-            const href = userLink.getAttribute("href") || "";
-            const hrefMatch = href.match(/\/u\/([^/?#]+)/);
-            if (hrefMatch && /^[A-Za-z0-9_.-]+$/.test(decodeURIComponent(hrefMatch[1]))) {
-              return decodeURIComponent(hrefMatch[1]);
-            }
-            const card = (userLink.getAttribute("data-user-card") || "").trim();
-            if (card) return card;
-          }
-          try {
-            const discourseUser = (_c = (_b = (_a = window.Discourse) == null ? void 0 : _a.User) == null ? void 0 : _b.current) == null ? void 0 : _c.call(_b);
-            const name = ((discourseUser == null ? void 0 : discourseUser.username) || "").trim();
-            if (name) return name;
-          } catch (e) {
-            console.warn("[LD-Notion] Discourse \u7528\u6237\u540D\u63A2\u6D4B\u5931\u8D25:", e);
-          }
-          const userMenu = document.querySelector(".user-menu .username, .user-menu .d-label");
-          if (userMenu) {
-            const text = (_d = userMenu.textContent) == null ? void 0 : _d.trim();
-            if (text) return text;
-          }
-          const avatar = document.querySelector("img.avatar");
-          if (avatar) {
-            const alt = avatar.getAttribute("alt");
-            if (alt) return alt;
-          }
-          return "";
-        },
+        // IMP-H22: 委托统一权威选择器实现 Utils.getCurrentLinuxDoUsername，消除双份漂移
+        _getUsername: () => Utils2.getCurrentLinuxDoUsername(),
         getRequestOpts: () => {
           var _a;
           const csrf = (_a = document.querySelector('meta[name="csrf-token"]')) == null ? void 0 : _a.content;
@@ -9249,8 +9296,11 @@ Content-Type: ${safeContentType}\r
           if (!trace) return;
           const status = result && result.status || "ok";
           let preview = "";
-          if (result && result.message != null) {
-            preview = String(result.message).slice(0, this.MAX_RESULT_PREVIEW);
+          if (result && typeof result === "object") {
+            const rawPreview = result.message ?? result.summary ?? result.text;
+            if (rawPreview != null) {
+              preview = String(rawPreview).slice(0, this.MAX_RESULT_PREVIEW);
+            }
           } else if (typeof result === "string") {
             preview = result.slice(0, this.MAX_RESULT_PREVIEW);
           }
@@ -9322,25 +9372,7 @@ Content-Type: ${safeContentType}\r
       "use strict";
       var { Utils: Utils2 } = require_utils();
       var { UrlValidator } = require_UrlValidator();
-      var splitLongText = (str) => {
-        const maxLen = 2e3;
-        const chunks = [];
-        if (str.length <= maxLen) {
-          chunks.push({ type: "text", text: { content: str } });
-        } else {
-          let remaining = str;
-          while (remaining.length > 0) {
-            let cut = Math.min(maxLen, remaining.length);
-            if (cut < remaining.length) {
-              const code = remaining.charCodeAt(cut - 1);
-              if (code >= 55296 && code <= 56319) cut -= 1;
-            }
-            chunks.push({ type: "text", text: { content: remaining.substring(0, cut) } });
-            remaining = remaining.substring(cut);
-          }
-        }
-        return chunks;
-      };
+      var { normalizeLanguage: normalizeLanguage2, splitLongText } = require_constants();
       var BlockConverter = {
         // markdown 文本 → Notion blocks 数组
         textToBlocks: (text) => {
@@ -9349,127 +9381,6 @@ Content-Type: ${safeContentType}\r
           let inCodeBlock = false;
           let codeLines = [];
           let codeLang = "plain text";
-          const LANG_MAP = {
-            js: "javascript",
-            ts: "typescript",
-            py: "python",
-            rb: "ruby",
-            sh: "shell",
-            bash: "shell",
-            zsh: "shell",
-            yml: "yaml",
-            md: "markdown",
-            cs: "c#",
-            cpp: "c++",
-            objc: "objective-c",
-            kt: "kotlin",
-            rs: "rust",
-            go: "go",
-            java: "java",
-            html: "html",
-            css: "css",
-            json: "json",
-            xml: "xml",
-            sql: "sql",
-            r: "r",
-            swift: "swift",
-            scala: "scala",
-            php: "php",
-            perl: "perl",
-            lua: "lua",
-            dart: "dart",
-            dockerfile: "docker",
-            makefile: "makefile",
-            toml: "toml",
-            graphql: "graphql",
-            protobuf: "protobuf",
-            sass: "sass",
-            scss: "scss",
-            less: "less",
-            jsx: "javascript",
-            tsx: "typescript"
-          };
-          const NOTION_LANGS = /* @__PURE__ */ new Set([
-            "abap",
-            "arduino",
-            "bash",
-            "basic",
-            "c",
-            "clojure",
-            "coffeescript",
-            "c++",
-            "c#",
-            "css",
-            "dart",
-            "diff",
-            "docker",
-            "elixir",
-            "elm",
-            "erlang",
-            "flow",
-            "fortran",
-            "f#",
-            "gherkin",
-            "glsl",
-            "go",
-            "graphql",
-            "groovy",
-            "haskell",
-            "html",
-            "java",
-            "javascript",
-            "json",
-            "julia",
-            "kotlin",
-            "latex",
-            "less",
-            "lisp",
-            "livescript",
-            "lua",
-            "makefile",
-            "markdown",
-            "markup",
-            "matlab",
-            "mermaid",
-            "nix",
-            "objective-c",
-            "ocaml",
-            "pascal",
-            "perl",
-            "php",
-            "plain text",
-            "powershell",
-            "prolog",
-            "protobuf",
-            "python",
-            "r",
-            "reason",
-            "ruby",
-            "rust",
-            "sass",
-            "scala",
-            "scheme",
-            "scss",
-            "shell",
-            "sql",
-            "swift",
-            "typescript",
-            "vb.net",
-            "verilog",
-            "vhdl",
-            "visual basic",
-            "webassembly",
-            "xml",
-            "yaml",
-            "java/c/c++/c#"
-          ]);
-          const normalizeLanguage2 = (lang) => {
-            const lower = (lang || "").toLowerCase().trim();
-            if (!lower) return "plain text";
-            if (Object.prototype.hasOwnProperty.call(LANG_MAP, lower)) return LANG_MAP[lower];
-            if (NOTION_LANGS.has(lower)) return lower;
-            return "plain text";
-          };
           for (const line of lines) {
             if (line.startsWith("```")) {
               if (inCodeBlock) {
@@ -12061,7 +11972,12 @@ ${result}`;
           const results = [];
           let aborted = false;
           for (let i = 0; i < steps.length; i++) {
-            const step = steps[i];
+            const rawStep = steps[i];
+            const step = rawStep && typeof rawStep === "object" && (intentResult._fromLLM || intentResult.requireConfirm) ? {
+              ...rawStep,
+              _fromLLM: Boolean(rawStep._fromLLM || intentResult._fromLLM),
+              requireConfirm: Boolean(rawStep.requireConfirm || intentResult.requireConfirm)
+            } : rawStep;
             state().updateLastMessage(
               `${planMsg}
 \u23F3 \u6B65\u9AA4 ${i + 1}/${steps.length}: ${step.explanation}`,
@@ -12240,13 +12156,26 @@ ${AI()._resultToText(r.result)}
           const allBlocks = [];
           let cursor = null;
           const seenCursors = /* @__PURE__ */ new Set();
+          const MAX_PAGES = 100;
+          const hasCharLimit = Number.isFinite(maxChars) && maxChars > 0;
+          let pageCount = 0;
+          let accumulatedChars = 0;
           do {
             const data = await NotionAPI2.fetchBlocks(pageId, cursor, apiKey);
-            allBlocks.push(...data.results || []);
+            const pageBlocks = data.results || [];
+            allBlocks.push(...pageBlocks);
+            pageCount++;
+            if (hasCharLimit) {
+              accumulatedChars += AIClassifier2.extractText(pageBlocks).length;
+              if (accumulatedChars >= maxChars) {
+                cursor = null;
+                break;
+              }
+            }
             const nextCursor = data.has_more ? data.next_cursor : null;
             cursor = nextCursor && !seenCursors.has(nextCursor) ? nextCursor : null;
             if (cursor) seenCursors.add(cursor);
-          } while (cursor);
+          } while (cursor && pageCount < MAX_PAGES);
           return AIClassifier2.extractText(allBlocks).slice(0, maxChars);
         },
         handleWriteContent: async (params, settings, explanation) => {
@@ -13577,6 +13506,59 @@ ${systemText}
     }
   });
 
+  // src/export/text-classify.js
+  var require_text_classify = __commonJS({
+    "src/export/text-classify.js"(exports, module) {
+      "use strict";
+      var { AIService: AIService2 } = require_ai_service();
+      var normalizeText = (text, maxLen = 280) => {
+        if (!text) return "";
+        const normalized = String(text).replace(/[\uFEFF\u200B-\u200D\u2060]/g, "").replace(/\s+/g, " ").trim();
+        return normalized.substring(0, maxLen);
+      };
+      var inferCategoryHeuristic = (bookmark, insight, categories = []) => {
+        const available = (categories || []).map((c) => String(c || "").trim()).filter(Boolean);
+        if (available.length === 0) return "";
+        const text = `${bookmark.folderPath || ""} ${bookmark.title || ""} ${insight.title || ""} ${insight.summary || ""} ${bookmark.url || ""}`.toLowerCase();
+        for (const cat of available) {
+          if (text.includes(cat.toLowerCase())) {
+            return cat;
+          }
+        }
+        const rules = [
+          { keys: ["github", "gitlab", "repo", "docker", "k8s", "linux", "dev", "code", "programming", "\u6280\u672F", "\u5F00\u53D1", "\u7F16\u7A0B"], hints: ["\u6280\u672F", "\u5F00\u53D1", "\u7F16\u7A0B"] },
+          { keys: ["news", "blog", "article", "\u6587\u7AE0", "\u535A\u5BA2", "\u8D44\u8BAF"], hints: ["\u5206\u4EAB", "\u8D44\u6E90"] },
+          { keys: ["stack", "stackoverflow", "ask", "question", "qa", "\u95EE\u7B54", "\u95EE\u9898"], hints: ["\u95EE\u7B54"] },
+          { keys: ["life", "travel", "food", "movie", "music", "\u751F\u6D3B", "\u65E5\u5E38", "\u65C5\u6E38", "\u7F8E\u98DF"], hints: ["\u751F\u6D3B"] },
+          { keys: ["resource", "docs", "tutorial", "guide", "\u6587\u6863", "\u6559\u7A0B", "\u624B\u518C", "\u8D44\u6E90"], hints: ["\u8D44\u6E90"] }
+        ];
+        for (const rule of rules) {
+          if (!rule.keys.some((k) => text.includes(k))) continue;
+          const matched = available.find((cat) => rule.hints.some((h) => cat.includes(h)));
+          if (matched) return matched;
+        }
+        const fallback = available.find((cat) => cat.includes("\u5176\u4ED6"));
+        return fallback || available[available.length - 1];
+      };
+      var generateAICategory = async (bookmark, insight, settings) => {
+        const categories = Array.isArray(settings == null ? void 0 : settings.categories) ? settings.categories.filter(Boolean) : [];
+        if (!(settings == null ? void 0 : settings.aiApiKey) || !(settings == null ? void 0 : settings.aiService) || categories.length === 0) return "";
+        try {
+          return await AIService2.classify(
+            insight.title || bookmark.title || "",
+            insight.summary || "",
+            categories,
+            settings
+          );
+        } catch (error) {
+          console.warn("[LD-Notion] AI \u5206\u7C7B\u5931\u8D25:", error);
+          return "";
+        }
+      };
+      module.exports = { normalizeText, inferCategoryHeuristic, generateAICategory };
+    }
+  });
+
   // src/bridge/BookmarkExporter.js
   var require_BookmarkExporter = __commonJS({
     "src/bridge/BookmarkExporter.js"(exports, module) {
@@ -13587,6 +13569,7 @@ ${systemText}
       var { NotionAPI: NotionAPI2 } = require_api();
       var { AIService: AIService2 } = require_ai_service();
       var { AISchema } = require_schema();
+      var { normalizeText, inferCategoryHeuristic, generateAICategory } = require_text_classify();
       var BookmarkExporter2 = {
         _pageInsightCache: {},
         // FIFO 上限（PERF-005）：_pageInsightCache 原为无界普通对象，长会话累积内存泄漏。
@@ -13640,11 +13623,7 @@ ${systemText}
           return result;
         },
         isHttpUrl: (url) => /^https?:\/\//i.test(url || ""),
-        normalizeText: (text, maxLen = 280) => {
-          if (!text) return "";
-          const normalized = String(text).replace(/[﻿​-‍⁠]/g, "").replace(/\s+/g, " ").trim();
-          return normalized.substring(0, maxLen);
-        },
+        normalizeText,
         normalizeCharset: (charset) => {
           const value = String(charset || "").trim().replace(/^['"]|['"]$/g, "").toLowerCase();
           if (!value) return "";
@@ -13814,30 +13793,7 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
             return null;
           }
         },
-        inferCategoryHeuristic: (bookmark, insight, categories = []) => {
-          const available = (categories || []).map((c) => String(c || "").trim()).filter(Boolean);
-          if (available.length === 0) return "";
-          const text = `${bookmark.folderPath || ""} ${bookmark.title || ""} ${insight.title || ""} ${insight.summary || ""} ${bookmark.url || ""}`.toLowerCase();
-          for (const cat of available) {
-            if (text.includes(cat.toLowerCase())) {
-              return cat;
-            }
-          }
-          const rules = [
-            { keys: ["github", "gitlab", "repo", "docker", "k8s", "linux", "dev", "code", "programming", "\u6280\u672F", "\u5F00\u53D1", "\u7F16\u7A0B"], hints: ["\u6280\u672F", "\u5F00\u53D1", "\u7F16\u7A0B"] },
-            { keys: ["news", "blog", "article", "\u6587\u7AE0", "\u535A\u5BA2", "\u8D44\u8BAF"], hints: ["\u5206\u4EAB", "\u8D44\u6E90"] },
-            { keys: ["stack", "stackoverflow", "ask", "question", "qa", "\u95EE\u7B54", "\u95EE\u9898"], hints: ["\u95EE\u7B54"] },
-            { keys: ["life", "travel", "food", "movie", "music", "\u751F\u6D3B", "\u65E5\u5E38", "\u65C5\u6E38", "\u7F8E\u98DF"], hints: ["\u751F\u6D3B"] },
-            { keys: ["resource", "docs", "tutorial", "guide", "\u6587\u6863", "\u6559\u7A0B", "\u624B\u518C", "\u8D44\u6E90"], hints: ["\u8D44\u6E90"] }
-          ];
-          for (const rule of rules) {
-            if (!rule.keys.some((k) => text.includes(k))) continue;
-            const matched = available.find((cat) => rule.hints.some((h) => cat.includes(h)));
-            if (matched) return matched;
-          }
-          const fallback = available.find((cat) => cat.includes("\u5176\u4ED6"));
-          return fallback || available[available.length - 1];
-        },
+        inferCategoryHeuristic,
         inferTags: (bookmark, insight) => {
           const tags = [];
           const host = (() => {
@@ -13866,21 +13822,7 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
           }
           return uniq;
         },
-        generateAICategory: async (bookmark, insight, settings) => {
-          const categories = Array.isArray(settings == null ? void 0 : settings.categories) ? settings.categories.filter(Boolean) : [];
-          if (!(settings == null ? void 0 : settings.aiApiKey) || !(settings == null ? void 0 : settings.aiService) || categories.length === 0) return "";
-          try {
-            return await AIService2.classify(
-              insight.title || bookmark.title || "",
-              insight.summary || "",
-              categories,
-              settings
-            );
-          } catch (error) {
-            console.warn("[LD-Notion] AI \u5206\u7C7B\u5931\u8D25:", error);
-            return "";
-          }
-        },
+        generateAICategory,
         enrichBookmark: async (bookmark, settings, context = {}) => {
           const enriched = { ...bookmark };
           const prefix = BookmarkExporter2.normalizeText(bookmark.title || "\u65E0\u6807\u9898\u4E66\u7B7E", 120) || "\u65E0\u6807\u9898\u4E66\u7B7E";
@@ -14239,7 +14181,7 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
               BatchTrace.record(batchTrace, { key: bm.url, action: "create", status: "success" });
               success++;
             } catch (e) {
-              console.warn(`[BookmarkExporter] \u5BFC\u51FA\u5931\u8D25: ${bm.url}`, e);
+              console.warn(`[BookmarkExporter] \u5BFC\u51FA\u5931\u8D25: ${String(bm.url || "").replace(/[?#].*$/, "")}`, e);
               BookmarkExporter2._auditExport(
                 "createDatabasePage",
                 "failed",
@@ -14253,6 +14195,8 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
               }
             }
           };
+          const { OperationLog: OpLogBatch } = require_security();
+          OpLogBatch.beginBatch();
           try {
             for (let i = 0; i < newBookmarks.length; i += CONCURRENCY) {
               if (authAborted) {
@@ -14278,6 +14222,11 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
               }
             }
           } finally {
+            try {
+              OpLogBatch.endBatch();
+            } catch (e) {
+              console.warn("[LD-Notion] OperationLog.endBatch \u5F02\u5E38:", e);
+            }
             BookmarkExporter2.flushExported(pendingExported);
             BatchTrace.persist(batchTrace, authAborted ? "aborted" : failed > 0 ? "partial" : "completed");
           }
@@ -14750,7 +14699,7 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
           DedupStore.markSeen(sourceType, dedupKey);
         }
       };
-      module.exports = { SyncCoordinator };
+      module.exports = { SyncCoordinator, ensureAdaptersRegistered };
     }
   });
 
@@ -14760,6 +14709,18 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
       "use strict";
       var { OperationGuard: OperationGuard2 } = require_security();
       var GuardedWrite = {
+        _activeContextStack: [],
+        withActorContext: async (actorContext, fn) => {
+          if (!actorContext || typeof actorContext !== "object") {
+            return await fn();
+          }
+          GuardedWrite._activeContextStack.push(actorContext);
+          try {
+            return await fn();
+          } finally {
+            GuardedWrite._activeContextStack.pop();
+          }
+        },
         _resolveGuardApiKey: (settingsOrApiKey, fallbackApiKey) => {
           if (typeof settingsOrApiKey === "string" && settingsOrApiKey) {
             return settingsOrApiKey;
@@ -14773,7 +14734,8 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
           return fallbackApiKey;
         },
         _buildGuardContext: (context = {}, settingsOrApiKey) => {
-          const guardContext = { ...context };
+          const active = GuardedWrite._activeContextStack.length > 0 ? GuardedWrite._activeContextStack[GuardedWrite._activeContextStack.length - 1] : null;
+          const guardContext = active ? { ...active, ...context } : { ...context };
           const apiKey = GuardedWrite._resolveGuardApiKey(settingsOrApiKey, guardContext.apiKey);
           if (apiKey) {
             guardContext.apiKey = apiKey;
@@ -15284,7 +15246,7 @@ ${safeBody}
       var { CredentialVault: CredentialVault2, NotionOAuth: NotionOAuth2, TargetState: TargetState2 } = require_auth();
       var { NotionAPI: NotionAPI2, DOMToNotion: DOMToNotion2, HTMLToMarkdown: HTMLToMarkdown2, ObsidianAPI: ObsidianAPI2, SiteDetector: SiteDetector2, EMOJI_MAP: EMOJI_MAP2 } = require_api();
       var { OperationGuard: OperationGuard2, UndoManager: UndoManager2, OperationLog: OperationLog2 } = require_security();
-      var { BookmarkExporter: BookmarkExporter2 } = require_bridge();
+      var { normalizeText, inferCategoryHeuristic, generateAICategory } = require_text_classify();
       var { ZhihuAPI: ZhihuAPI2, GenericExtractor: GenericExtractor2 } = require_extract();
       var { GuardedWrite } = require_guarded_write();
       var { SyncLock } = require_sync_lock();
@@ -15296,14 +15258,14 @@ ${safeBody}
           return siteDerived === "\u77E5\u4E4E" ? "\u77E5\u4E4E" : "\u901A\u7528\u9875\u9762";
         },
         normalizeSourceLabel: (value) => {
-          const raw = BookmarkExporter2.normalizeText(String(value || "").trim(), 100);
+          const raw = normalizeText(String(value || "").trim(), 100);
           if (!raw) return "";
           const lower = raw.toLowerCase();
           if (lower.includes("zhihu") || raw.includes("\u77E5\u4E4E")) return "\u77E5\u4E4E";
           return raw;
         },
         normalizeSourceTypeLabel: (value, source = "") => {
-          const raw = BookmarkExporter2.normalizeText(String(value || "").trim(), 40);
+          const raw = normalizeText(String(value || "").trim(), 40);
           if (!raw) {
             if (source === "\u77E5\u4E4E") return "\u7F51\u9875";
             return "\u7F51\u9875";
@@ -15315,7 +15277,7 @@ ${safeBody}
           if (["web", "webpage", "web page", "page", "\u7F51\u9875"].includes(lower) || raw.includes("\u7F51\u9875")) return "\u7F51\u9875";
           return raw;
         },
-        stripHtml: (html) => BookmarkExporter2.normalizeText(
+        stripHtml: (html) => normalizeText(
           String(html || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
           500
         ),
@@ -15344,11 +15306,11 @@ ${safeBody}
           if (source) tags.push(source);
           if (sourceType) tags.push(sourceType);
           if (meta.siteName && meta.siteName !== source) {
-            tags.push(BookmarkExporter2.normalizeText(meta.siteName, 60));
+            tags.push(normalizeText(meta.siteName, 60));
           }
           const uniq = [];
           for (const tag of tags) {
-            const clean = BookmarkExporter2.normalizeText(tag, 80);
+            const clean = normalizeText(tag, 80);
             if (!clean || uniq.includes(clean)) continue;
             uniq.push(clean);
             if (uniq.length >= 8) break;
@@ -15357,16 +15319,16 @@ ${safeBody}
         },
         enrichMeta: async (meta = {}, settings = {}) => {
           const source = GenericExporter2.resolveUnifiedSource(meta);
-          const siteName = BookmarkExporter2.normalizeText(meta.siteName || "", 100) || source;
+          const siteName = normalizeText(meta.siteName || "", 100) || source;
           const sourceType = GenericExporter2.normalizeSourceTypeLabel(meta.sourceType || "", source);
           const description = GenericExporter2.extractSummaryText(meta);
           const enriched = {
             ...meta,
-            title: BookmarkExporter2.normalizeText(meta.title || "\u65E0\u6807\u9898", 200) || "\u65E0\u6807\u9898",
+            title: normalizeText(meta.title || "\u65E0\u6807\u9898", 200) || "\u65E0\u6807\u9898",
             // Canonicalize clipper URL (strip hash + tracking query) so DedupStore / Notion 链接 share one key
             url: Utils2.normalizeDedupUrl(String(meta.url || (typeof location !== "undefined" ? location.href : "") || "").trim()),
-            author: BookmarkExporter2.normalizeText(meta.author || "", 100),
-            publishDate: BookmarkExporter2.normalizeText(meta.publishDate || "", 40),
+            author: normalizeText(meta.author || "", 100),
+            publishDate: normalizeText(meta.publishDate || "", 40),
             siteName,
             source,
             sourceType,
@@ -15382,14 +15344,14 @@ ${safeBody}
             url: enriched.url,
             folderPath: `${enriched.source} ${enriched.sourceType}`.trim()
           };
-          let inferredCategory = BookmarkExporter2.inferCategoryHeuristic(
+          let inferredCategory = inferCategoryHeuristic(
             bookmarkLike,
             insight,
             (settings == null ? void 0 : settings.categories) || []
           );
           const canUseAI = !!((settings == null ? void 0 : settings.aiApiKey) && (settings == null ? void 0 : settings.aiService) && Array.isArray(settings == null ? void 0 : settings.categories) && settings.categories.length > 0);
           if (canUseAI) {
-            const aiCategory = await BookmarkExporter2.generateAICategory(bookmarkLike, insight, settings);
+            const aiCategory = await generateAICategory(bookmarkLike, insight, settings);
             if (aiCategory) inferredCategory = aiCategory;
           }
           return {
@@ -15438,13 +15400,13 @@ ${safeBody}
           }
           if (meta.inferredCategory) {
             props["\u5206\u7C7B"] = {
-              rich_text: [{ text: { content: BookmarkExporter2.normalizeText(meta.inferredCategory, 300) } }]
+              rich_text: [{ text: { content: normalizeText(meta.inferredCategory, 300) } }]
             };
           }
           const tags = Array.isArray(meta.inferredTags) ? meta.inferredTags : [];
           if (tags.length > 0) {
             props["\u6807\u7B7E"] = {
-              multi_select: tags.map((tag) => BookmarkExporter2.normalizeText(tag, 100)).filter(Boolean).map((name) => ({ name })).slice(0, 8)
+              multi_select: tags.map((tag) => normalizeText(tag, 100)).filter(Boolean).map((name) => ({ name })).slice(0, 8)
             };
           }
           return props;
@@ -15474,19 +15436,19 @@ ${safeBody}
         checkClipperRemote: async (apiKey, databaseId, meta = {}) => {
           const { sourceType, dedupKey } = GenericExporter2.resolveClipperDedup(meta);
           if (!dedupKey || !apiKey || !databaseId) return { remote: null, exported: GenericExporter2.isClipperExported(meta), dedupKey };
+          const urlPart = dedupKey.slice(dedupKey.indexOf(":") + 1);
+          const normRemote = (u) => String(u || "").trim().replace(/\/+$/, "");
+          const key = normRemote(urlPart);
           let remoteUrls = null;
           try {
-            remoteUrls = await NotionAPI2.collectDatabaseUrls(apiKey, databaseId);
+            remoteUrls = await NotionAPI2.collectDatabaseUrls(apiKey, databaseId, key ? { targetUrl: key } : void 0);
           } catch (_) {
             remoteUrls = null;
           }
           if (!remoteUrls) {
             return { remote: null, exported: GenericExporter2.isClipperExported(meta), dedupKey };
           }
-          const urlPart = dedupKey.slice(dedupKey.indexOf(":") + 1);
-          const normRemote = (u) => String(u || "").trim().replace(/\/+$/, "");
-          const key = normRemote(urlPart);
-          const exported = key ? [...remoteUrls].some((u) => normRemote(u) === key) : false;
+          const exported = key ? remoteUrls.has(key) || remoteUrls.has(key + "/") || [...remoteUrls].some((u) => normRemote(u) === key) : false;
           return { remote: remoteUrls, exported, dedupKey };
         },
         markClipperExported: (meta = {}) => {
@@ -15838,7 +15800,7 @@ ${safeBody}
               fileUrlCache.set(url, result);
             } catch (e) {
               if (Exporter2.isAuthTerminalError(e)) throw e;
-              console.warn("[LD-Notion] \u6587\u4EF6\u4E0A\u4F20\u5931\u8D25:", url, e.message);
+              console.warn("[LD-Notion] \u6587\u4EF6\u4E0A\u4F20\u5931\u8D25:", String(url || "").replace(/[?#].*$/, ""), e.message);
               fileUrlCache.set(url, null);
             }
             uploaded++;
@@ -16037,125 +15999,145 @@ ${safeBody}
             };
           }
           SyncLock.isExporting = true;
-          Exporter2.reset();
-          const lease = await SyncLock.acquireLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE);
-          if (!lease) {
-            SyncLock.isExporting = false;
-            return {
-              success: [],
-              failed: [],
-              skipped: bookmarks.slice(startIndex).map((b) => Exporter2._bookmarkReportOf(b)),
-              message: "\u5176\u4ED6\u6807\u7B7E\u9875\u6B63\u5728\u5BFC\u51FA/\u540C\u6B65\uFF0C\u5DF2\u8DF3\u8FC7\u672C\u6B21\u8BF7\u6C42"
-            };
-          }
+          let activeLease = null;
+          let activeRenewTimer = null;
+          let batchStarted = false;
           const results = { success: [], failed: [], skipped: [] };
-          let leaseLost = false;
-          const renewTimer = setInterval(() => {
-            let renewed;
-            try {
-              renewed = SyncLock.renewLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
-            } catch (renewError) {
-              console.warn("[LD-Notion] \u5BFC\u51FA\u7EED\u7EA6\u5931\u8D25:", renewError);
-              renewed = false;
-            }
-            if (!renewed) {
-              leaseLost = true;
-              clearInterval(renewTimer);
-            }
-          }, 3e4);
-          Exporter2.currentIndex = startIndex;
-          const concurrency = settings.concurrency || 1;
-          const delay = Storage2.get(CONFIG2.STORAGE_KEYS.REQUEST_DELAY, CONFIG2.DEFAULTS.requestDelay);
           const remaining = [];
-          for (let i = startIndex; i < bookmarks.length; i++) remaining.push(i);
-          let completedCount = 0;
-          const worker = async () => {
-            const abortIfLeaseLost = () => {
-              if (!leaseLost) return false;
-              Exporter2.cancel();
-              results.leaseLost = true;
-              return true;
-            };
-            while (true) {
-              while (Exporter2.isPaused) {
-                await Utils2.sleep(200);
+          try {
+            Exporter2.reset();
+            const lease = await SyncLock.acquireLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE);
+            activeLease = lease;
+            if (!lease) {
+              return {
+                success: [],
+                failed: [],
+                skipped: bookmarks.slice(startIndex).map((b) => Exporter2._bookmarkReportOf(b)),
+                message: "\u5176\u4ED6\u6807\u7B7E\u9875\u6B63\u5728\u5BFC\u51FA/\u540C\u6B65\uFF0C\u5DF2\u8DF3\u8FC7\u672C\u6B21\u8BF7\u6C42"
+              };
+            }
+            let leaseLost = false;
+            const renewTimer = setInterval(() => {
+              let renewed;
+              try {
+                renewed = SyncLock.renewLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
+              } catch (renewError) {
+                console.warn("[LD-Notion] \u5BFC\u51FA\u7EED\u7EA6\u5931\u8D25:", renewError);
+                renewed = false;
+              }
+              if (!renewed) {
+                leaseLost = true;
+                clearInterval(renewTimer);
+              }
+            }, 3e4);
+            activeRenewTimer = renewTimer;
+            Exporter2.currentIndex = startIndex;
+            const concurrency = settings.concurrency || 1;
+            const delay = Storage2.get(CONFIG2.STORAGE_KEYS.REQUEST_DELAY, CONFIG2.DEFAULTS.requestDelay);
+            for (let i = startIndex; i < bookmarks.length; i++) remaining.push(i);
+            let completedCount = 0;
+            const worker = async () => {
+              const abortIfLeaseLost = () => {
+                if (!leaseLost) return false;
+                Exporter2.cancel();
+                results.leaseLost = true;
+                return true;
+              };
+              while (true) {
+                while (Exporter2.isPaused) {
+                  await Utils2.sleep(200);
+                  if (Exporter2.isCancelled) return;
+                  if (abortIfLeaseLost()) return;
+                }
                 if (Exporter2.isCancelled) return;
                 if (abortIfLeaseLost()) return;
-              }
-              if (Exporter2.isCancelled) return;
-              if (abortIfLeaseLost()) return;
-              const i = remaining.shift();
-              if (i === void 0) return;
-              const bookmark = bookmarks[i];
-              const topicId = LinuxDoAPI2.resolveTopicId(bookmark);
-              const title = bookmark.title || bookmark.fancy_title || bookmark.name || `\u5E16\u5B50 ${topicId}`;
-              const taskNum = i - startIndex + 1;
-              try {
-                onProgress == null ? void 0 : onProgress({
-                  current: taskNum,
-                  total: bookmarks.length,
-                  title,
-                  stage: "start",
-                  isPaused: Exporter2.isPaused
-                });
-              } catch (progressError) {
-                console.warn("[LD-Notion] onProgress \u56DE\u8C03\u5F02\u5E38:", progressError);
-              }
-              try {
-                if (!settings.liveApiKey) {
-                  settings.apiKey = NotionOAuth2.getAccessToken("");
+                const i = remaining.shift();
+                if (i === void 0) return;
+                const bookmark = bookmarks[i];
+                const topicId = LinuxDoAPI2.resolveTopicId(bookmark);
+                const title = bookmark.title || bookmark.fancy_title || bookmark.name || `\u5E16\u5B50 ${topicId}`;
+                const taskNum = i - startIndex + 1;
+                try {
+                  onProgress == null ? void 0 : onProgress({
+                    current: taskNum,
+                    total: bookmarks.length,
+                    title,
+                    stage: "start",
+                    isPaused: Exporter2.isPaused
+                  });
+                } catch (progressError) {
+                  console.warn("[LD-Notion] onProgress \u56DE\u8C03\u5F02\u5E38:", progressError);
                 }
-                await Exporter2.exportTopic(bookmark, settings, (detail) => {
-                  try {
-                    onProgress == null ? void 0 : onProgress({
-                      current: taskNum,
-                      total: bookmarks.length,
-                      title,
-                      isPaused: Exporter2.isPaused,
-                      ...detail
-                    });
-                  } catch (progressError) {
-                    console.warn("[LD-Notion] onProgress \u56DE\u8C03\u5F02\u5E38:", progressError);
+                try {
+                  if (!settings.liveApiKey) {
+                    settings.apiKey = NotionOAuth2.getAccessToken("");
                   }
-                });
-                results.success.push({ topicId, title, url: `https://linux.do/t/${topicId}` });
-              } catch (error) {
-                console.error(`[LD-Notion] \u5BFC\u51FA\u5931\u8D25: ${title}`, error);
-                results.failed.push({ topicId, title, error: error.message, ux: error.ux || void 0 });
-                if (Exporter2.isAuthTerminalError(error)) {
-                  Exporter2.cancel();
-                  results.authAborted = {
-                    reason: error.message,
-                    at: completedCount + startIndex,
-                    // v3.14.12 (三模型共识): 透传 authCode 供 UI 分支文案
-                    authCode: error.authCode || "unauthorized"
-                  };
-                  return;
+                  await Exporter2.exportTopic(bookmark, settings, (detail) => {
+                    try {
+                      onProgress == null ? void 0 : onProgress({
+                        current: taskNum,
+                        total: bookmarks.length,
+                        title,
+                        isPaused: Exporter2.isPaused,
+                        ...detail
+                      });
+                    } catch (progressError) {
+                      console.warn("[LD-Notion] onProgress \u56DE\u8C03\u5F02\u5E38:", progressError);
+                    }
+                  });
+                  results.success.push({ topicId, title, url: `https://linux.do/t/${topicId}` });
+                } catch (error) {
+                  console.error(`[LD-Notion] \u5BFC\u51FA\u5931\u8D25: ${title}`, error);
+                  results.failed.push({ topicId, title, error: error.message, ux: error.ux || void 0 });
+                  if (Exporter2.isAuthTerminalError(error)) {
+                    Exporter2.cancel();
+                    results.authAborted = {
+                      reason: error.message,
+                      at: completedCount + startIndex,
+                      // v3.14.12 (三模型共识): 透传 authCode 供 UI 分支文案
+                      authCode: error.authCode || "unauthorized"
+                    };
+                    return;
+                  }
+                }
+                completedCount++;
+                Exporter2.currentIndex = completedCount + startIndex;
+                if (completedCount % 20 === 0) {
+                  DedupStore.flushBatch("linuxdo");
+                }
+                if (delay > 0 && remaining.length > 0 && !Exporter2.isCancelled) {
+                  await Utils2.sleep(delay);
                 }
               }
-              completedCount++;
-              Exporter2.currentIndex = completedCount + startIndex;
-              if (completedCount % 20 === 0) {
-                DedupStore.flushBatch("linuxdo");
-              }
-              if (delay > 0 && remaining.length > 0 && !Exporter2.isCancelled) {
-                await Utils2.sleep(delay);
-              }
-            }
-          };
-          const workerCount = Math.min(concurrency, bookmarks.length - startIndex);
-          const workers = [];
-          DedupStore.beginBatch("linuxdo");
-          try {
+            };
+            const workerCount = Math.min(concurrency, bookmarks.length - startIndex);
+            const workers = [];
+            DedupStore.beginBatch("linuxdo");
+            batchStarted = true;
             for (let w = 0; w < workerCount; w++) {
               workers.push(worker());
               if (w < workerCount - 1) await Utils2.sleep(100);
             }
             await Promise.all(workers);
           } finally {
-            DedupStore.endBatch("linuxdo");
-            clearInterval(renewTimer);
-            SyncLock.releaseLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
+            if (batchStarted) {
+              try {
+                DedupStore.endBatch("linuxdo");
+              } catch (e) {
+                console.warn("[LD-Notion] DedupStore.endBatch \u5F02\u5E38:", e);
+              }
+            }
+            if (activeRenewTimer !== null) {
+              clearInterval(activeRenewTimer);
+            }
+            if (activeLease) {
+              const lease = activeLease;
+              try {
+                SyncLock.releaseLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
+              } catch (e) {
+                console.warn("[LD-Notion] releaseLease \u5F02\u5E38:", e);
+              }
+            }
             SyncLock.isExporting = false;
           }
           if (Exporter2.isCancelled && remaining.length > 0) {
@@ -16591,7 +16573,7 @@ ${safeBody}
           const dedupStrict = Utils2.isLinuxDoDedupStrict();
           const settings = AutoImporter2.buildSettings();
           let remoteUrls = null;
-          if (settings.exportTargetType === CONFIG2.EXPORT_TARGET_TYPES.DATABASE && settings.databaseId) {
+          if (dedupStrict && bookmarks.length > 0 && settings.exportTargetType === CONFIG2.EXPORT_TARGET_TYPES.DATABASE && settings.databaseId) {
             try {
               remoteUrls = await NotionAPI2.collectDatabaseUrls(settings.apiKey, settings.databaseId);
             } catch (_) {
@@ -16628,6 +16610,7 @@ ${safeBody}
           const concurrency = settings.concurrency || 1;
           let success = 0;
           let failed = 0;
+          const failedErrors = [];
           let autoImportAborted = false;
           const successfulBookmarks = [];
           const remaining = Array.from({ length: newBookmarks.length }, (_, k) => k);
@@ -16651,8 +16634,14 @@ ${safeBody}
               } catch (error) {
                 console.error(`[LD-Notion] \u81EA\u52A8\u5BFC\u5165\u5931\u8D25: ${title}`, error);
                 failed++;
+                if (failedErrors.length < 20) {
+                  failedErrors.push(String((error == null ? void 0 : error.message) || error));
+                }
                 if (Exporter2.isAuthTerminalError && Exporter2.isAuthTerminalError(error)) {
-                  autoImportAborted = { authCode: error.authCode || "unauthorized" };
+                  autoImportAborted = {
+                    authCode: error.authCode || "unauthorized",
+                    message: (error == null ? void 0 : error.message) || "\u8BA4\u8BC1\u5931\u8D25\uFF0C\u5DF2\u4E2D\u6B62\u672C\u6B21\u81EA\u52A8\u5BFC\u5165\uFF08\u8BF7\u68C0\u67E5 Notion API Key / OAuth \u6388\u6743\uFF09"
+                  };
                   break;
                 }
               }
@@ -16676,7 +16665,7 @@ ${safeBody}
           const statePatch = {
             lastAttemptAt: attemptAt,
             lastOutcome: autoImportAborted ? "error" : failed > 0 ? "partial" : "success",
-            lastError: autoImportAborted ? "\u8BA4\u8BC1\u5931\u8D25\uFF0C\u5DF2\u4E2D\u6B62\u672C\u6B21\u81EA\u52A8\u5BFC\u5165\uFF08\u8BF7\u68C0\u67E5 Notion API Key / OAuth \u6388\u6743\uFF09" : "",
+            lastError: autoImportAborted ? String(autoImportAborted.message || "\u8BA4\u8BC1\u5931\u8D25\uFF0C\u5DF2\u4E2D\u6B62\u672C\u6B21\u81EA\u52A8\u5BFC\u5165\uFF08\u8BF7\u68C0\u67E5 Notion API Key / OAuth \u6388\u6743\uFF09") : failed > 0 ? failedErrors[0] || `\u90E8\u5206\u5931\u8D25 (${failed} \u9879)` : "",
             lastStats: {
               scanned: bookmarks.length,
               pending: newBookmarks.length,
@@ -16716,7 +16705,8 @@ ${safeBody}
           return {
             importedCount: success,
             failedCount: failed,
-            errors: autoImportAborted ? [String((autoImportAborted == null ? void 0 : autoImportAborted.message) || "\u8BA4\u8BC1\u5931\u8D25\uFF0C\u5DF2\u4E2D\u6B62\u81EA\u52A8\u5BFC\u5165\uFF08\u8BF7\u68C0\u67E5 Notion API Key / OAuth \u6388\u6743\uFF09")] : []
+            ...autoImportAborted ? { isAuthTerminal: true } : {},
+            errors: autoImportAborted ? [String((autoImportAborted == null ? void 0 : autoImportAborted.message) || "\u8BA4\u8BC1\u5931\u8D25\uFF0C\u5DF2\u4E2D\u6B62\u81EA\u52A8\u5BFC\u5165\uFF08\u8BF7\u68C0\u67E5 Notion API Key / OAuth \u6388\u6743\uFF09")] : failedErrors
           };
         } catch (error) {
           console.error("[LD-Notion] \u81EA\u52A8\u5BFC\u5165\u51FA\u9519:", error);
@@ -16727,7 +16717,13 @@ ${safeBody}
             lastStats: {}
           });
           AutoImporter2.updateStatus(`\u274C \u81EA\u52A8\u5BFC\u5165\u51FA\u9519: ${error.message}`);
-          return { importedCount: 0, failedCount: 0, errors: [(error == null ? void 0 : error.message) || String(error)] };
+          const isAuthTerminal = Boolean((error == null ? void 0 : error.isAuthTerminal) === true || Exporter2.isAuthTerminalError && Exporter2.isAuthTerminalError(error));
+          return {
+            importedCount: 0,
+            failedCount: 0,
+            ...isAuthTerminal ? { isAuthTerminal: true } : {},
+            errors: [(error == null ? void 0 : error.message) || String(error)]
+          };
         } finally {
           clearInterval(renewTimer);
           SyncLock.releaseLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
@@ -16751,7 +16747,7 @@ ${safeBody}
       var { CONFIG: CONFIG2 } = require_config();
       var { Storage: Storage2 } = require_storage();
       var { AdapterRegistry } = require_AdapterRegistry();
-      var { SyncCoordinator } = require_SyncCoordinator();
+      var { SyncCoordinator, ensureAdaptersRegistered } = require_SyncCoordinator();
       var { SyncStateV2 } = require_SyncState();
       var SOURCE_INTERVAL_KEYS = {
         linuxdo: CONFIG2.STORAGE_KEYS.SYNC_INTERVAL_LINUXDO,
@@ -16824,7 +16820,7 @@ ${safeBody}
           if (intervalMin <= 0) return;
           this._intervals.set(sourceType, intervalMin);
           this._anchors.set(sourceType, Date.now());
-          const intervalMs = intervalMin * 60 * 1e3;
+          const intervalMs = Math.min(intervalMin * 60 * 1e3, 2147483647);
           const runSync = () => {
             const epoch = this._epochs.get(sourceType) || 0;
             const fire = () => {
@@ -16860,6 +16856,7 @@ ${safeBody}
          * 启动所有已启用源的定时同步
          */
         startAll() {
+          ensureAdaptersRegistered();
           for (const sourceType of AdapterRegistry.listAdapters()) {
             if (this.isEnabled(sourceType)) {
               this.start(sourceType);
@@ -16917,10 +16914,13 @@ ${safeBody}
             if (typeof runner === "function") {
               const runnerRes = await runner();
               if (epoch !== (this._epochs.get(sourceType) || 0)) return;
+              const isAuthTerminal = Boolean(runnerRes && runnerRes.isAuthTerminal === true);
               const hasRunnerError = Boolean(
-                runnerRes && (runnerRes.error || Array.isArray(runnerRes.errors) && runnerRes.errors.length > 0)
+                runnerRes && (runnerRes.error || Array.isArray(runnerRes.errors) && runnerRes.errors.length > 0 || Number(runnerRes.failedCount) > 0)
               );
-              if (hasRunnerError) {
+              if (isAuthTerminal) {
+                this._cancelRetry(sourceType);
+              } else if (hasRunnerError) {
                 this._scheduleRetry(sourceType);
               } else {
                 this._cancelRetry(sourceType);
@@ -16985,11 +16985,10 @@ ${safeBody}
       "use strict";
       var { CONFIG: CONFIG2 } = require_config();
       var { Utils: Utils2 } = require_utils();
-      var { Storage: Storage2, SyncState: SyncState2 } = require_storage();
+      var { Storage: Storage2, SyncState: SyncState2, DedupStore } = require_storage();
       var { NotionOAuth: NotionOAuth2 } = require_auth();
       var { NotionAPI: NotionAPI2 } = require_api();
       var { SyncLock } = require_sync_lock();
-      var { SyncCoordinator } = require_SyncCoordinator();
       var { BookmarkExporter: BookmarkExporter2 } = require_BookmarkExporter();
       var { emit } = require_event_bus();
       var BookmarkAutoImporter2 = {
@@ -17348,10 +17347,13 @@ ${safeBody}
           let archived = 0;
           let unchanged = 0;
           let failed = 0;
+          const failedErrors = [];
           let deniedCount = 0;
           const CONCURRENCY = 3;
-          const { DedupStore } = require_storage();
-          DedupStore.beginBatch("bookmark");
+          const { DedupStore: DedupStore2 } = require_storage();
+          const { OperationLog: OpLogBatch } = require_security();
+          DedupStore2.beginBatch("bookmark");
+          OpLogBatch.beginBatch();
           try {
             const successfulIds = /* @__PURE__ */ new Set();
             let authAborted = false;
@@ -17446,7 +17448,7 @@ ${safeBody}
                     { pageId: pageMeta.pageId, bookmarkId, itemName: bookmark.title, databaseId: settings.databaseId }
                   );
                   BookmarkExporter2.markExported(bookmark.url);
-                  SyncCoordinator.markItemSeen("bookmark", `bookmark:${bookmarkId}`);
+                  DedupStore2.markSeen("bookmark", `bookmark:${bookmarkId}`);
                   created++;
                   successfulIds.add(bookmarkId);
                 } else if (!BookmarkAutoImporter2.isSharedWithLiveBookmark(bookmark, pageMeta, currentMap) && BookmarkAutoImporter2.needsUpdate(bookmark, snapshotEntry, pageMeta)) {
@@ -17502,6 +17504,9 @@ ${safeBody}
                   { bookmarkId, itemName: bookmark.title || bookmark.url, reason: String((error == null ? void 0 : error.message) || error) }
                 );
                 failed++;
+                if (failedErrors.length < 20) {
+                  failedErrors.push(String((error == null ? void 0 : error.message) || error));
+                }
                 if (snapshotEntry) {
                   nextSnapshot[bookmarkId] = snapshotEntry;
                 }
@@ -17570,6 +17575,9 @@ ${safeBody}
                   { pageId: pageMeta == null ? void 0 : pageMeta.pageId, bookmarkId, itemName: (snapshotEntry == null ? void 0 : snapshotEntry.title) || (snapshotEntry == null ? void 0 : snapshotEntry.url) || bookmarkId, reason: String((error == null ? void 0 : error.message) || error) }
                 );
                 failed++;
+                if (failedErrors.length < 20) {
+                  failedErrors.push(String((error == null ? void 0 : error.message) || error));
+                }
                 nextSnapshot[bookmarkId] = snapshotEntry;
               }
               if (delay > 0 && itemIndex < deletedIds.length - 1) {
@@ -17595,7 +17603,7 @@ ${safeBody}
               lastAttemptAt: attemptAt,
               lastSuccessAt: created + updated + archived > 0 ? Date.now() : failed === 0 ? Date.now() : previousState.lastSuccessAt || 0,
               lastOutcome: failed > 0 ? "partial" : "success",
-              lastError: "",
+              lastError: failed > 0 ? failedErrors[0] || `\u90E8\u5206\u5931\u8D25 (${failed} \u9879)` : "",
               lastStats: {
                 created,
                 updated,
@@ -17629,9 +17637,19 @@ ${safeBody}
                 timeout: 5e3
               });
             }
-            return { importedCount: created + updated + archived, failedCount: failed, errors: [] };
+            return {
+              importedCount: created + updated + archived,
+              failedCount: failed,
+              isAuthTerminal: false,
+              errors: failedErrors
+            };
           } finally {
-            DedupStore.endBatch("bookmark");
+            try {
+              OpLogBatch.endBatch();
+            } catch (e) {
+              console.warn("[LD-Notion] OperationLog.endBatch \u5F02\u5E38:", e);
+            }
+            DedupStore2.endBatch("bookmark");
           }
         } catch (error) {
           console.error("[LD-Notion] \u6D4F\u89C8\u5668\u4E66\u7B7E\u81EA\u52A8\u540C\u6B65\u51FA\u9519:", error);
@@ -17653,7 +17671,10 @@ ${safeBody}
             statusText = "\u274C \u6D4F\u89C8\u5668\u4E66\u7B7E\u81EA\u52A8\u540C\u6B65\u51FA\u9519: Notion \u62D2\u7EDD\u4E86\u8BE5 API Key\uFF08\u53EF\u80FD\u5DF2\u5931\u6548\u6216\u590D\u5236\u4E0D\u5B8C\u6574\uFF09\uFF0C\u8BF7\u91CD\u65B0\u590D\u5236\u4FDD\u5B58\u6216\u91CD\u65B0 OAuth \u6388\u6743";
           }
           BookmarkAutoImporter2.updateStatus(statusText);
-          return { importedCount: 0, failedCount: 0, errors: [statusText.replace(/^❌\s*/, "")] };
+          const isAuthTerminal = Boolean(
+            (error == null ? void 0 : error.isAuthTerminal) === true || authCode === "empty_token" || authCode === "unauthorized" || authCode === "invalid_bearer_token"
+          );
+          return { importedCount: 0, failedCount: 0, isAuthTerminal, errors: [statusText.replace(/^❌\s*/, "")] };
         } finally {
           clearInterval(renewTimer);
           SyncLock.releaseLease(CONFIG2.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);
@@ -18765,6 +18786,7 @@ ${report}
       "use strict";
       var { Utils: Utils2 } = require_utils();
       var { UrlValidator } = require_UrlValidator();
+      var { splitLongText } = require_constants();
       module.exports = {
         /**
          * 构建页面图标 payload
@@ -18845,11 +18867,7 @@ ${report}
           const annotations = firstText.annotations || {};
           return {
             [type]: {
-              rich_text: [{
-                type: "text",
-                text: { content: newContent },
-                annotations
-              }]
+              rich_text: splitLongText(String(newContent ?? ""), annotations)
             }
           };
         }
@@ -18989,14 +19007,22 @@ ${report}
          * @param {*} result - 任意结果
          */
         _isStructuredResult: (result) => {
-          return result && typeof result === "object" && !Array.isArray(result) && result.__structured === true;
+          return !!(result && typeof result === "object" && !Array.isArray(result) && (result.type === "assistant_result" || result.__structured === true));
         },
         /**
-         * 推断结构化结果状态
-         * @param {Object} result - 结构化结果对象
+         * 推断结构化结果状态（同时支持结果对象与助手回复文本）
+         * @param {Object|string} result - 结构化结果对象或文本
          */
         _inferStructuredResultStatus: (result) => {
+          if (typeof result === "string") {
+            const raw = result.trim();
+            if (!raw) return "success";
+            if (/^(❌|错误[:：])/u.test(raw)) return "error";
+            if (/^(没有找到|未找到|工作区中没有|数据库中没有|页面或块.+没有|暂无)/u.test(raw)) return "empty";
+            return "success";
+          }
           if (!result) return "unknown";
+          if (typeof result === "object" && typeof result.status === "string" && result.status) return result.status;
           if (result.success === true) return "success";
           if (result.success === false) return "error";
           if (result.error) return "error";
@@ -19399,7 +19425,7 @@ ${report}
         // 分类单个页面
         classifyPage: async (page, settings) => {
           const title = AIClassifier2.getPageTitle(page);
-          const blocks = await AIClassifier2.fetchPageBlocks(page.id, settings.notionApiKey);
+          const blocks = await AIClassifier2.fetchPageBlocks(page.id, settings.notionApiKey, 4e3);
           const content = AIClassifier2.extractText(blocks);
           const category = await AIService2().classify(
             title,
@@ -19417,17 +19443,27 @@ ${report}
           );
           return category;
         },
-        // 获取页面所有块
-        fetchPageBlocks: async (pageId, apiKey) => {
+        // 获取页面所有块（支持可选 maxChars 提前停止分页，避免长页面全量拉取 100 页块）
+        fetchPageBlocks: async (pageId, apiKey, maxChars = Infinity) => {
           const blocks = [];
           let cursor = null;
           const seenCursors = /* @__PURE__ */ new Set();
           const MAX_PAGES = 100;
+          const hasCharLimit = Number.isFinite(maxChars) && maxChars > 0;
           let pageCount = 0;
+          let accumulatedChars = 0;
           do {
             const response = await NotionAPI2.fetchBlocks(pageId, cursor, apiKey);
-            blocks.push(...response.results || []);
+            const pageBlocks = response.results || [];
+            blocks.push(...pageBlocks);
             pageCount++;
+            if (hasCharLimit) {
+              accumulatedChars += AIClassifier2.extractText(pageBlocks).length;
+              if (accumulatedChars >= maxChars) {
+                cursor = null;
+                break;
+              }
+            }
             const nextCursor = response.has_more ? response.next_cursor : null;
             cursor = nextCursor && !seenCursors.has(nextCursor) ? nextCursor : null;
             if (cursor) seenCursors.add(nextCursor);
@@ -19662,13 +19698,17 @@ ${report}
         bindEvents: () => {
           const sendBtn = document.querySelector("#ldb-chat-send");
           if (sendBtn) {
-            sendBtn.onclick = ChatUI2.sendMessage;
+            sendBtn.onclick = (e) => {
+              if (e && e.isTrusted === false) return;
+              return ChatUI2.sendMessage();
+            };
           }
           const input = document.querySelector("#ldb-chat-input");
           if (input) {
             input.onkeydown = (e) => {
               e.stopPropagation();
               if (e.key === "Enter" && !e.shiftKey) {
+                if (e.isTrusted === false) return;
                 e.preventDefault();
                 ChatUI2.sendMessage();
               }
@@ -19686,7 +19726,8 @@ ${report}
           }
           const clearBtn = document.querySelector("#ldb-chat-clear");
           if (clearBtn) {
-            clearBtn.onclick = async () => {
+            clearBtn.onclick = async (e) => {
+              if (e && e.isTrusted === false) return;
               const confirmed = await ConfirmationDialog2.show({
                 title: "\u6E05\u7A7A\u5BF9\u8BDD\u5386\u53F2",
                 message: "\u786E\u5B9A\u8981\u6E05\u7A7A\u5BF9\u8BDD\u5386\u53F2\u5417\uFF1F",
@@ -19711,7 +19752,8 @@ ${report}
           }
           const classifyCancelBtn = document.querySelector("#ldb-classify-cancel");
           if (classifyCancelBtn) {
-            classifyCancelBtn.onclick = async () => {
+            classifyCancelBtn.onclick = async (e) => {
+              if (e && e.isTrusted === false) return;
               const confirmed = await ConfirmationDialog2.show({
                 title: "\u53D6\u6D88\u6279\u91CF\u5206\u7C7B",
                 message: "\u786E\u5B9A\u8981\u53D6\u6D88\u6279\u91CF\u5206\u7C7B\u5417\uFF1F\u5DF2\u5B8C\u6210\u7684\u90E8\u5206\u4E0D\u4F1A\u4E22\u5931\u3002",
@@ -20041,9 +20083,13 @@ ${availableTools}
                 );
               } else {
                 const guardOperation = AgentExecutor._resolveGuardOperation(toolCall.tool, tool);
+                const { GuardedWrite } = require_guarded_write();
                 try {
                   result = await OperationGuard2.execute(guardOperation, async () => {
-                    return await tool.execute(toolCall.args || {}, settings);
+                    return await GuardedWrite.withActorContext(
+                      { actor: "ai", source: "ai-agent-loop", trigger: "ai_tool_execution" },
+                      () => tool.execute(toolCall.args || {}, settings)
+                    );
                   }, {
                     source: "ai-agent-loop",
                     actor: "ai",
@@ -20132,6 +20178,12 @@ ${AI().isolateContent(content)}
             AgentTrace.recordToolCall(trace, toolCall, iteration);
             const result = await AI()._executeAgentToolCall(toolCall, settings, permLevel);
             AgentTrace.recordResult(trace, toolCall, result, iteration);
+            if (result && result.status === "error") {
+              AgentTrace.recordError(
+                trace,
+                `${toolCall.tool}: ${result.summary || result.text || result.message || "\u5DE5\u5177\u6267\u884C\u5931\u8D25"}`
+              );
+            }
             messages.push({ role: "user", content: `[\u5DE5\u5177\u7ED3\u679C] ${toolCall.tool}:
 ${isolate(AI()._resultToAgentPayload(result))}` });
           }
@@ -20324,14 +20376,8 @@ ${isolate(AI()._resultToAgentPayload(result))}` });
         },
         _formatCommentSummary: formatHelpers._formatCommentBullet,
         _buildStructuredResultText: (payload = {}) => resultHelpers._buildStructuredResultText(payload),
-        _isStructuredResult: (value) => !!(value && typeof value === "object" && value.type === "assistant_result"),
-        _inferStructuredResultStatus: (text) => {
-          const raw = String(text || "").trim();
-          if (!raw) return "success";
-          if (/^(❌|错误[:：])/u.test(raw)) return "error";
-          if (/^(没有找到|未找到|工作区中没有|数据库中没有|页面或块.+没有|暂无)/u.test(raw)) return "empty";
-          return "success";
-        },
+        _isStructuredResult: (value) => resultHelpers._isStructuredResult(value),
+        _inferStructuredResultStatus: (text) => resultHelpers._inferStructuredResultStatus(String(text || "")),
         _createStructuredResult: ({ status = "success", title = "", summary = "", fields = [], bullets = [], text = "", source = "intent", name = "" } = {}) => {
           const normalizedFields = Array.isArray(fields) ? fields.map(({ label, value }) => ({ label: String(label || ""), value })) : [];
           const normalizedBullets = Array.isArray(bullets) ? bullets.map((item) => String(item)) : [];
@@ -21083,9 +21129,65 @@ ${isolateContent(userMessage)}
           agent_task: true,
           help: true
         },
+        // 写操作意图 → OperationGuard 操作名映射，确保 LLM 直达意图与 Agent Loop 同享安全边界
+        _INTENT_WRITE_GUARD_OPS: Object.freeze({
+          classify: "updatePage",
+          batch_classify: "updatePage",
+          update: "updatePage",
+          move: "movePage",
+          copy: "duplicatePage",
+          create_database: "createDatabase",
+          write_content: "appendBlocks",
+          edit_content: "updatePage",
+          translate_content: "appendBlocks",
+          ai_autofill: "updatePage",
+          batch_translate: "updatePage",
+          extract_to_database: "createDatabase",
+          generate_pages: "agentTask",
+          bookmark_import: "createDatabasePage"
+        }),
+        _executeGuardedIntentAction: async (guardOperation, intentName, intentResult, runAction) => {
+          const { SyncLock } = require_sync_lock();
+          if (SyncLock.isExporting) {
+            return AIAssistant2._normalizeExecutionResult(
+              `\u9519\u8BEF: \u5F53\u524D\u6709\u5BFC\u51FA/\u81EA\u52A8\u540C\u6B65\u6B63\u5728\u8FDB\u884C\uFF0C\u5DF2\u62D2\u7EDD "${intentName}" \u64CD\u4F5C\u4EE5\u907F\u514D\u5E76\u53D1\u5199\u5165\u51B2\u7A81\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5`,
+              { source: "intent", name: intentName, status: "error" }
+            );
+          }
+          const { GuardedWrite } = require_guarded_write();
+          const requireConfirm = Boolean(intentResult && (intentResult._fromLLM || intentResult.requireConfirm));
+          try {
+            return await OperationGuard2.execute(guardOperation, async () => {
+              return await GuardedWrite.withActorContext(
+                { actor: "ai", source: "ai-intent", trigger: "ai_intent_execution" },
+                runAction
+              );
+            }, {
+              source: "ai-intent",
+              actor: "ai",
+              itemName: intentName,
+              toolName: intentName,
+              trigger: "ai_intent_execution",
+              requireConfirm
+            });
+          } catch (guardError) {
+            if (guardError && guardError.message === "\u64CD\u4F5C\u5DF2\u53D6\u6D88") {
+              return AIAssistant2._normalizeExecutionResult(
+                `\u9519\u8BEF: \u7528\u6237\u53D6\u6D88\u4E86 "${intentName}" \u64CD\u4F5C\u7684\u6267\u884C`,
+                { source: "intent", name: intentName, status: "cancelled" }
+              );
+            }
+            return AIAssistant2._normalizeExecutionResult(`\u9519\u8BEF: ${guardError.message}`, {
+              source: "intent",
+              name: intentName,
+              status: "error"
+            });
+          }
+        },
         _resolveIntentExecutor: (intent) => {
           const handlerName = Object.prototype.hasOwnProperty.call(AIAssistant2._INTENT_HANDLER_MAP, intent) ? AIAssistant2._INTENT_HANDLER_MAP[intent] : null;
           if (handlerName) {
+            const writeGuardOp = Object.prototype.hasOwnProperty.call(AIAssistant2._INTENT_WRITE_GUARD_OPS, intent) ? AIAssistant2._INTENT_WRITE_GUARD_OPS[intent] : null;
             return {
               source: "intent",
               name: intent,
@@ -21100,6 +21202,14 @@ ${isolateContent(userMessage)}
                 if (typeof handler !== "function") {
                   throw new Error(`\u672A\u5B9E\u73B0\u7684\u610F\u56FE\u5904\u7406\u5668: ${handlerName}`);
                 }
+                if (writeGuardOp) {
+                  return await AIAssistant2._executeGuardedIntentAction(
+                    writeGuardOp,
+                    intent,
+                    intentResult,
+                    () => handler(intentResult.params || {}, settings, intentResult.explanation)
+                  );
+                }
                 return await handler(intentResult.params || {}, settings, intentResult.explanation);
               }
             };
@@ -21109,7 +21219,33 @@ ${isolateContent(userMessage)}
             return {
               source: "tool",
               name: intent,
-              execute: async (intentResult, settings) => await tool.execute(intentResult.params || {}, settings)
+              execute: async (intentResult, settings) => {
+                if (tool.level >= 1) {
+                  const permLevel = OperationGuard2.getLevel();
+                  if (tool.level > permLevel) {
+                    const guardOperation2 = AIAssistant2._resolveGuardOperation ? AIAssistant2._resolveGuardOperation(intent, tool) : intent;
+                    OperationGuard2.auditDenied(guardOperation2, {
+                      actor: "ai",
+                      source: "ai-intent",
+                      toolName: intent,
+                      itemName: intent,
+                      trigger: "ai_intent_execution"
+                    }, { phase: "execute", reason: `\u6743\u9650\u4E0D\u8DB3\uFF1A\u9700\u8981"${CONFIG2.PERMISSION_NAMES[tool.level]}"\u6743\u9650` });
+                    return AIAssistant2._normalizeExecutionResult(
+                      `\u9519\u8BEF: \u6743\u9650\u4E0D\u8DB3\uFF0C"${intent}" \u9700\u8981\u300C${CONFIG2.PERMISSION_NAMES[tool.level]}\u300D\u6743\u9650\uFF0C\u5F53\u524D\u4E3A\u300C${CONFIG2.PERMISSION_NAMES[permLevel]}\u300D`,
+                      { source: "tool", name: intent, status: "error" }
+                    );
+                  }
+                  const guardOperation = AIAssistant2._resolveGuardOperation ? AIAssistant2._resolveGuardOperation(intent, tool) : intent;
+                  return await AIAssistant2._executeGuardedIntentAction(
+                    guardOperation,
+                    intent,
+                    intentResult,
+                    () => tool.execute(intentResult.params || {}, settings)
+                  );
+                }
+                return await tool.execute(intentResult.params || {}, settings);
+              }
             };
           }
           return null;
@@ -21143,7 +21279,10 @@ ${isolateContent(userMessage)}
           ChatState2.updateLastMessage("\u{1F916} \u6B63\u5728\u7406\u89E3\u4F60\u7684\u9700\u6C42...", "processing");
           const intentResult = await AIAssistant2.parseIntent(userMessage, settings);
           if (AIAssistant2.IntentDispatcher.canExecuteDirectly(intentResult.intent)) {
-            return await AIAssistant2.executeIntent(intentResult, settings);
+            return await AIAssistant2.executeIntent(
+              intentResult && typeof intentResult === "object" ? { ...intentResult, _fromLLM: true } : intentResult,
+              settings
+            );
           }
           ChatState2.updateLastMessage("\u{1F916} \u6B63\u5728\u601D\u8003...", "processing");
           return await AIAssistant2.runAgentLoop(userMessage, settings);
@@ -24407,7 +24546,8 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
               settingsToggle.click();
             }
           };
-          panel.querySelector("#ldb-notion-save-settings").onclick = async () => {
+          panel.querySelector("#ldb-notion-save-settings").onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const saveBtn = panel.querySelector("#ldb-notion-save-settings");
             const originalText = saveBtn.textContent;
             saveBtn.textContent = "\u4FDD\u5B58\u4E2D...";
@@ -26016,9 +26156,10 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
           const timelineCounts = /* @__PURE__ */ new Map();
           let exported = 0;
           let pending = 0;
+          const lookupCtx = typeof UI2().createExportLookupContext === "function" ? UI2().createExportLookupContext() : null;
           items.forEach((bookmark) => {
             const bookmarkKey = UI2().getBookmarkKey(bookmark);
-            const isExported = UI2().isBookmarkKeyExported(bookmarkKey);
+            const isExported = UI2().isBookmarkKeyExported(bookmarkKey, lookupCtx);
             if (isExported) {
               exported += 1;
             } else {
@@ -26418,8 +26559,12 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
         },
         buildBookmarkKeyCanonicalUrl: (bookmarkKey) => {
           if (!bookmarkKey) return "";
-          if (!String(bookmarkKey).startsWith("gh:")) {
-            return UI2().normalizeWorkspaceInsightUrl(`https://linux.do/t/${bookmarkKey}`);
+          const keyStr = String(bookmarkKey);
+          if (/^\d+$/.test(keyStr)) {
+            return `https://linux.do/t/${keyStr}`;
+          }
+          if (!keyStr.startsWith("gh:")) {
+            return UI2().normalizeWorkspaceInsightUrl(`https://linux.do/t/${keyStr}`);
           }
           const bookmarks = Array.isArray(UI2().bookmarks) ? UI2().bookmarks : [];
           const cache = UI2()._bookmarkKeyUrlCache;
@@ -26442,17 +26587,34 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
           }
           return UI2().normalizeWorkspaceInsightUrl(`https://github.com/${itemKey}`);
         },
+        // 批量渲染/统计前置快照：将 Storage 读取、模式判定与集合引用提到循环外，消除每行 O(N) 重复查存储
+        createExportLookupContext: () => {
+          const statusSource = UI2().getExportStatusSource();
+          const dedupStrict = Utils2.isLinuxDoDedupStrict();
+          const hasSnapshot = statusSource === "notion" ? UI2().hasWorkspaceExportSnapshot() : false;
+          const workspaceUrlSet = hasSnapshot ? UI2().getWorkspaceExportedUrlSet() : null;
+          const exportedTopics = statusSource !== "notion" && dedupStrict ? Storage2.getExportedTopics() : null;
+          return { statusSource, dedupStrict, hasSnapshot, workspaceUrlSet, exportedTopics };
+        },
         // 只读覆盖：notion 模式查工作区快照；无快照时全部视为待导出（避免静默跳过）
-        isExportedForUi: (bookmarkOrKey) => {
+        isExportedForUi: (bookmarkOrKey, lookupCtx = null) => {
           const isKey = typeof bookmarkOrKey === "string" || typeof bookmarkOrKey === "number";
           const bookmarkKey = isKey ? String(bookmarkOrKey || "") : UI2().getBookmarkKey(bookmarkOrKey);
           if (!bookmarkKey) return false;
-          if (UI2().getExportStatusSource() === "notion") {
-            if (!UI2().hasWorkspaceExportSnapshot()) return false;
-            if (!bookmarkKey.startsWith("gh:") && !Utils2.isLinuxDoDedupStrict()) return false;
+          const statusSource = lookupCtx ? lookupCtx.statusSource : UI2().getExportStatusSource();
+          if (statusSource === "notion") {
+            const hasSnapshot = lookupCtx ? lookupCtx.hasSnapshot : UI2().hasWorkspaceExportSnapshot();
+            if (!hasSnapshot) return false;
+            const dedupStrict = lookupCtx ? lookupCtx.dedupStrict : Utils2.isLinuxDoDedupStrict();
+            if (!bookmarkKey.startsWith("gh:") && !dedupStrict) return false;
             const url = isKey ? UI2().buildBookmarkKeyCanonicalUrl(bookmarkKey) : UI2().buildBookmarkCanonicalUrl(bookmarkOrKey);
             if (!url) return false;
-            return UI2().getWorkspaceExportedUrlSet().has(url);
+            const urlSet = lookupCtx ? lookupCtx.workspaceUrlSet : UI2().getWorkspaceExportedUrlSet();
+            return !!(urlSet && urlSet.has(url));
+          }
+          if (lookupCtx) {
+            if (bookmarkKey.startsWith("gh:") || !lookupCtx.dedupStrict) return false;
+            return !!(lookupCtx.exportedTopics && Object.prototype.hasOwnProperty.call(lookupCtx.exportedTopics, bookmarkKey));
           }
           return UI2().isBookmarkKeyExportedLocal(bookmarkKey);
         },
@@ -26463,11 +26625,11 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
           if (!dedupStrict) return false;
           return Storage2.isTopicExported(bookmarkKey);
         },
-        isBookmarkKeyExported: (bookmarkKey) => {
-          return UI2().isExportedForUi(bookmarkKey);
+        isBookmarkKeyExported: (bookmarkKey, lookupCtx = null) => {
+          return UI2().isExportedForUi(bookmarkKey, lookupCtx);
         },
-        isBookmarkExported: (bookmark) => {
-          return UI2().isExportedForUi(bookmark);
+        isBookmarkExported: (bookmark, lookupCtx = null) => {
+          return UI2().isExportedForUi(bookmark, lookupCtx);
         },
         updateExportStatusTip: () => {
           var _a;
@@ -26586,7 +26748,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
           }
           if (aligned > 0) {
             (_c = (_b = UI2()).recomputeExportStats) == null ? void 0 : _c.call(_b);
-            (_e = (_d = UI2()).renderBookmarkList) == null ? void 0 : _e.call(_d);
+            (_e = (_d = UI2()).renderBookmarkList) == null ? void 0 : _e.call(_d, { skipStats: true });
             (_g = (_f = UI2()).updateSelectCount) == null ? void 0 : _g.call(_f);
             try {
               const after = UI2().computeLedgerSnapshotDiff();
@@ -26604,13 +26766,13 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
             return (_a = UI2().selectedBookmarks) == null ? void 0 : _a.has(bookmarkKey);
           });
         },
-        buildBookmarkItemHtml: (bookmark) => {
+        buildBookmarkItemHtml: (bookmark, lookupCtx = null) => {
           var _a;
           const bookmarkKey = UI2().getBookmarkKey(bookmark);
           const title = bookmark.title || bookmark.fancy_title || bookmark.name || `\u5E16\u5B50 ${bookmarkKey}`;
           const escapedTitle = Utils2.escapeHtml(title);
           const escapedTruncatedTitle = Utils2.escapeHtml(Utils2.truncateText(title, 35));
-          const isExported = UI2().isBookmarkKeyExported(bookmarkKey);
+          const isExported = UI2().isBookmarkKeyExported(bookmarkKey, lookupCtx);
           const isSelected = (_a = UI2().selectedBookmarks) == null ? void 0 : _a.has(bookmarkKey);
           const reexportAction = isExported ? `<button type="button" class="ldb-btn ldb-btn-secondary ldb-btn-small" data-bookmark-action="reexport" title="\u79FB\u9664\u8BE5\u9879\u7684\u5BFC\u51FA\u8BB0\u5F55\u5E76\u91CD\u65B0\u52A0\u5165\u5F85\u5BFC\u51FA\u5217\u8868">\u91CD\u65B0\u5BFC\u51FA</button>` : ``;
           const escapedBookmarkKey = Utils2.escapeHtml(bookmarkKey);
@@ -26624,11 +26786,13 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
         `;
         },
         // 渲染收藏列表
-        renderBookmarkList: () => {
+        renderBookmarkList: (options = {}) => {
           var _a;
           const list = (_a = UI2().refs) == null ? void 0 : _a.bookmarkList;
           if (!list) return;
-          UI2().recomputeExportStats();
+          if (!(options == null ? void 0 : options.skipStats)) {
+            UI2().recomputeExportStats();
+          }
           UI2().renderJobId += 1;
           const renderJobId = UI2().renderJobId;
           if (!UI2().bookmarks || UI2().bookmarks.length === 0) {
@@ -26658,12 +26822,13 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
             return;
           }
           const bookmarks = UI2().bookmarks.slice();
+          const lookupCtx = typeof UI2().createExportLookupContext === "function" ? UI2().createExportLookupContext() : null;
           const chunkSize = bookmarks.length > 150 ? 80 : bookmarks.length;
           let cursor = 0;
           list.innerHTML = "";
           const appendChunk = () => {
             if (UI2().renderJobId !== renderJobId) return;
-            const chunk = bookmarks.slice(cursor, cursor + chunkSize).map((bookmark) => UI2().buildBookmarkItemHtml(bookmark)).join("");
+            const chunk = bookmarks.slice(cursor, cursor + chunkSize).map((bookmark) => UI2().buildBookmarkItemHtml(bookmark, lookupCtx)).join("");
             list.insertAdjacentHTML("beforeend", chunk);
             cursor += chunkSize;
             if (cursor < bookmarks.length) {
@@ -26694,7 +26859,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
           }
           UI2().selectedBookmarks.add(bookmarkKey);
           UI2().recomputeExportStats();
-          UI2().renderBookmarkList();
+          UI2().renderBookmarkList({ skipStats: true });
           UI2().showStatus("\u5DF2\u79FB\u9664\u8BE5\u5E16\u5B50\u7684\u5BFC\u51FA\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u65B0\u70B9\u51FB\u5BFC\u51FA\u3002", "success");
           return true;
         },
@@ -27369,7 +27534,13 @@ ${AIService2.isolateContent(JSON.stringify({
             const syncErrors = [];
             for (const task of tasks) {
               try {
-                await task.run();
+                const res = await task.run();
+                const resErrors = Array.isArray(res == null ? void 0 : res.errors) ? res.errors.filter(Boolean) : [];
+                if (resErrors.length > 0) {
+                  syncErrors.push({ source: task.label, error: resErrors.join("; ") });
+                } else if (Number(res == null ? void 0 : res.failedCount) > 0) {
+                  syncErrors.push({ source: task.label, error: `${res.failedCount} \u9879\u540C\u6B65\u5931\u8D25` });
+                }
               } catch (error) {
                 syncErrors.push({ source: task.label, error: error.message });
               }
@@ -27419,7 +27590,8 @@ ${AIService2.isolateContent(JSON.stringify({
         // ② 数据源改 getCombinedVisualBookmarks() 覆盖多源快照(旧实现只查当前激活源)。
         // ③ 回填后调 renderBookmarkList() 刷新行内徽标, 与状态提示一致。
         // ④ 循环内仅 mutate 账本缓存, 循环末单次 flush(消除写侧 O(N²), 见 AGENTS.md 禁令)。
-        reconcileExportedFromWorkspace: (records = []) => {
+        reconcileExportedFromWorkspace: (records = [], options = {}) => {
+          var _a;
           const combined = UI2().getCombinedVisualBookmarks();
           const activeList = Array.isArray(UI2().bookmarks) ? UI2().bookmarks : [];
           const seenKeys = new Set(combined.map((b) => UI2().getBookmarkKey(b)));
@@ -27468,10 +27640,13 @@ ${AIService2.isolateContent(JSON.stringify({
               Storage2._exportedTopicsCache = null;
             }
           }
-          if (matched > 0) {
+          if (matched > 0 && !(options == null ? void 0 : options.silentUi)) {
             UI2().recomputeExportStats();
-            UI2().updateSelectCount();
-            UI2().renderBookmarkList();
+            if ((_a = UI2().refs) == null ? void 0 : _a.bookmarkList) {
+              UI2().renderBookmarkList({ skipStats: true });
+            } else {
+              UI2().updateSelectCount();
+            }
           }
           return matched;
         },
@@ -27535,7 +27710,7 @@ ${AIService2.isolateContent(JSON.stringify({
               databases,
               pages
             });
-            const reconciled = WorkspaceInsight.reconcileExportedFromWorkspace(records);
+            const reconciled = WorkspaceInsight.reconcileExportedFromWorkspace(records, { silentUi: true });
             UI2().updateWorkspaceSelect(finalWorkspaceData);
             UI2().updateAITargetDbOptions(finalWorkspaceData.databases || []);
             UI2().workspaceVisualSnapshot = {
@@ -28889,11 +29064,12 @@ ${AIService2.isolateContent(JSON.stringify({
           const aiService = Storage2.get(CONFIG2.STORAGE_KEYS.AI_SERVICE, CONFIG2.DEFAULTS.aiService);
           const aiModel = Storage2.get(CONFIG2.STORAGE_KEYS.AI_MODEL, CONFIG2.DEFAULTS.aiModel);
           const auditEnabled = Storage2.get(CONFIG2.STORAGE_KEYS.ENABLE_AUDIT_LOG, CONFIG2.DEFAULTS.enableAuditLog);
-          const syncState = Storage2.get(CONFIG2.STORAGE_KEYS.AUTO_SYNC_STATE, {});
-          const syncStateSummary = syncState && typeof syncState === "object" ? Object.keys(syncState).map((k) => {
-            var _a;
-            return `${k}=${((_a = syncState[k]) == null ? void 0 : _a.lastSyncAt) ? "synced" : "idle"}`;
-          }).join(",") : "";
+          const syncSources = ["linuxdo", "bookmark"];
+          const syncStateSummary = syncSources.map((src) => {
+            const st = typeof SyncState2.getSourceState === "function" ? SyncState2.getSourceState(src) : null;
+            const status = (st == null ? void 0 : st.lastOutcome) || ((st == null ? void 0 : st.lastSuccessAt) ? "synced" : "idle");
+            return `${src}=${status}`;
+          }).join(",");
           const issues = [];
           if (!hasBridgeMarker) {
             issues.push("missing_bookmark_bridge");
@@ -28908,11 +29084,12 @@ ${AIService2.isolateContent(JSON.stringify({
               updateLastResult = String(updateLastResultRaw);
             }
           }
+          const safeUrl = `${location.origin || ""}${location.pathname || ""}`;
           const diagnostics = [
             "[LD-Notion Diagnostics v2]",
             "",
             "[runtime]",
-            `url=${location.href}`,
+            `url=${safeUrl}`,
             `mode=${isUserscriptMode ? "userscript" : "extension"}`,
             `bridge=${hasBridgeMarker ? "ready" : "missing"}`,
             `source=${bookmarkSource}`,
@@ -28943,8 +29120,9 @@ ${AIService2.isolateContent(JSON.stringify({
             `user_agent=${navigator.userAgent}`,
             `time=${(/* @__PURE__ */ new Date()).toISOString()}`
           ].join("\n");
+          const sanitizedDiagnostics = typeof CredentialVault2.redactText === "function" ? CredentialVault2.redactText(diagnostics) : diagnostics;
           try {
-            await UI2.copyTextToClipboard(diagnostics);
+            await UI2.copyTextToClipboard(sanitizedDiagnostics);
             UI2.showStatus("\u8BCA\u65AD\u4FE1\u606F\u5DF2\u590D\u5236\uFF08v2\uFF09", "success");
           } catch (error) {
             UI2.showStatus(`\u590D\u5236\u5931\u8D25: ${error.message || error}`, "error");
@@ -29143,10 +29321,11 @@ ${AIService2.isolateContent(JSON.stringify({
           }
           let totalUnexported = 0;
           let selectedUnexported = 0;
+          const lookupCtx = typeof UI2.createExportLookupContext === "function" ? UI2.createExportLookupContext() : null;
           UI2.bookmarks.forEach((b) => {
             var _a;
             const bookmarkKey = UI2.getBookmarkKey(b);
-            const isUnexported = !UI2.isBookmarkKeyExported(bookmarkKey);
+            const isUnexported = !UI2.isBookmarkKeyExported(bookmarkKey, lookupCtx);
             if (isUnexported) {
               totalUnexported++;
               if ((_a = UI2.selectedBookmarks) == null ? void 0 : _a.has(bookmarkKey)) {
@@ -29513,6 +29692,95 @@ ${AIService2.isolateContent(JSON.stringify({
       var { BookmarkExporter: BookmarkExporter2 } = require_bridge();
       var { UICommandService: UICommandService2 } = require_UICommandService();
       var { HTMLToMarkdown: HTMLToMarkdown2, ObsidianAPI: ObsidianAPI2 } = require_api();
+      var waitIfPausedOrCancelled = async () => {
+        if (Exporter2.isCancelled) return true;
+        while (Exporter2.isPaused) {
+          await Utils2.sleep(200);
+          if (Exporter2.isCancelled) return true;
+        }
+        return !!Exporter2.isCancelled;
+      };
+      var downloadVerifiedImageBlob = async (url) => {
+        if (!UrlValidator.validatePageExternalUrl(url)) {
+          throw new Error("\u56FE\u7247 URL \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C");
+        }
+        return new Promise((resolve, reject) => {
+          GM_xmlhttpRequest({
+            method: "GET",
+            url,
+            responseType: "blob",
+            timeout: 3e4,
+            onload: (r) => {
+              const finalUrl = r.finalUrl || r.responseURL || "";
+              if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                reject(new Error("\u56FE\u7247\u91CD\u5B9A\u5411\u76EE\u6807\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C"));
+                return;
+              }
+              if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
+              else reject(new Error(`\u56FE\u7247\u4E0B\u8F7D\u5931\u8D25: HTTP ${r.status}`));
+            },
+            onerror: (e) => reject(e),
+            ontimeout: () => reject(new Error("\u56FE\u7247\u4E0B\u8F7D\u8D85\u65F6"))
+          });
+        });
+      };
+      var buildObsidianImageName = (url) => {
+        const extMatch = url.split(/[?#]/)[0].match(/\.([a-zA-Z0-9]{1,8})$/);
+        const ext = (extMatch ? extMatch[1] : "png").toLowerCase();
+        const nameBytes = new Uint8Array(4);
+        if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+          crypto.getRandomValues(nameBytes);
+        } else {
+          throw new Error("crypto.getRandomValues \u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u751F\u6210 Obsidian \u56FE\u7247\u6587\u4EF6\u540D");
+        }
+        const safeName = `img-${Date.now()}-${Array.from(nameBytes, (b) => b.toString(16).padStart(2, "0")).join("")}.${ext}`;
+        return { ext, safeName };
+      };
+      var rewriteObsidianImages = async (rawMd, { obsImgMode, obsImgDir, obsUrl, obsKey, topicTitle }) => {
+        let md = rawMd;
+        if (obsImgMode !== "file" && obsImgMode !== "base64") {
+          return { md, imageFailures: 0 };
+        }
+        const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
+        const imgDownloads = [];
+        let match;
+        while ((match = imgRegex.exec(md)) !== null) {
+          imgDownloads.push({ full: match[0], alt: match[1], url: match[2] });
+        }
+        let imageFailures = 0;
+        const ordered = obsImgMode === "base64" ? [...imgDownloads].reverse() : imgDownloads;
+        for (const img of ordered) {
+          if (await waitIfPausedOrCancelled()) break;
+          try {
+            if (obsImgMode === "file") {
+              const { ext, safeName } = buildObsidianImageName(img.url);
+              const imgPath = `${obsImgDir}/${safeName}`;
+              const blob = await downloadVerifiedImageBlob(img.url);
+              await OperationGuard2.execute(
+                "obsidian.writeImage",
+                async () => {
+                  const imgResult = await ObsidianAPI2.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType2(ext));
+                  if (!imgResult.ok) throw new Error(imgResult.error);
+                  return imgResult;
+                },
+                { itemName: topicTitle, trigger: "user_requested_write", source: "main-ui" }
+              );
+              md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
+            } else {
+              const blob = await downloadVerifiedImageBlob(img.url);
+              const b64 = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.readAsDataURL(blob);
+              });
+              md = md.replace(img.full, () => `![${img.alt}](${b64})`);
+            }
+          } catch {
+            imageFailures++;
+          }
+        }
+        return { md, imageFailures };
+      };
       var bindExport = (ctx) => {
         const { UI: UI2, panel, refs, getInputValue, getSensitiveValue, updateExportButtonState, syncUndoOrganizeBtn } = ctx;
         refs.exportBtn.onclick = async () => {
@@ -29700,14 +29968,10 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           const results = { success: [], failed: [], skipped: [] };
           let imageFailures = 0;
           DedupStore.beginBatch("linuxdo");
+          OperationLog2.beginBatch();
           try {
             for (let i = 0; i < selected.length; i++) {
-              if (Exporter2.isCancelled) break;
-              while (Exporter2.isPaused) {
-                await Utils2.sleep(200);
-                if (Exporter2.isCancelled) break;
-              }
-              if (Exporter2.isCancelled) break;
+              if (await waitIfPausedOrCancelled()) break;
               const bookmark = selected[i];
               const topicId = LinuxDoAPI2.resolveTopicId(bookmark);
               if (!topicId) {
@@ -29755,114 +30019,15 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                   const isOp = post.username === topic.opUsername;
                   md += HTMLToMarkdown2.buildPostCallout(post, idx, isOp);
                 });
-                if (obsImgMode === "file") {
-                  const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-                  let match;
-                  const imgDownloads = [];
-                  while ((match = imgRegex.exec(md)) !== null) {
-                    imgDownloads.push({ full: match[0], alt: match[1], url: match[2] });
-                  }
-                  for (const img of imgDownloads) {
-                    if (Exporter2.isCancelled) break;
-                    while (Exporter2.isPaused) {
-                      await Utils2.sleep(200);
-                      if (Exporter2.isCancelled) break;
-                    }
-                    if (Exporter2.isCancelled) break;
-                    try {
-                      const extMatch = img.url.split(/[?#]/)[0].match(/\.([a-zA-Z0-9]{1,8})$/);
-                      const ext = (extMatch ? extMatch[1] : "png").toLowerCase();
-                      const nameBytes = new Uint8Array(4);
-                      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                        crypto.getRandomValues(nameBytes);
-                      } else {
-                        throw new Error("crypto.getRandomValues \u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u751F\u6210 Obsidian \u56FE\u7247\u6587\u4EF6\u540D");
-                      }
-                      const safeName = `img-${Date.now()}-${Array.from(nameBytes, (b) => b.toString(16).padStart(2, "0")).join("")}.${ext}`;
-                      const imgPath = `${obsImgDir}/${safeName}`;
-                      if (!UrlValidator.validatePageExternalUrl(img.url)) {
-                        throw new Error("\u56FE\u7247 URL \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C");
-                      }
-                      const blob = await new Promise((resolve, reject) => {
-                        GM_xmlhttpRequest({
-                          method: "GET",
-                          url: img.url,
-                          responseType: "blob",
-                          timeout: 3e4,
-                          onload: (r) => {
-                            const finalUrl = r.finalUrl || r.responseURL || "";
-                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                              reject(new Error("\u56FE\u7247\u91CD\u5B9A\u5411\u76EE\u6807\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C"));
-                              return;
-                            }
-                            if (r.status >= 200 && r.status < 300) resolve(r.response);
-                            else reject(new Error(`\u56FE\u7247\u4E0B\u8F7D\u5931\u8D25: HTTP ${r.status}`));
-                          },
-                          onerror: (e) => reject(e),
-                          ontimeout: () => reject(new Error("\u56FE\u7247\u4E0B\u8F7D\u8D85\u65F6"))
-                        });
-                      });
-                      await OperationGuard2.execute(
-                        "obsidian.writeImage",
-                        async () => {
-                          const imgResult = await ObsidianAPI2.writeImage(obsUrl, obsKey, imgPath, blob, getMimeType2(ext));
-                          if (!imgResult.ok) throw new Error(imgResult.error);
-                          return imgResult;
-                        },
-                        { itemName: topic.title, trigger: "user_requested_write", source: "main-ui" }
-                      );
-                      md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
-                    } catch {
-                      imageFailures++;
-                    }
-                  }
-                } else if (obsImgMode === "base64") {
-                  const imgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-                  const matches = [];
-                  let m;
-                  while ((m = imgRegex.exec(md)) !== null) matches.push(m);
-                  for (const match of matches.reverse()) {
-                    if (Exporter2.isCancelled) break;
-                    while (Exporter2.isPaused) {
-                      await Utils2.sleep(200);
-                      if (Exporter2.isCancelled) break;
-                    }
-                    if (Exporter2.isCancelled) break;
-                    try {
-                      if (!UrlValidator.validatePageExternalUrl(match[2])) {
-                        throw new Error("\u56FE\u7247 URL \u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C");
-                      }
-                      const resp = await new Promise((resolve, reject) => {
-                        GM_xmlhttpRequest({
-                          method: "GET",
-                          url: match[2],
-                          responseType: "blob",
-                          timeout: 3e4,
-                          // P4 收敛(c13) & DISC-01: 校验重定向 finalUrl 与 2xx 状态码，防 SSRF 与错误页入 data URL
-                          onload: (r) => {
-                            const finalUrl = r.finalUrl || r.responseURL || "";
-                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                              reject(new Error("\u56FE\u7247\u91CD\u5B9A\u5411\u76EE\u6807\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C"));
-                              return;
-                            }
-                            if (r.status >= 200 && r.status < 300) resolve(r);
-                            else reject(new Error(`\u56FE\u7247\u4E0B\u8F7D\u5931\u8D25: HTTP ${r.status}`));
-                          },
-                          onerror: (e) => reject(e),
-                          ontimeout: () => reject(new Error("\u56FE\u7247\u4E0B\u8F7D\u8D85\u65F6"))
-                        });
-                      });
-                      const b64 = await new Promise((resolve) => {
-                        const reader = new FileReader();
-                        reader.onloadend = () => resolve(reader.result);
-                        reader.readAsDataURL(resp.response);
-                      });
-                      md = md.replace(match[0], () => `![${match[1]}](${b64})`);
-                    } catch {
-                      imageFailures++;
-                    }
-                  }
-                }
+                const rewritten = await rewriteObsidianImages(md, {
+                  obsImgMode,
+                  obsImgDir,
+                  obsUrl,
+                  obsKey,
+                  topicTitle: topic.title
+                });
+                md = rewritten.md;
+                imageFailures += rewritten.imageFailures;
                 const fileName = UI2.sanitizeObsidianFileName(topic.title, `topic-${topicId}`);
                 await OperationGuard2.execute(
                   "obsidian.writeNote",
@@ -29910,6 +30075,11 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           } catch (error) {
             UI2.showStatus(`Obsidian \u5BFC\u51FA\u51FA\u9519: ${error.message}`, "error");
           } finally {
+            try {
+              OperationLog2.endBatch();
+            } catch (e) {
+              console.warn("[LD-Notion] OperationLog.endBatch \u5F02\u5E38:", e);
+            }
             DedupStore.endBatch("linuxdo");
             refs.obsExportBtn.disabled = false;
             refs.exportBtns.style.display = "flex";
@@ -30010,6 +30180,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           };
         }
         refs.permissionLevelSelect.onchange = (e) => {
+          if (e && e.isTrusted === false) return;
           const level = parseInt(e.target.value);
           OperationGuard2.setLevel(level);
           UI2.showStatus(`\u6743\u9650\u7EA7\u522B\u5DF2\u8BBE\u7F6E\u4E3A: ${CONFIG2.PERMISSION_NAMES[level]}`, "success");
@@ -30020,9 +30191,11 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           }
         };
         refs.requireConfirmCheckbox.onchange = (e) => {
+          if (e && e.isTrusted === false) return;
           Storage2.set(CONFIG2.STORAGE_KEYS.REQUIRE_CONFIRM, e.target.checked);
         };
         refs.enableAuditLogCheckbox.onchange = (e) => {
+          if (e && e.isTrusted === false) return;
           const previousState = Storage2.get(CONFIG2.STORAGE_KEYS.ENABLE_AUDIT_LOG, CONFIG2.DEFAULTS.enableAuditLog);
           const nextState = !!e.target.checked;
           OperationLog2.add({
@@ -31285,10 +31458,17 @@ ${preview}${more}
               return;
             }
             const rows = traces.slice(-10).reverse().map((t) => {
-              const ts = (t == null ? void 0 : t.ts) ? new Date(t.ts).toLocaleString("zh-CN", { hour12: false }) : "";
+              var _a2;
+              const rawTs = (t == null ? void 0 : t.timestamp) || (t == null ? void 0 : t.ts);
+              const ts = rawTs ? new Date(rawTs).toLocaleString("zh-CN", { hour12: false }) : "";
               const status = (t == null ? void 0 : t.status) || "unknown";
-              const summary = ((t == null ? void 0 : t.summary) || (t == null ? void 0 : t.error) || "").slice(0, 80);
-              return `<div style="padding: 4px 0; border-bottom: 1px solid var(--ldb-ui-border); font-size: var(--ldb-ui-font-size-sm);"><span style="color: var(--ldb-ui-muted);">${Utils2.escapeHtml(ts)}</span> <span class="ldb-status-text ldb-status-text--${status === "completed" ? "success" : "danger"}">${Utils2.escapeHtml(status)}</span> <span>${Utils2.escapeHtml(summary)}</span></div>`;
+              const firstErr = Array.isArray(t == null ? void 0 : t.errors) && t.errors.length > 0 ? t.errors[0] : (t == null ? void 0 : t.error) || "";
+              const summary = String(firstErr || (t == null ? void 0 : t.userInput) || (t == null ? void 0 : t.finalResponse) || (t == null ? void 0 : t.summary) || "").slice(0, 80);
+              const metaParts = [];
+              if (Number.isFinite(t == null ? void 0 : t.latencyMs) && t.latencyMs > 0) metaParts.push(`${t.latencyMs}ms`);
+              if (Number.isFinite((_a2 = t == null ? void 0 : t.usage) == null ? void 0 : _a2.total) && t.usage.total > 0) metaParts.push(`${t.usage.total}tok`);
+              const metaHtml = metaParts.length > 0 ? ` <span style="color: var(--ldb-ui-muted);">(${Utils2.escapeHtml(metaParts.join(" \xB7 "))})</span>` : "";
+              return `<div style="padding: 4px 0; border-bottom: 1px solid var(--ldb-ui-border); font-size: var(--ldb-ui-font-size-sm);"><span style="color: var(--ldb-ui-muted);">${Utils2.escapeHtml(ts)}</span> <span class="ldb-status-text ldb-status-text--${status === "completed" ? "success" : "danger"}">${Utils2.escapeHtml(status)}</span> <span>${Utils2.escapeHtml(summary)}</span>${metaHtml}</div>`;
             }).join("");
             resultEl.innerHTML = `<div style="max-height: 180px; overflow-y: auto;">${rows}</div><div class="ldb-hint" style="margin-top: 4px;">\u5171 ${traces.length} \u6761\uFF0C\u663E\u793A\u6700\u8FD1 10 \u6761\u3002</div>`;
           };

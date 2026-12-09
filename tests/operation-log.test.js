@@ -76,10 +76,10 @@ describe("AT-007: OperationLog 纯函数", () => {
                 },
             };
             const result = OperationLog.redactSensitiveFields(entry);
-            // Only top-level context keys in SENSITIVE_KEYS are redacted
             expect(result.context["ldb_notion_api_key"]).toBe("***REDACTED***");
-            // Nested objects are not traversed by redactSensitiveFields
-            expect(result.context.nested).toEqual({ someKey: "someValue", deep: { token: "inner" } });
+            // IMP-H09: nested sensitive keys (e.g. deep.token) are recursively redacted without mutating original
+            expect(result.context.nested).toEqual({ someKey: "someValue", deep: { token: "***REDACTED***" } });
+            expect(entry.context.nested.deep.token).toBe("inner");
             expect(result.context.pageId).toBe("pg-1");
         });
 

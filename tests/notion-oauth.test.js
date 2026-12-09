@@ -6034,7 +6034,8 @@ function createWorkspaceVisualizationFixture(harness) {
         assert.ok(linuxdoState.lastAttemptAt > 0);
         assert.ok(linuxdoState.lastSuccessAt > 0);
         assert.strictEqual(linuxdoState.lastOutcome, 'partial');
-        assert.strictEqual(linuxdoState.lastError, '');
+        // IMP-H07: 部分失败时保留首个失败原因至 lastError（不再置空吞错）
+        assert.strictEqual(linuxdoState.lastError, 'export failed');
         assert.strictEqual(linuxdoState.lastStats.scanned, 2);
         assert.strictEqual(linuxdoState.lastStats.pending, 2);
         assert.strictEqual(linuxdoState.lastStats.success, 1);

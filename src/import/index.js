@@ -418,7 +418,7 @@ AutoImporter.run = async () => {
         return {
             importedCount: success,
             failedCount: failed,
-            isAuthTerminal: Boolean(autoImportAborted),
+            ...(autoImportAborted ? { isAuthTerminal: true } : {}),
             errors: autoImportAborted
                 ? [String(autoImportAborted?.message || "认证失败，已中止自动导入（请检查 Notion API Key / OAuth 授权）")]
                 : failedErrors,
@@ -432,11 +432,12 @@ AutoImporter.run = async () => {
             lastStats: {},
         });
         AutoImporter.updateStatus(`❌ 自动导入出错: ${error.message}`);
+        const isAuthTerminal = Boolean(error?.isAuthTerminal === true || (Exporter.isAuthTerminalError && Exporter.isAuthTerminalError(error)));
         // odyssey-debug 20260913: 吞错面收敛 — catch 后正常返回致调用方误判成功, 经 errors 上抛
         return {
             importedCount: 0,
             failedCount: 0,
-            isAuthTerminal: Boolean(error?.isAuthTerminal === true || (Exporter.isAuthTerminalError && Exporter.isAuthTerminalError(error))),
+            ...(isAuthTerminal ? { isAuthTerminal: true } : {}),
             errors: [error?.message || String(error)],
         };
     } finally {

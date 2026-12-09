@@ -264,7 +264,7 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
         const fetchCalls = [];
         const fetchImpl = vi.fn(async (url, opts) => {
             fetchCalls.push({ url, opts });
-            if (url === "https://api.notion.com/redirect-local") {
+            if (url === "https://linux.do/redirect-local" || url === "https://api.notion.com/redirect-local") {
                 // 按 WHATWG Fetch 标准：redirect:"follow" 下 response.url 为跳转终态 URL
                 if (opts.redirect === "error") {
                     throw new TypeError("Failed to fetch (redirect error)");
@@ -343,11 +343,16 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
         expect(badUrlRes.success).toBe(false);
         expect(badUrlRes.error).toContain("Domain not allowed");
 
-        // 3) public -> local redirect blocked under redirect:"follow" finalUrl check
-        const redirRes = await send({ method: "GET", url: "https://api.notion.com/redirect-local" });
+        // 3) public -> local redirect blocked under redirect:"follow" finalUrl check (non-API host)
+        const redirRes = await send({ method: "GET", url: "https://linux.do/redirect-local" });
         expect(redirRes.success).toBe(false);
         expect(redirRes.error).toContain("Redirect domain not allowed");
         expect(fetchCalls[fetchCalls.length - 1].opts.redirect).toBe("follow");
+
+        // 3a) IMP-H03: sensitive API host (api.notion.com) forces redirect:"error" even without explicit Authorization header
+        const apiRedirRes = await send({ method: "GET", url: "https://api.notion.com/redirect-local" });
+        expect(apiRedirRes.success).toBe(false);
+        expect(fetchCalls[fetchCalls.length - 1].opts.redirect).toBe("error");
 
         // 3b) Authorization header forces redirect:"error" at network layer
         const authRedirRes = await send({
