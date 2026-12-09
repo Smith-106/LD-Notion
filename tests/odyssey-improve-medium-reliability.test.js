@@ -193,4 +193,95 @@ describe("odyssey-improve Medium Reliability fixes (IMP-M05..M09)", () => {
             }
         });
     });
+
+    describe("IMP-M08: MV3 extension GM shim & background reliability guards", () => {
+        it("catches sendMessage throws, honors _extBookmarkRpc timeoutMs, handles storage set/remove errors, and enforces default background timeout", async () => {
+            const vm = require("vm");
+            const { buildGmShim, buildBackgroundScript } = require("../scripts/build-extension");
+
+            // 1. GM shim: sendMessage throw -> onerror; _extBookmarkRpc timeoutMs -> reject; storage set/remove error logged
+            const warns = [];
+            let sendMode = "throw";
+            const sandbox = {
+                console: { warn: (...a) => warns.push(a.join(" ")) },
+                setTimeout,
+                clearTimeout,
+                queueMicrotask,
+                window: { addEventListener: () => {}, dispatchEvent: () => {} },
+                location: { protocol: "https:", hostname: "linux.do" },
+                document: { head: { appendChild: () => {} }, querySelector: () => null, createElement: () => ({}) },
+                CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o?.detail; } },
+                chrome: {
+                    storage: {
+                        local: {
+                            get: (_k, cb) => cb({}),
+                            set: (_b, cb) => {
+                                sandbox.chrome.runtime.lastError = { message: "QUOTA_BYTES" };
+                                cb && cb();
+                                sandbox.chrome.runtime.lastError = null;
+                            },
+                            remove: (_k, cb) => Promise.reject(new Error("remove failed")),
+                        },
+                        onChanged: { addListener: () => {} },
+                    },
+                    runtime: {
+                        lastError: null,
+                        onMessage: { addListener: () => {} },
+                        sendMessage: () => {
+                            if (sendMode === "throw") throw new Error("Extension context invalidated");
+                            // hang mode: never invoke callback
+                        },
+                    },
+                },
+            };
+            vm.createContext(sandbox);
+            vm.runInContext(buildGmShim("3.17.0"), sandbox);
+
+            let gmErr = null;
+            sandbox.GM_xmlhttpRequest({ method: "GET", url: "https://linux.do/a", onerror: (e) => { gmErr = e; } });
+            expect(gmErr?.error).toContain("Extension context invalidated");
+
+            sendMode = "hang";
+            await expect(sandbox._extBookmarkRpc("organize", { operations: [] }, { timeoutMs: 25 })).rejects.toThrow("书签扩展请求超时");
+
+            sandbox.GM_setValue("k2", "v2");
+            sandbox.GM_deleteValue("k1");
+            await new Promise((r) => setTimeout(r, 10));
+            expect(warns.some((w) => w.includes("chrome.storage.local.set"))).toBe(true);
+            expect(warns.some((w) => w.includes("chrome.storage.local.remove"))).toBe(true);
+
+            // 2. background.js: attaches default AbortController signal even when timeout omitted
+            let bgListener = null;
+            let capturedSignal = null;
+            const bgSandbox = {
+                URL,
+                AbortController,
+                setTimeout,
+                clearTimeout,
+                btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+                atob: (s) => Buffer.from(s, "base64").toString("binary"),
+                fetch: async (_url, opts) => {
+                    capturedSignal = opts.signal;
+                    return {
+                        status: 200,
+                        statusText: "OK",
+                        type: "basic",
+                        url: "https://linux.do/ok",
+                        headers: new Map([["content-type", "text/plain"]]),
+                        text: async () => "ok",
+                    };
+                },
+                chrome: {
+                    runtime: { onMessage: { addListener: (fn) => { bgListener = fn; } } },
+                },
+            };
+            vm.createContext(bgSandbox);
+            vm.runInContext(buildBackgroundScript(), bgSandbox);
+            const resp = await new Promise((resolve) => {
+                bgListener({ type: "GM_xmlhttpRequest", payload: { method: "GET", url: "https://linux.do/ok" } }, {}, resolve);
+            });
+            expect(resp.success).toBe(true);
+            expect(capturedSignal).toBeTruthy();
+        });
+    });
 });

@@ -5515,7 +5515,7 @@ function createWorkspaceVisualizationFixture(harness) {
         assert.ok(patched.code.includes('return !!(typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function");'));
         assert.ok(patched.code.includes('return _extBookmarkRpc("getTree");'));
         assert.ok(patched.code.includes('return _extBookmarkRpc("search", { query: query || "" });'));
-        assert.ok(patched.code.includes('return _extBookmarkRpc("organize", { operations });'));
+        assert.ok(patched.code.includes('return _extBookmarkRpc("organize", { operations }, options);'));
         assert.ok(!patched.code.includes("chrome.bookmarks."));
         assert.ok(!patched.code.includes("return !!document.querySelector('meta[name=\"ld-notion-ext\"][content=\"ready\"]');"));
     });

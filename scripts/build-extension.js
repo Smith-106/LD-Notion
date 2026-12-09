@@ -341,8 +341,8 @@ searchBookmarks: (query) => {
     return _extBookmarkRpc("search", { query: query || "" });
 },`,
         organizeBookmarks: `
-organizeBookmarks: (operations) => {
-    return _extBookmarkRpc("organize", { operations });
+organizeBookmarks: (operations, options) => {
+    return _extBookmarkRpc("organize", { operations }, options);
 },`,
         init: `
 init: () => {},`,
@@ -403,7 +403,7 @@ function validatePatchedBuildAssumptions({ source, patchedBody, contentScript, b
         assertContains(patchedBody, "isExtensionAvailable: () => {", "BookmarkBridge 可用性补丁");
         assertContains(patchedBody, "return _extBookmarkRpc(\"getTree\");", "BookmarkBridge getTree 补丁");
         assertContains(patchedBody, "return _extBookmarkRpc(\"search\", { query: query || \"\" });", "BookmarkBridge search 补丁");
-        assertContains(patchedBody, "return _extBookmarkRpc(\"organize\", { operations });", "BookmarkBridge organizeBookmarks 补丁");
+        assertContains(patchedBody, "return _extBookmarkRpc(\"organize\", { operations }, options);", "BookmarkBridge organizeBookmarks 补丁");
         assertDoesNotContain(patchedBody, "chrome.bookmarks.", "content script 补丁不应直接调用 chrome.bookmarks");
     }
 
@@ -648,13 +648,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             : data;
     }
 
-    // 超时透传（REL-002）：userscript 侧 GM_xmlhttpRequest 的 timeout/ontimeout 原本被垫片丢弃，
-    // 扩展环境所有请求无超时保护。此处用 AbortController 实现，超时 abort 触发 ontimeout 回调。
+    // 超时透传（REL-002 + IMP-M08）：userscript 侧 GM_xmlhttpRequest 的 timeout/ontimeout 经 AbortController 实现；
+    // 未传 timeout 时回退 60s 兜底，防止 MV3 Service Worker 请求无限悬挂。
+    const DEFAULT_TIMEOUT_MS = 60000;
+    const effectiveTimeout = (Number.isFinite(Number(timeout)) && Number(timeout) > 0) ? Number(timeout) : DEFAULT_TIMEOUT_MS;
     const ctrl = new AbortController();
-    let timer = null;
-    if (timeout && timeout > 0) {
-        timer = setTimeout(() => ctrl.abort(), timeout);
-    }
+    const timer = setTimeout(() => ctrl.abort(), effectiveTimeout);
 
     const initialIsLocal = isLocalUrl(url);
     const hasSensitiveHeaders = Object.keys(baseHeaders).some((k) =>
@@ -997,7 +996,18 @@ function _flushPendingWrites() {
         for (const k of keys) {
             _recordLocalEcho(k, true, batch[k]);
         }
-        chrome.storage.local.set(batch);
+        try {
+            const p = chrome.storage.local.set(batch, () => {
+                if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
+                    console.warn("[LD-Notion] chrome.storage.local.set 失败:", chrome.runtime.lastError.message);
+                }
+            });
+            if (p && typeof p.catch === "function") {
+                p.catch((err) => console.warn("[LD-Notion] chrome.storage.local.set 失败:", (err && err.message) || err));
+            }
+        } catch (err) {
+            console.warn("[LD-Notion] chrome.storage.local.set 异常:", (err && err.message) || err);
+        }
     }
 }
 
@@ -1033,7 +1043,18 @@ function GM_deleteValue(key) {
     delete _gmStorage[key];
     delete _pendingWrites[key];
     _recordLocalEcho(key, false, undefined);
-    chrome.storage.local.remove(key);
+    try {
+        const p = chrome.storage.local.remove(key, () => {
+            if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
+                console.warn("[LD-Notion] chrome.storage.local.remove 失败:", chrome.runtime.lastError.message);
+            }
+        });
+        if (p && typeof p.catch === "function") {
+            p.catch((err) => console.warn("[LD-Notion] chrome.storage.local.remove 失败:", (err && err.message) || err));
+        }
+    } catch (err) {
+        console.warn("[LD-Notion] chrome.storage.local.remove 异常:", (err && err.message) || err);
+    }
 }
 
 // 跨页配置变更监听垫片(三模型共识):chrome.storage.onChanged 映射为 GM_addValueChangeListener
@@ -1094,62 +1115,66 @@ function GM_xmlhttpRequest(details) {
     const { method, url, headers, data, responseType, onload, onerror, timeout, ontimeout } = details || {};
 
     const dispatch = (serializedData, bodyEncoding) => {
-        chrome.runtime.sendMessage(
-            {
-                type: "GM_xmlhttpRequest",
-                payload: {
-                    method,
-                    url,
-                    headers,
-                    data: serializedData,
-                    bodyEncoding: bodyEncoding || "",
-                    responseType: responseType || "",
-                    timeout
-                }
-            },
-            (response) => {
-                if (chrome.runtime.lastError) {
-                    if (onerror) onerror({ error: chrome.runtime.lastError.message });
-                    return;
-                }
-                if (response && response.success) {
-                    let responseVal = response.responseText;
-                    let responseText = response.responseText;
-                    if (response.responseBase64 !== undefined && response.responseBase64 !== null) {
-                        const bytes = _gmBase64ToUint8(response.responseBase64);
-                        responseText = "";
-                        if (responseType === "arraybuffer") {
-                            responseVal = bytes.buffer;
-                        } else if (responseType === "blob" && typeof Blob !== "undefined") {
-                            responseVal = new Blob([bytes], { type: response.contentType || "application/octet-stream" });
-                        } else {
-                            responseVal = bytes.buffer;
-                        }
-                    } else if (responseType === "json") {
-                        try {
-                            responseVal = JSON.parse(response.responseText);
-                        } catch (_) {
-                            responseVal = null;
-                        }
+        try {
+            chrome.runtime.sendMessage(
+                {
+                    type: "GM_xmlhttpRequest",
+                    payload: {
+                        method,
+                        url,
+                        headers,
+                        data: serializedData,
+                        bodyEncoding: bodyEncoding || "",
+                        responseType: responseType || "",
+                        timeout
                     }
-                    if (onload) onload({
-                        status: response.status,
-                        statusText: response.statusText || "",
-                        responseText,
-                        responseHeaders: response.responseHeaders || "",
-                        response: responseVal,
-                        finalUrl: response.finalUrl || url
-                    });
-                } else if (response && response.timedOut && ontimeout) {
-                    // background 用 AbortController 实现超时，透传回 ontimeout（REL-002）
-                    ontimeout();
-                } else {
-                    if (onerror) onerror({
-                        error: (response && response.error) || "Unknown error"
-                    });
+                },
+                (response) => {
+                    if (chrome.runtime.lastError) {
+                        if (onerror) onerror({ error: chrome.runtime.lastError.message });
+                        return;
+                    }
+                    if (response && response.success) {
+                        let responseVal = response.responseText;
+                        let responseText = response.responseText;
+                        if (response.responseBase64 !== undefined && response.responseBase64 !== null) {
+                            const bytes = _gmBase64ToUint8(response.responseBase64);
+                            responseText = "";
+                            if (responseType === "arraybuffer") {
+                                responseVal = bytes.buffer;
+                            } else if (responseType === "blob" && typeof Blob !== "undefined") {
+                                responseVal = new Blob([bytes], { type: response.contentType || "application/octet-stream" });
+                            } else {
+                                responseVal = bytes.buffer;
+                            }
+                        } else if (responseType === "json") {
+                            try {
+                                responseVal = JSON.parse(response.responseText);
+                            } catch (_) {
+                                responseVal = null;
+                            }
+                        }
+                        if (onload) onload({
+                            status: response.status,
+                            statusText: response.statusText || "",
+                            responseText,
+                            responseHeaders: response.responseHeaders || "",
+                            response: responseVal,
+                            finalUrl: response.finalUrl || url
+                        });
+                    } else if (response && response.timedOut && ontimeout) {
+                        // background 用 AbortController 实现超时，透传回 ontimeout（REL-002）
+                        ontimeout();
+                    } else {
+                        if (onerror) onerror({
+                            error: (response && response.error) || "Unknown error"
+                        });
+                    }
                 }
-            }
-        );
+            );
+        } catch (err) {
+            if (onerror) onerror({ error: (err && err.message) || String(err) });
+        }
     };
 
     if (data instanceof ArrayBuffer) {
@@ -1202,26 +1227,45 @@ function _isTrustedBookmarkBridgeOrigin() {
     } catch { return false; }
 }
 
-function _extBookmarkRpc(action, payload) {
+function _extBookmarkRpc(action, payload, options) {
     return new Promise((resolve, reject) => {
         if (typeof chrome === "undefined" || !chrome.runtime || typeof chrome.runtime.sendMessage !== "function") {
             reject(new Error("扩展运行环境不可用"));
             return;
         }
-        chrome.runtime.sendMessage(
-            { type: "LD_NOTION_BOOKMARKS", payload: Object.assign({ action }, payload || {}) },
-            (response) => {
-                if (chrome.runtime.lastError) {
-                    reject(new Error(chrome.runtime.lastError.message));
-                    return;
+        const timeoutMs = (options && Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0)
+            ? Number(options.timeoutMs)
+            : 30000;
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            reject(new Error("书签扩展请求超时"));
+        }, timeoutMs);
+        const finish = (fn, arg) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            fn(arg);
+        };
+        try {
+            chrome.runtime.sendMessage(
+                { type: "LD_NOTION_BOOKMARKS", payload: Object.assign({ action }, payload || {}) },
+                (response) => {
+                    if (chrome.runtime.lastError) {
+                        finish(reject, new Error(chrome.runtime.lastError.message));
+                        return;
+                    }
+                    if (!response || !response.success) {
+                        finish(reject, new Error((response && response.error) || "书签请求失败"));
+                        return;
+                    }
+                    finish(resolve, response.data);
                 }
-                if (!response || !response.success) {
-                    reject(new Error((response && response.error) || "书签请求失败"));
-                    return;
-                }
-                resolve(response.data);
-            }
-        );
+            );
+        } catch (err) {
+            finish(reject, err instanceof Error ? err : new Error(String(err)));
+        }
     });
 }
 
