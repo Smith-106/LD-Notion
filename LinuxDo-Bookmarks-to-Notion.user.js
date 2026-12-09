@@ -835,6 +835,7 @@
         _saveTimerId: null,
         _savePending: false,
         _dirty: false,
+        _emitOnFlush: false,
         OUTCOMES: Object.freeze(["idle", "running", "success", "partial", "error"]),
         /**
          * 生成单个源的默认状态记录
@@ -988,7 +989,7 @@
           this._saveTimerId = null;
           this._savePending = false;
           if (!this._dirty) return;
-          const shouldEmit = this._emitOnFlush !== false;
+          const shouldEmit = this._emitOnFlush === true;
           this._dirty = false;
           this._emitOnFlush = false;
           if (!this._cache) return;
@@ -1189,6 +1190,7 @@
             if (!remote) return;
             SyncStateV2._cache = null;
             SyncStateV2._dirty = false;
+            SyncStateV2._emitOnFlush = false;
             SyncStateV2._savePending = false;
             if (SyncStateV2._saveTimerId !== null && SyncStateV2._saveTimerId !== void 0) {
               (_a = globalThis.clearTimeout) == null ? void 0 : _a.call(globalThis, SyncStateV2._saveTimerId);
@@ -1680,7 +1682,7 @@
         forceFlush: () => SyncStateV2.forceFlush(),
         // 设置项 LWW 时间戳(仅本地持久化; 同步投影复用旧时间戳防止未修改设备覆盖他端修改)
         getSettingsStamps: () => SyncStateV2.getSettingsStamps(),
-        setSettingsStamps: (stamps) => SyncStateV2.setSettingsStamps(stamps),
+        setSettingsStamps: (stamps, opts) => SyncStateV2.setSettingsStamps(stamps, opts),
         // V1 兼容 API 代理到 V2
         getLinuxDoState: () => SyncStateV2.getSourceState("linuxdo"),
         updateLinuxDoState: (patch) => SyncStateV2.updateSourceState("linuxdo", patch),
@@ -1844,7 +1846,7 @@
             const text = (userMenu.textContent || "").trim();
             if (text) return text;
           }
-          const avatar = document.querySelector("img.avatar");
+          const avatar = document.querySelector(".d-header .current-user img.avatar, #current-user img.avatar");
           if (avatar) {
             const alt = (avatar.getAttribute("alt") || "").trim();
             if (alt) return alt;
@@ -14864,7 +14866,10 @@ JSON \u683C\u5F0F\uFF1A{"title":"...","summary":"..."}
           try {
             return await fn();
           } finally {
-            GuardedWrite._activeContextStack.pop();
+            const idx = GuardedWrite._activeContextStack.lastIndexOf(actorContext);
+            if (idx !== -1) {
+              GuardedWrite._activeContextStack.splice(idx, 1);
+            }
           }
         },
         _resolveGuardApiKey: (settingsOrApiKey, fallbackApiKey) => {
@@ -15742,7 +15747,7 @@ ${safeBody}
                 settings.apiKey
               ),
               settings,
-              { itemName: meta.title, pageId: settings.parentPageId }
+              { itemName: meta.title, pageId: settings.parentPageId, actor: "user", source: "exporter", trigger: "export" }
             );
           } else {
             const properties = GenericExporter2.buildProperties(meta);
@@ -15756,7 +15761,7 @@ ${safeBody}
                 settings.apiKey
               ),
               settings,
-              { itemName: meta.title }
+              { itemName: meta.title, actor: "user", source: "exporter", trigger: "export" }
             );
           }
           return { page, meta };
@@ -16080,7 +16085,7 @@ ${safeBody}
                 settings.apiKey
               ),
               settings,
-              { itemName: topic.title, pageId: settings.parentPageId }
+              { itemName: topic.title, pageId: settings.parentPageId, actor: "user", source: "exporter", trigger: "export" }
             );
           } else {
             const properties = Exporter2.buildProperties(topic, bookmark);
@@ -16094,7 +16099,7 @@ ${safeBody}
                 settings.apiKey
               ),
               settings,
-              { itemName: topic.title }
+              { itemName: topic.title, actor: "user", source: "exporter", trigger: "export" }
             );
           }
           Storage2.markTopicExported(topicId);
@@ -19870,11 +19875,15 @@ ${report}
           if (ChatState2().messages.length === 0) {
             const personaName = Storage2.get(CONFIG2.STORAGE_KEYS.AGENT_PERSONA_NAME, CONFIG2.DEFAULTS.agentPersonaName);
             container.innerHTML = AIWelcomeUI2.render(personaName);
-            container.querySelectorAll(".ldb-chat-chip").forEach((chip) => {
-              chip.onclick = () => {
+            container.querySelectorAll(".ldb-chat-chip").forEach((chip, index) => {
+              var _a;
+              const staticCmd = ((_a = AI_WELCOME_ENTRY_POINTS.chips[index]) == null ? void 0 : _a.command) || "";
+              chip.onclick = (e) => {
+                if (e && e.isTrusted === false) return;
+                if (!staticCmd) return;
                 const input = document.querySelector("#ldb-chat-input");
                 if (input) {
-                  input.value = chip.getAttribute("data-cmd");
+                  input.value = staticCmd;
                   ChatUI2.sendMessage();
                 }
               };
@@ -21381,7 +21390,8 @@ ${isolateContent(userMessage)}
           batch_translate: "updatePage",
           extract_to_database: "createDatabase",
           generate_pages: "agentTask",
-          bookmark_import: "createDatabasePage"
+          bookmark_import: "createDatabasePage",
+          template_output: "appendBlocks"
         }),
         _executeGuardedIntentAction: async (guardOperation, intentName, intentResult, runAction) => {
           const { SyncLock } = require_sync_lock();
@@ -21429,6 +21439,7 @@ ${isolateContent(userMessage)}
               source: "intent",
               name: intent,
               execute: async (intentResult, settings) => {
+                var _a, _b;
                 if (intent === "compound") {
                   return await AIAssistant2.handleCompound(intentResult, settings);
                 }
@@ -21439,7 +21450,8 @@ ${isolateContent(userMessage)}
                 if (typeof handler !== "function") {
                   throw new Error(`\u672A\u5B9E\u73B0\u7684\u610F\u56FE\u5904\u7406\u5668: ${handlerName}`);
                 }
-                if (writeGuardOp) {
+                const needsWriteGuard = writeGuardOp && (intent !== "template_output" || Boolean(((_a = intentResult == null ? void 0 : intentResult.params) == null ? void 0 : _a.page_name) || ((_b = intentResult == null ? void 0 : intentResult.params) == null ? void 0 : _b.page_id)));
+                if (needsWriteGuard) {
                   return await AIAssistant2._executeGuardedIntentAction(
                     writeGuardOp,
                     intent,
@@ -27547,8 +27559,10 @@ ${AIService2.isolateContent(JSON.stringify({
             {
               itemName: "\u7EDF\u4E00\u5019\u9009 schema",
               databaseId,
+              actor: "user",
               source: "ui",
               surface: "workspace-visualization",
+              trigger: "user_requested_write",
               propertyNames: Object.keys(propsToAdd)
             }
           );
@@ -28294,8 +28308,10 @@ ${AIService2.isolateContent(JSON.stringify({
               {
                 itemName: packageTitle,
                 pageId: parentPageId,
+                actor: "user",
                 source: "ui",
-                surface: "workspace-visualization"
+                surface: "workspace-visualization",
+                trigger: "user_requested_write"
               }
             );
           } else {
@@ -28318,8 +28334,10 @@ ${AIService2.isolateContent(JSON.stringify({
               {
                 itemName: packageTitle,
                 databaseId,
+                actor: "user",
                 source: "ui",
-                surface: "workspace-visualization"
+                surface: "workspace-visualization",
+                trigger: "user_requested_write"
               }
             );
           }
@@ -28368,8 +28386,10 @@ ${AIService2.isolateContent(JSON.stringify({
               {
                 itemName: reportTitle,
                 pageId: parentPageId,
+                actor: "user",
                 source: "ui",
-                surface: "workspace-visualization"
+                surface: "workspace-visualization",
+                trigger: "user_requested_write"
               }
             );
           } else {
@@ -28392,8 +28412,10 @@ ${AIService2.isolateContent(JSON.stringify({
               {
                 itemName: reportTitle,
                 databaseId,
+                actor: "user",
                 source: "ui",
-                surface: "workspace-visualization"
+                surface: "workspace-visualization",
+                trigger: "user_requested_write"
               }
             );
           }
@@ -28464,8 +28486,10 @@ ${AIService2.isolateContent(JSON.stringify({
                   {
                     itemName: candidateTitle,
                     pageId: parentPageId,
+                    actor: "user",
                     source: "ui",
-                    surface: "workspace-visualization"
+                    surface: "workspace-visualization",
+                    trigger: "user_requested_write"
                   }
                 );
               } else {
@@ -28484,8 +28508,10 @@ ${AIService2.isolateContent(JSON.stringify({
                   {
                     itemName: candidateTitle,
                     databaseId: exportState.databaseId,
+                    actor: "user",
                     source: "ui",
-                    surface: "workspace-visualization"
+                    surface: "workspace-visualization",
+                    trigger: "user_requested_write"
                   }
                 );
               }
