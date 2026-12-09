@@ -16,6 +16,7 @@ const { Exporter, LinuxDoAPI, GenericExporter, PageFileExporter } = require("../
 const { BookmarkExporter } = require("../../bridge");
 const { UICommandService } = require("../../coordination/UICommandService");
 const { HTMLToMarkdown, ObsidianAPI } = require("../../api");
+const { SyncLock } = require("../../sync-lock");
 
 // IMP-H20: 抽取 Obsidian 批量导出与图片处理共享助手，消除 file/base64 双重实现并压平深层嵌套
 const waitIfPausedOrCancelled = async () => {
@@ -107,11 +108,15 @@ const rewriteObsidianImages = async (rawMd, { obsImgMode, obsImgDir, obsUrl, obs
                 md = md.replace(img.full, () => `![${img.alt}](${encodeURI(imgPath)})`);
             } else {
                 const blob = await downloadVerifiedImageBlob(img.url);
-                const b64 = await new Promise((resolve) => {
+                const b64 = await new Promise((resolve, reject) => {
                     const reader = new FileReader();
                     reader.onloadend = () => resolve(reader.result);
+                    reader.onerror = () => reject(new Error("图片 Base64 编码失败"));
                     reader.readAsDataURL(blob);
                 });
+                if (typeof b64 !== "string" || !b64.startsWith("data:")) {
+                    throw new Error("无效的图片 Base64 数据");
+                }
                 md = md.replace(img.full, () => `![${img.alt}](${b64})`);
             }
         } catch {
@@ -320,6 +325,10 @@ const bindExport = (ctx) => {
         // 导出到 Obsidian
         refs.obsExportBtn.onclick = async () => {
             if (refs.obsExportBtn.disabled) return;
+            if (SyncLock.isExporting) {
+                UI.showStatus("当前已有导出任务正在进行，请稍候", "warning");
+                return;
+            }
             const obsUrl = refs.obsApiUrlInput.value.trim();
             const obsKey = getSensitiveValue(refs.obsApiKeyInput, CONFIG.STORAGE_KEYS.OBS_API_KEY, CONFIG.DEFAULTS.obsApiKey);
             const obsDir = refs.obsDirInput.value.trim() || "Linux.do";
@@ -351,6 +360,7 @@ const bindExport = (ctx) => {
             const results = { success: [], failed: [], skipped: [] };
             let imageFailures = 0;
 
+            SyncLock.isExporting = true;
             DedupStore.beginBatch("linuxdo");
             OperationLog.beginBatch();
             try {
@@ -468,8 +478,10 @@ const bindExport = (ctx) => {
                     : `Obsidian 导出完成：成功 ${results.success.length} 个${results.failed.length ? `，失败 ${results.failed.length} 个` : ""}${imageFailures > 0 ? `，${imageFailures} 张图片下载失败` : ""}`;
                 UI.showStatus(msg, results.authAborted ? "error" : ((results.failed.length > 0 || imageFailures > 0) ? "warning" : "success"));
             } catch (error) {
+                UI.hideProgress();
                 UI.showStatus(`Obsidian 导出出错: ${error.message}`, "error");
             } finally {
+                SyncLock.isExporting = false;
                 try { OperationLog.endBatch(); } catch (e) { console.warn("[LD-Notion] OperationLog.endBatch 异常:", e); }
                 DedupStore.endBatch("linuxdo");
                 refs.obsExportBtn.disabled = false;
@@ -686,4 +698,4 @@ const bindExport = (ctx) => {
         renderDedupSummary();
 };
 
-module.exports = { bindExport };
+module.exports = { bindExport, rewriteObsidianImages };

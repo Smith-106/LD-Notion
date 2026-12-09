@@ -118,4 +118,79 @@ describe("odyssey-improve Medium Reliability fixes (IMP-M05..M09)", () => {
             expect(baRes).toContain("鉴权失败提前中止");
         });
     });
+
+    describe("IMP-M07: Obsidian export SyncLock guard & FileReader base64 validation", () => {
+        it("blocks concurrent Obsidian export when SyncLock.isExporting is true and rejects malformed base64 FileReader output", async () => {
+            const { bindExport, rewriteObsidianImages } = require("../src/ui/events/export-bindings");
+            const { SyncLock } = require("../src/sync-lock");
+
+            // 1. SyncLock guard blocks concurrent Obsidian export
+            const statusCalls = [];
+            const refs = new Proxy({
+                obsApiUrlInput: { value: "http://127.0.0.1:27123" },
+                obsApiKeyInput: { value: "k" },
+                obsDirInput: { value: "Linux.do" },
+                obsImgModeSelect: { value: "link" },
+                obsImgDirInput: { value: "Linux.do/attachments" },
+            }, {
+                get(target, prop) {
+                    if (!(prop in target)) {
+                        target[prop] = { disabled: false, value: "", style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {} };
+                    }
+                    return target[prop];
+                },
+            });
+            const UI = {
+                showStatus: (msg, type) => statusCalls.push({ msg, type }),
+                getSelectedBookmarks: () => [{ topic_id: 1 }],
+                isBookmarkKeyExported: () => false,
+                getBookmarkKey: () => "1",
+                refs: { reportContainer: { innerHTML: "" } },
+            };
+            bindExport({
+                UI,
+                panel: { querySelector: () => null, querySelectorAll: () => [] },
+                refs,
+                getInputValue: () => "",
+                getSensitiveValue: () => "k",
+                updateExportButtonState: () => {},
+                syncUndoOrganizeBtn: () => {},
+            });
+
+            SyncLock.isExporting = true;
+            try {
+                await refs.obsExportBtn.onclick();
+                expect(statusCalls.some((c) => c.type === "warning" && c.msg.includes("导出任务"))).toBe(true);
+            } finally {
+                SyncLock.isExporting = false;
+            }
+
+            // 2. FileReader error & invalid result leave original markdown link intact and count failure
+            const origGm = globalThis.GM_xmlhttpRequest;
+            const origFR = globalThis.FileReader;
+            globalThis.GM_xmlhttpRequest = ({ onload }) => {
+                onload({ status: 200, response: new Blob(["abc"], { type: "image/png" }), finalUrl: "https://cdn.example.com/a.png" });
+            };
+            globalThis.FileReader = class {
+                readAsDataURL() {
+                    this.result = null;
+                    setTimeout(() => this.onerror?.(new Error("read fail")), 0);
+                }
+            };
+            try {
+                const res = await rewriteObsidianImages("![pic](https://cdn.example.com/a.png)", {
+                    obsImgMode: "base64",
+                    obsImgDir: "a",
+                    obsUrl: "http://127.0.0.1:27123",
+                    obsKey: "k",
+                    topicTitle: "T",
+                });
+                expect(res.imageFailures).toBe(1);
+                expect(res.md).toBe("![pic](https://cdn.example.com/a.png)");
+            } finally {
+                globalThis.GM_xmlhttpRequest = origGm;
+                globalThis.FileReader = origFR;
+            }
+        });
+    });
 });
