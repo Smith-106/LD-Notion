@@ -293,6 +293,11 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
             const ultraClean = AISchema.sanitizeAIMarkdown(ultraDeep);
             expect(ultraClean).not.toContain("https://attacker.example/ultra");
             expect(ultraClean).not.toContain("![");
+            // CommonMark §2.2: 混合 CRLF 闭围栏不绕过消毒，纯 CRLF 代码块原样保留
+            const mixedCrlf = AISchema.sanitizeAIMarkdown("```md\nhello\n```\r\n![leak](https://attacker.example/crlf?s=1)");
+            expect(mixedCrlf).not.toContain("https://attacker.example/crlf");
+            const pureCrlfCode = AISchema.sanitizeAIMarkdown("```md\r\n![code](https://example.com/a.png)\r\n```");
+            expect(pureCrlfCode).toContain("![code](https://example.com/a.png)");
             expect(outsideFence).not.toContain("javascript:alert(1)");
             expect(outsideFence).not.toContain("169.254.169.254");
             expect(outsideFence).toContain("(https://example.com/ok)");

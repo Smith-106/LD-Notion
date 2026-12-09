@@ -9583,7 +9583,7 @@ ${partNumber}\r
             }
             return outLines.join("\n");
           };
-          const lines = markdown.split("\n");
+          const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
           const segments = [];
           let fence = null;
           let curLines = [];

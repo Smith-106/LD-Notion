@@ -572,7 +572,8 @@ const AISchema = {
             return outLines.join("\n");
         };
 
-        const lines = markdown.split("\n");
+        // CommonMark §2.2: 入口统一将 CRLF / 孤立 CR 归一为 LF，阻断混合换行导致闭围栏失配绕过与 Windows CRLF 代码块误伤
+        const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
         const segments = [];
         let fence = null;
         let curLines = [];
