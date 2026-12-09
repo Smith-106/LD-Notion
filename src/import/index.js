@@ -253,11 +253,11 @@ AutoImporter.run = async () => {
         // F4 共识(模式语义一致): allow_duplicates 时跳过本地去重过滤(watermark 照常推进),
         // 与手动导入路径的 allow 语义对齐。
         const dedupStrict = Utils.isLinuxDoDedupStrict();
-        // 20260914: Notion 实际状态对账(与 BookmarkAutoImporter 对账同构) ——
-        // 仅数据库导出模式且具备有效 databaseId 时查询远端链接索引；页面模式保持 null 回退本地账本，避免空 Set 误判未导出。
+        // 仅严格去重且存在待检书签、且数据库导出模式具备有效 databaseId 时查询远端链接索引；
+        // 无新增书签或 allow_duplicates 模式下跳过远端全库分页扫描，消除定时轮询无效网络开销。
         const settings = AutoImporter.buildSettings();
         let remoteUrls = null;
-        if (settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.DATABASE && settings.databaseId) {
+        if (dedupStrict && bookmarks.length > 0 && settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.DATABASE && settings.databaseId) {
             try {
                 remoteUrls = await NotionAPI.collectDatabaseUrls(settings.apiKey, settings.databaseId);
             } catch (_) { remoteUrls = null; }
