@@ -15,7 +15,10 @@ const NameResolver = {
     resolveDatabaseId: async (name, id, apiKey) => {
         // 优先使用直接提供的 ID
         if (id) {
-            const parsedId = Utils.extractNotionId(id) || String(id).replace(/-/g, "");
+            const parsedId = Utils.extractNotionId(id) || String(id).trim().replace(/-/g, "");
+            if (!/^[A-Za-z0-9_]{1,128}$/.test(parsedId)) {
+                return { error: "非法 Notion 数据库 ID：禁止包含路径或查询注入字符" };
+            }
             return { id: parsedId, name: name || id };
         }
 
@@ -62,7 +65,10 @@ const NameResolver = {
     // 页面名称/ID → { id, name } | { error } | null
     resolvePageId: async (name, id, apiKey) => {
         if (id) {
-            const parsedId = Utils.extractNotionId(id) || String(id).replace(/-/g, "");
+            const parsedId = Utils.extractNotionId(id) || String(id).trim().replace(/-/g, "");
+            if (!/^[A-Za-z0-9_]{1,128}$/.test(parsedId)) {
+                return { error: "非法 Notion 页面 ID：禁止包含路径或查询注入字符" };
+            }
             return { id: parsedId, name: name || id };
         }
         const refId = Utils.extractNotionId(name);

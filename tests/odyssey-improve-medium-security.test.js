@@ -131,4 +131,22 @@ describe("odyssey-improve Medium Security fixes (IMP-M01..M04)", () => {
             expect(statRes.bullets.some((b) => b.includes("分类 未分类: 1 条"))).toBe(true);
         });
     });
+
+    describe("IMP-M04: Notion ID path-segment validation against path/query injection", () => {
+        it("rejects query/path/traversal characters in NotionAPI methods and NameResolver", async () => {
+            const { NotionAPI } = require("../src/api");
+            const { NameResolver } = require("../src/ai/NameResolver");
+
+            await expect(NotionAPI.fetchPage("abc?filter=1", "secret_k")).rejects.toThrow("非法 Notion pageId");
+            await expect(NotionAPI.fetchDatabase("../users/me", "secret_k")).rejects.toThrow("非法 Notion databaseId");
+            await expect(NotionAPI.deleteBlock("b1/children", "secret_k")).rejects.toThrow("非法 Notion blockId");
+            await expect(NotionAPI.getUser("u1%2fme", "secret_k")).rejects.toThrow("非法 Notion userId");
+            await expect(NotionAPI.fetchPageMarkdown("p1#frag", "secret_k")).rejects.toThrow("非法 Notion pageId");
+
+            const dbRes = await NameResolver.resolveDatabaseId("db", "../users/me?x=1", "secret_k");
+            expect(dbRes.error).toContain("非法 Notion 数据库 ID");
+            const pageRes = await NameResolver.resolvePageId("pg", "abc?inject=1", "secret_k");
+            expect(pageRes.error).toContain("非法 Notion 页面 ID");
+        });
+    });
 });

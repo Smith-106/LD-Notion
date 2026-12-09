@@ -284,10 +284,20 @@ const NotionAPI = {
         }
     },
 
+    // IMP-M04: Notion 路径段 ID 严格校验，阻止 /、?、..、#、% 及空白字符造成路径穿越或查询参数注入
+    _validatePathId: (id, label = "ID") => {
+        const s = String(id ?? "").trim();
+        if (!s || !/^[A-Za-z0-9_-]{1,128}$/.test(s)) {
+            throw new Error(`非法 Notion ${label}: 禁止包含路径或查询注入字符`);
+        }
+        return s;
+    },
+
     // 验证 API Key 和 Database
     validateConfig: async (apiKey, databaseId) => {
         try {
-            await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
+            const safeDbId = NotionAPI._validatePathId(databaseId, "databaseId");
+            await NotionAPI.request("GET", `/databases/${safeDbId}`, null, apiKey);
             return { valid: true };
         } catch (error) {
             return { valid: false, error: error.message };
@@ -297,7 +307,8 @@ const NotionAPI = {
     // 统一数据库属性初始化核心：原型污染防护 + 属性类型冲突校验 + OperationGuard 守卫 + 认证终态透传
     _ensureDatabaseProperties: async (databaseId, apiKey, requiredProperties, options = {}) => {
         try {
-            const database = await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
+            const safeDbId = NotionAPI._validatePathId(databaseId, "databaseId");
+            const database = await NotionAPI.request("GET", `/databases/${safeDbId}`, null, apiKey);
             const existingProps = (database && database.properties) || {};
             const propsToAdd = Object.create(null);
             const propsToUpdate = Object.create(null);
@@ -372,7 +383,7 @@ const NotionAPI = {
                 };
             }
 
-            await NotionAPI.request("PATCH", `/databases/${databaseId}`, {
+            await NotionAPI.request("PATCH", `/databases/${safeDbId}`, {
                 properties: allChanges,
             }, apiKey);
 
@@ -492,9 +503,10 @@ const NotionAPI = {
 
     // 追加 blocks
     appendBlocks: async (pageId, blocks, apiKey) => {
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
         // wave6 共识(qwen): 仅按顶层 100 切分同样遗漏嵌套 1000 总上限 —— 与 appendBlockChildren 同口径
         for (const chunk of chunkBlocksByNotionLimits(blocks)) {
-            await NotionAPI.request("PATCH", `/blocks/${pageId}/children`, { children: chunk }, apiKey);
+            await NotionAPI.request("PATCH", `/blocks/${safePageId}/children`, { children: chunk }, apiKey);
             await Utils.sleep(300); // 避免速率限制
         }
     },
@@ -515,25 +527,29 @@ const NotionAPI = {
 
     // 获取页面信息
     fetchPage: async (pageId, apiKey) => {
-        return await NotionAPI.request("GET", `/pages/${pageId}`, null, apiKey);
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
+        return await NotionAPI.request("GET", `/pages/${safePageId}`, null, apiKey);
     },
 
     // 获取单个块信息
     fetchBlock: async (blockId, apiKey) => {
-        return await NotionAPI.request("GET", `/blocks/${blockId}`, null, apiKey);
+        const safeBlockId = NotionAPI._validatePathId(blockId, "blockId");
+        return await NotionAPI.request("GET", `/blocks/${safeBlockId}`, null, apiKey);
     },
 
     // 获取块的子块
     fetchBlocks: async (blockId, cursor, apiKey) => {
-        let endpoint = `/blocks/${blockId}/children`;
+        const safeBlockId = NotionAPI._validatePathId(blockId, "blockId");
+        let endpoint = `/blocks/${safeBlockId}/children`;
         if (cursor) endpoint += `?start_cursor=${encodeURIComponent(cursor)}`;
         return await NotionAPI.request("GET", endpoint, null, apiKey);
     },
 
     // 追加子块，支持末尾/开头/某个块之后插入
     appendBlockChildren: async (blockId, children, apiKey, options = {}) => {
+        const safeBlockId = NotionAPI._validatePathId(blockId, "blockId");
         const safeChildren = Array.isArray(children) ? children : [];
-        const endpoint = `/blocks/${blockId}/children`;
+        const endpoint = `/blocks/${safeBlockId}/children`;
 
         // 空数组不再发请求: children: [] 会被 Notion 400, 属无效调用。
         if (safeChildren.length === 0) return null;
@@ -559,16 +575,19 @@ const NotionAPI = {
 
     // 获取数据库信息
     fetchDatabase: async (databaseId, apiKey) => {
-        return await NotionAPI.request("GET", `/databases/${databaseId}`, null, apiKey);
+        const safeDbId = NotionAPI._validatePathId(databaseId, "databaseId");
+        return await NotionAPI.request("GET", `/databases/${safeDbId}`, null, apiKey);
     },
 
     // 更新数据库 Schema（添加/修改属性）
     updateDatabase: async (databaseId, properties, apiKey) => {
-        return await NotionAPI.request("PATCH", `/databases/${databaseId}`, { properties }, apiKey);
+        const safeDbId = NotionAPI._validatePathId(databaseId, "databaseId");
+        return await NotionAPI.request("PATCH", `/databases/${safeDbId}`, { properties }, apiKey);
     },
 
     // 查询数据库
     queryDatabase: async (databaseId, filter, sorts, cursor, apiKey, pageSize) => {
+        const safeDbId = NotionAPI._validatePathId(databaseId, "databaseId");
         const data = {};
         let normalizedCursor = cursor;
         let normalizedPageSize = pageSize;
@@ -587,7 +606,7 @@ const NotionAPI = {
             data.page_size = Math.min(safePageSize, 100);
         }
 
-        return await NotionAPI.request("POST", `/databases/${databaseId}/query`, data, apiKey);
+        return await NotionAPI.request("POST", `/databases/${safeDbId}/query`, data, apiKey);
     },
 
     // 20260914 & IMP-H13: 目标库「链接」属性实际内容索引(分页) —— 自动导入与剪藏对账用(ground truth)。
@@ -631,17 +650,20 @@ const NotionAPI = {
 
     // 更新页面属性
     updatePage: async (pageId, properties, apiKey) => {
-        return await NotionAPI.request("PATCH", `/pages/${pageId}`, { properties }, apiKey);
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
+        return await NotionAPI.request("PATCH", `/pages/${safePageId}`, { properties }, apiKey);
     },
 
     // 更新页面元数据（icon / cover / lock / trash 等）
     updatePageMeta: async (pageId, payload, apiKey) => {
-        return await NotionAPI.request("PATCH", `/pages/${pageId}`, payload, apiKey);
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
+        return await NotionAPI.request("PATCH", `/pages/${safePageId}`, payload, apiKey);
     },
 
     // 更新块内容
     updateBlock: async (blockId, blockData, apiKey) => {
-        return await NotionAPI.request("PATCH", `/blocks/${blockId}`, blockData, apiKey);
+        const safeBlockId = NotionAPI._validatePathId(blockId, "blockId");
+        return await NotionAPI.request("PATCH", `/blocks/${safeBlockId}`, blockData, apiKey);
     },
 
     // ========== 高级操作 (ADVANCED) ==========
@@ -788,7 +810,8 @@ const NotionAPI = {
     // 验证页面 ID 是否有效
     validatePage: async (pageId, apiKey) => {
         try {
-            await NotionAPI.request("GET", `/pages/${pageId}`, null, apiKey);
+            const safePageId = NotionAPI._validatePathId(pageId, "pageId");
+            await NotionAPI.request("GET", `/pages/${safePageId}`, null, apiKey);
             return { valid: true };
         } catch (error) {
             return { valid: false, error: error.message };
@@ -823,17 +846,20 @@ const NotionAPI = {
 
     // 软删除页面 (归档)
     deletePage: async (pageId, apiKey) => {
-        return await NotionAPI.request("PATCH", `/pages/${pageId}`, { archived: true }, apiKey);
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
+        return await NotionAPI.request("PATCH", `/pages/${safePageId}`, { archived: true }, apiKey);
     },
 
     // 恢复页面 (取消归档)
     restorePage: async (pageId, apiKey) => {
-        return await NotionAPI.request("PATCH", `/pages/${pageId}`, { archived: false }, apiKey);
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
+        return await NotionAPI.request("PATCH", `/pages/${safePageId}`, { archived: false }, apiKey);
     },
 
     // 删除块
     deleteBlock: async (blockId, apiKey) => {
-        return await NotionAPI.request("DELETE", `/blocks/${blockId}`, null, apiKey);
+        const safeBlockId = NotionAPI._validatePathId(blockId, "blockId");
+        return await NotionAPI.request("DELETE", `/blocks/${safeBlockId}`, null, apiKey);
     },
 
     // ========== 用户管理 (ADMIN) ==========
@@ -852,7 +878,8 @@ const NotionAPI = {
 
     // 获取特定用户信息
     getUser: async (userId, apiKey) => {
-        return await NotionAPI.request("GET", `/users/${userId}`, null, apiKey);
+        const safeUserId = NotionAPI._validatePathId(userId, "userId");
+        return await NotionAPI.request("GET", `/users/${safeUserId}`, null, apiKey);
     },
 
     // ========== 评论 (COMMENT) ==========
@@ -860,10 +887,11 @@ const NotionAPI = {
     // 获取单条评论
     getComment: async (commentId, apiKey) => {
         if (!commentId) throw new Error("commentId 不能为空");
+        const safeCommentId = NotionAPI._validatePathId(commentId, "commentId");
 
         return await NotionAPI.request(
             "GET",
-            `/comments/${commentId}`,
+            `/comments/${safeCommentId}`,
             null,
             apiKey,
             3,
@@ -945,10 +973,11 @@ const NotionAPI = {
     // 获取页面 Markdown 内容
     fetchPageMarkdown: async (pageId, apiKey) => {
         if (!pageId) throw new Error("pageId 不能为空");
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
 
         return await NotionAPI.request(
             "GET",
-            `/pages/${pageId}/markdown`,
+            `/pages/${safePageId}/markdown`,
             null,
             apiKey,
             3,
@@ -959,11 +988,12 @@ const NotionAPI = {
     // 直接调用页面 Markdown 更新接口
     updatePageMarkdown: async (pageId, payload, apiKey) => {
         if (!pageId) throw new Error("pageId 不能为空");
+        const safePageId = NotionAPI._validatePathId(pageId, "pageId");
         if (!payload || typeof payload !== "object") throw new Error("payload 必须为对象");
 
         return await NotionAPI.request(
             "PATCH",
-            `/pages/${pageId}/markdown`,
+            `/pages/${safePageId}/markdown`,
             payload,
             apiKey,
             3,
