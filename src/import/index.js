@@ -297,6 +297,7 @@ AutoImporter.run = async () => {
         const concurrency = settings.concurrency || 1;
         let success = 0;
         let failed = 0;
+        const failedErrors = [];
         let autoImportAborted = false; // 认证终态中止标记(v3.14.5)
         const successfulBookmarks = [];
         // 显式任务队列 shift（项目并发安全锁定约束：不可用共享 nextIndex++）。
@@ -329,13 +330,19 @@ AutoImporter.run = async () => {
                 } catch (error) {
                     console.error(`[LD-Notion] 自动导入失败: ${title}`, error);
                     failed++;
+                    if (failedErrors.length < 20) {
+                        failedErrors.push(String(error?.message || error));
+                    }
                     // 认证终态 fail-fast(v3.14.5):token 无效时中止批次,
                     // 剩余项留待下次自动同步重试(不逐项重复注定失败的 401)
                     // v3.14.6 (AUD-ARCH-09/CC-02/X-03): 不再 unshift 毒项回插队列 ——
                     // 并发 worker 会立即重新消费同一毒项反复 401; 该项因未落账自然留待下轮
                     if (Exporter.isAuthTerminalError && Exporter.isAuthTerminalError(error)) {
-                        // v3.14.13 (三模型共识): 透传 authCode 供状态栏分支文案
-                        autoImportAborted = { authCode: error.authCode || "unauthorized" };
+                        // v3.14.13 (三模型共识): 透传 authCode 与原始原因供状态栏与返回错误契约使用
+                        autoImportAborted = {
+                            authCode: error.authCode || "unauthorized",
+                            message: error?.message || "认证失败，已中止本次自动导入（请检查 Notion API Key / OAuth 授权）",
+                        };
                         break;
                     }
                 }
@@ -363,7 +370,9 @@ AutoImporter.run = async () => {
         const statePatch = {
             lastAttemptAt: attemptAt,
             lastOutcome: autoImportAborted ? "error" : (failed > 0 ? "partial" : "success"),
-            lastError: autoImportAborted ? "认证失败，已中止本次自动导入（请检查 Notion API Key / OAuth 授权）" : "",
+            lastError: autoImportAborted
+                ? String(autoImportAborted.message || "认证失败，已中止本次自动导入（请检查 Notion API Key / OAuth 授权）")
+                : (failed > 0 ? (failedErrors[0] || `部分失败 (${failed} 项)`) : ""),
             lastStats: {
                 scanned: bookmarks.length,
                 pending: newBookmarks.length,
@@ -405,13 +414,14 @@ AutoImporter.run = async () => {
                 timeout: 5000,
             });
         }
-        // odyssey-debug 20260913: errors 契约对齐(debug-notes-017) — 认证中止不再被吞
+        // odyssey-debug 20260913: errors 契约对齐(debug-notes-017) — 认证中止与单项失败均不再被吞
         return {
             importedCount: success,
             failedCount: failed,
+            isAuthTerminal: Boolean(autoImportAborted),
             errors: autoImportAborted
                 ? [String(autoImportAborted?.message || "认证失败，已中止自动导入（请检查 Notion API Key / OAuth 授权）")]
-                : [],
+                : failedErrors,
         };
     } catch (error) {
         console.error("[LD-Notion] 自动导入出错:", error);
@@ -423,7 +433,12 @@ AutoImporter.run = async () => {
         });
         AutoImporter.updateStatus(`❌ 自动导入出错: ${error.message}`);
         // odyssey-debug 20260913: 吞错面收敛 — catch 后正常返回致调用方误判成功, 经 errors 上抛
-        return { importedCount: 0, failedCount: 0, errors: [error?.message || String(error)] };
+        return {
+            importedCount: 0,
+            failedCount: 0,
+            isAuthTerminal: Boolean(error?.isAuthTerminal === true || (Exporter.isAuthTerminalError && Exporter.isAuthTerminalError(error))),
+            errors: [error?.message || String(error)],
+        };
     } finally {
         clearInterval(renewTimer);
         SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);

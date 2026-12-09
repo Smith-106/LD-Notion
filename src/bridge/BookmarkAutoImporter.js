@@ -426,6 +426,7 @@ BookmarkAutoImporter.run = async () => {
         let archived = 0;
         let unchanged = 0;
         let failed = 0;
+        const failedErrors = [];
         // v3.14.17 (P0-4): 权限不足跳过独立计数——与 failed 区分,聚合提示而非静默丢弃
         let deniedCount = 0;
 
@@ -605,6 +606,9 @@ BookmarkAutoImporter.run = async () => {
                 BookmarkAutoImporter._auditAutoSync(auditOp, "failed",
                     { bookmarkId, itemName: bookmark.title || bookmark.url, reason: String(error?.message || error) });
                 failed++;
+                if (failedErrors.length < 20) {
+                    failedErrors.push(String(error?.message || error));
+                }
                 if (snapshotEntry) {
                     nextSnapshot[bookmarkId] = snapshotEntry;
                 }
@@ -701,6 +705,9 @@ BookmarkAutoImporter.run = async () => {
                 BookmarkAutoImporter._auditAutoSync("deletePage", "failed",
                     { pageId: pageMeta?.pageId, bookmarkId, itemName: snapshotEntry?.title || snapshotEntry?.url || bookmarkId, reason: String(error?.message || error) });
                 failed++;
+                if (failedErrors.length < 20) {
+                    failedErrors.push(String(error?.message || error));
+                }
                 nextSnapshot[bookmarkId] = snapshotEntry;
             }
 
@@ -734,7 +741,7 @@ BookmarkAutoImporter.run = async () => {
                 ? Date.now()
                 : (failed === 0 ? Date.now() : previousState.lastSuccessAt || 0),
             lastOutcome: failed > 0 ? "partial" : "success",
-            lastError: "",
+            lastError: failed > 0 ? (failedErrors[0] || `部分失败 (${failed} 项)`) : "",
             lastStats: {
                 created,
                 updated,
@@ -774,7 +781,12 @@ BookmarkAutoImporter.run = async () => {
             });
         }
         // odyssey-debug 20260913: errors 契约对齐(debug-notes-017)
-        return { importedCount: created + updated + archived, failedCount: failed, errors: [] };
+        return {
+            importedCount: created + updated + archived,
+            failedCount: failed,
+            isAuthTerminal: false,
+            errors: failedErrors,
+        };
         } finally {
             // v3.14.6 (DC-004): 结束 batch —— 异常路径也单次 flush
             DedupStore.endBatch("bookmark");
@@ -801,8 +813,14 @@ BookmarkAutoImporter.run = async () => {
             statusText = "❌ 浏览器书签自动同步出错: Notion 拒绝了该 API Key（可能已失效或复制不完整），请重新复制保存或重新 OAuth 授权";
         }
         BookmarkAutoImporter.updateStatus(statusText);
-        // odyssey-debug 20260913: 吞错面收敛 — 经 errors 上抛供按钮红显
-        return { importedCount: 0, failedCount: 0, errors: [statusText.replace(/^❌\s*/, "")] };
+        // odyssey-debug 20260913: 吞错面收敛 — 经 errors 上抛供按钮红显，并透传认证终态标记防止调度器无效重试
+        const isAuthTerminal = Boolean(
+            error?.isAuthTerminal === true
+            || authCode === "empty_token"
+            || authCode === "unauthorized"
+            || authCode === "invalid_bearer_token"
+        );
+        return { importedCount: 0, failedCount: 0, isAuthTerminal, errors: [statusText.replace(/^❌\s*/, "")] };
     } finally {
         clearInterval(renewTimer);
         SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease);

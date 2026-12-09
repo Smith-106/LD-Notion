@@ -105,7 +105,7 @@ const SyncScheduler = {
         this._intervals.set(sourceType, intervalMin);
         this._anchors.set(sourceType, Date.now());
 
-        const intervalMs = intervalMin * 60 * 1000;
+        const intervalMs = Math.min(intervalMin * 60 * 1000, 2147483647);
         const runSync = () => {
             // qwen P1 共识: requestIdleCallback 排队到执行之间若发生 stop()/start()(epoch 变化),
             // 已排队回调仍会执行一次完整同步(写 Notion), 绕过「已停止」意图 — 执行前复核 epoch
@@ -220,13 +220,18 @@ const SyncScheduler = {
             if (typeof runner === "function") {
                 const runnerRes = await runner();
                 if (epoch !== (this._epochs.get(sourceType) || 0)) return; // 已停止: 丢弃
+                const isAuthTerminal = Boolean(runnerRes && runnerRes.isAuthTerminal === true);
                 const hasRunnerError = Boolean(
                     runnerRes && (
                         runnerRes.error
                         || (Array.isArray(runnerRes.errors) && runnerRes.errors.length > 0)
+                        || Number(runnerRes.failedCount) > 0
                     )
                 );
-                if (hasRunnerError) {
+                if (isAuthTerminal) {
+                    // 认证终态错误无需退避重试，停止当前重试计时待用户重新配置凭证
+                    this._cancelRetry(sourceType);
+                } else if (hasRunnerError) {
                     this._scheduleRetry(sourceType);
                 } else {
                     // qwen P1 共识: 成功后取消已排定的重试定时器, 否则稍后仍会触发一次多余同步

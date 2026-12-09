@@ -741,7 +741,13 @@ const WorkspaceInsight = {
             const syncErrors = [];
             for (const task of tasks) {
                 try {
-                    await task.run();
+                    const res = await task.run();
+                    const resErrors = Array.isArray(res?.errors) ? res.errors.filter(Boolean) : [];
+                    if (resErrors.length > 0) {
+                        syncErrors.push({ source: task.label, error: resErrors.join("; ") });
+                    } else if (Number(res?.failedCount) > 0) {
+                        syncErrors.push({ source: task.label, error: `${res.failedCount} 项同步失败` });
+                    }
                 } catch (error) {
                     syncErrors.push({ source: task.label, error: error.message });
                 }

@@ -137,4 +137,72 @@ describe("odyssey-improve High Reliability fixes", () => {
             expect(DedupStore._batchGet(src)).toBeNull();
         });
     });
+
+    describe("IMP-H07: SyncScheduler 32-bit timer clamp, auth-terminal no-retry, partial-fail retry & runUnifiedSyncNow error surfacing", () => {
+        afterEach(() => {
+            const { SyncScheduler } = require("../src/adapter/SyncScheduler");
+            SyncScheduler.stopAll();
+        });
+
+        it("clamps setInterval delay to 2147483647ms for huge intervalMinutes", () => {
+            const { SyncScheduler } = require("../src/adapter/SyncScheduler");
+            const setIntSpy = vi.spyOn(globalThis, "setInterval").mockReturnValue(12345);
+            vi.spyOn(globalThis, "clearInterval").mockImplementation(() => {});
+
+            SyncScheduler.start("linuxdo", 999999);
+            expect(setIntSpy).toHaveBeenCalledWith(expect.any(Function), 2147483647);
+            SyncScheduler.stop("linuxdo");
+        });
+
+        it("skips retry on isAuthTerminal runner result and retries on failedCount > 0", async () => {
+            const { SyncScheduler } = require("../src/adapter/SyncScheduler");
+            const { AutoImporter } = require("../src/import");
+
+            const retrySpy = vi.spyOn(SyncScheduler, "_scheduleRetry").mockImplementation(() => {});
+            const cancelSpy = vi.spyOn(SyncScheduler, "_cancelRetry").mockImplementation(() => {});
+
+            vi.spyOn(AutoImporter, "run").mockResolvedValueOnce({
+                importedCount: 0,
+                failedCount: 1,
+                isAuthTerminal: true,
+                errors: ["API token is invalid"],
+            });
+            await SyncScheduler._doSyncOnce("linuxdo");
+            expect(retrySpy).not.toHaveBeenCalled();
+            expect(cancelSpy).toHaveBeenCalledWith("linuxdo");
+
+            vi.spyOn(AutoImporter, "run").mockResolvedValueOnce({
+                importedCount: 1,
+                failedCount: 2,
+                isAuthTerminal: false,
+                errors: [],
+            });
+            await SyncScheduler._doSyncOnce("linuxdo");
+            expect(retrySpy).toHaveBeenCalledWith("linuxdo");
+        });
+
+        it("runUnifiedSyncNow merges returned errors/failedCount into syncErrors instead of falsely reporting all success", async () => {
+            const { UI } = require("../src/ui/main-ui");
+            const { Storage } = require("../src/storage");
+            const { CONFIG } = require("../src/config");
+            const { AutoImporter } = require("../src/import");
+
+            vi.spyOn(Storage, "get").mockImplementation((k, d) => {
+                if (k === CONFIG.STORAGE_KEYS.AUTO_IMPORT_ENABLED) return true;
+                if (k === CONFIG.STORAGE_KEYS.BOOKMARK_AUTO_IMPORT_ENABLED) return false;
+                return d;
+            });
+            vi.spyOn(AutoImporter, "run").mockResolvedValueOnce({
+                importedCount: 1,
+                failedCount: 2,
+                errors: ["HTTP 500"],
+            });
+            vi.spyOn(UI, "renderSyncCenterSummary").mockImplementation(() => {});
+            vi.spyOn(UI, "buildUnifiedSyncModel").mockReturnValue({ issueCount: 1 });
+            const statusSpy = vi.spyOn(UI, "showStatus").mockImplementation(() => {});
+
+            await UI.runUnifiedSyncNow();
+            expect(statusSpy).toHaveBeenCalledWith(expect.stringContaining("Linux.do 失败"), "error");
+        });
+    });
 });
