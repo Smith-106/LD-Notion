@@ -94,8 +94,9 @@ const SyncEngine = {
             { dedupSets, watermarks, settings, settingsStamps: SyncStateV2.getSettingsStamps() },
             { deviceId, now: Date.now(), mode, hashUrls: true, stampsOut: nextStamps }
         );
-        // 推送失败也不回滚时间戳: 值未变时下轮仍复用同一时间戳(语义等价)
-        SyncStateV2.setSettingsStamps(nextStamps);
+        // 推送失败也不回滚时间戳: 值未变时下轮仍复用同一时间戳(语义等价);
+        // silent:true 避免在构建本地 payload 期间回流触发 storage:state-committed 推送风暴
+        SyncStateV2.setSettingsStamps(nextStamps, { silent: true });
         SyncSerializer.assertNoBlacklisted(payload);
         return payload;
     },
@@ -651,6 +652,10 @@ const SyncEngine = {
                 const coerce = SyncSerializer._coerceSetting(entry.value, def.kind);
                 if (coerce === undefined) continue;
                 Storage.set(key, coerce);
+            }
+            // 在 _applyingRemote 置回 false 前同步刷盘，避免 queueMicrotask 延后触发 storage:state-committed 绕过回声抑制
+            if (typeof State.forceFlush === "function") {
+                State.forceFlush();
             }
         } finally {
             SyncEngine._applyingRemote = false;

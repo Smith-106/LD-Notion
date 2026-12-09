@@ -195,9 +195,12 @@ const SyncStateV2 = {
         return parsed;
     },
 
-    _save(state) {
+    _save(state, opts = {}) {
         this._cache = state;
         this._dirty = true;
+        if (!opts || opts.silent !== true) {
+            this._emitOnFlush = true;
+        }
         // 使用 queueMicrotask 合并同一事件循环中的多次写入
         // 在测试环境 (无 setTimeout) 中也能正常工作
         if (this._saveTimerId || this._savePending) return;
@@ -218,7 +221,9 @@ const SyncStateV2 = {
         this._saveTimerId = null;
         this._savePending = false;
         if (!this._dirty) return;
+        const shouldEmit = this._emitOnFlush !== false;
         this._dirty = false;
+        this._emitOnFlush = false;
         // 3/3 共识(dsf+glm+qwen): 远端变更已将 _cache 置 null 时不得写出 JSON.stringify(null)
         // ("null" 会清空全部源 watermark/epoch)。
         if (!this._cache) return;
@@ -227,12 +232,15 @@ const SyncStateV2 = {
         } catch (error) {
             // glm P2 共识: 写失败不得静默丢弃待写状态 —— 恢复 _dirty 供下次保存重试
             this._dirty = true;
+            if (shouldEmit) this._emitOnFlush = true;
             console.warn("[LD-Notion] 同步状态写入失败, 已保留待写状态:", error);
             return;
         }
         // F-SYNC-11: storage→event-bus 零依赖边(无订阅者时 emit 静默),多端同步引擎
         // 订阅该事件感知本地状态变更(F1 的 DedupStore emit 在 DedupStore.endBatch 侧)。
-        emit("storage:state-committed", { kind: "watermark" });
+        if (shouldEmit) {
+            emit("storage:state-committed", { kind: "watermark" });
+        }
     },
 
     /**
@@ -320,10 +328,13 @@ const SyncStateV2 = {
         return stamps && typeof stamps === "object" ? stamps : {};
     },
 
-    setSettingsStamps(stamps) {
+    setSettingsStamps(stamps, opts = {}) {
         const state = this._load();
-        state.settingsStamps = stamps && typeof stamps === "object" ? stamps : {};
-        this._save(state);
+        const next = stamps && typeof stamps === "object" ? stamps : {};
+        const prev = state.settingsStamps && typeof state.settingsStamps === "object" ? state.settingsStamps : {};
+        if (JSON.stringify(prev) === JSON.stringify(next)) return;
+        state.settingsStamps = next;
+        this._save(state, opts);
     },
 
     buildWatermark(items = [], getTime, getId) {
