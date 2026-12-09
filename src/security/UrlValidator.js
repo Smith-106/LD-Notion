@@ -181,6 +181,8 @@ const UrlValidator = {
             if ((g0 & 0xff00) === 0xff00) return true;
             return false;
         }
+        // F-08: 单标签内网/容器短名（如 intranet、redis、kubernetes）一律视为非公网目标
+        if (!normalized.includes(".")) return true;
         return false;
     },
 };

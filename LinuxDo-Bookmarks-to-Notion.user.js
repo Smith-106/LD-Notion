@@ -4015,6 +4015,7 @@
             if ((g0 & 65280) === 65280) return true;
             return false;
           }
+          if (!normalized.includes(".")) return true;
           return false;
         }
       };
@@ -9330,40 +9331,258 @@ ${partNumber}\r
           if (data.explanation !== void 0 && typeof data.explanation !== "string") return { ok: false, reason: "AI \u8FD4\u56DE\u7684 explanation \u4E0D\u662F\u5B57\u7B26\u4E32" };
           return { ok: true };
         },
-        // F-26: 净化 AI 生成写入 Notion 的 Markdown（零点击图片外带信标剥离 + 链接/自动链接协议与 SSRF 校验）
-        // 按行状态机跳过围栏代码块（``` / ~~~），保证严格 O(N) 无回溯风险
+        // F-26: 净化 AI 生成写入 Notion 的 Markdown（零点击图片外带信标剥离 + 链接/引用定义/自动链接协议与 SSRF 校验）
+        // 按围栏代码块（``` / ~~~）分段跳过，块内采用单遍栈预计算括号匹配 + 线性扫描（严格 O(N) 无回溯风险），
+        // 阻断嵌套方括号、跨行目标、引用式图片及 !![x](a)(url) 二次拼接复活。
         sanitizeAIMarkdown: (markdown) => {
           if (typeof markdown !== "string" || !markdown) return String(markdown ?? "");
-          const sanitizeLine = (line) => {
-            let out = line.replace(/!\[([^\]]*)\]\(([^)\r\n]*)\)/g, (_, alt) => {
-              const label = String(alt || "").trim();
-              return label ? `[\u56FE\u7247\u5DF2\u8FC7\u6EE4: ${label}]` : "[\u56FE\u7247\u5DF2\u8FC7\u6EE4]";
-            });
-            out = out.replace(/\[([^\]]+)\]\(([^)\r\n]+)\)/g, (full, label, rawTarget) => {
-              const target = String(rawTarget || "").trim();
-              const urlToken = target.startsWith("<") ? (target.match(/^<([^>]+)>/) || [])[1] || "" : target.split(/\s+/)[0];
-              if (!urlToken || !UrlValidator.validatePageExternalUrl(urlToken)) {
-                return label;
+          const sanitizePlainLabel = (raw) => String(raw || "").replace(/[\[\]!]/g, "").replace(/\s+/g, " ").trim();
+          const formatFilteredImage = (rawAlt) => {
+            const label = sanitizePlainLabel(rawAlt);
+            return label ? `\uFF08\u56FE\u7247\u5DF2\u8FC7\u6EE4\uFF1A${label}\uFF09` : "\uFF08\u56FE\u7247\u5DF2\u8FC7\u6EE4\uFF09";
+          };
+          const findCodeSpans = (text) => {
+            const spans = [];
+            let i = 0;
+            while (i < text.length) {
+              if (text[i] === "\\" && i + 1 < text.length) {
+                i += 2;
+                continue;
               }
-              try {
-                const normalized = new URL(urlToken).href;
-                return `[${label}](${normalized})`;
-              } catch {
-                return label;
+              if (text[i] === "`") {
+                let ticks = 1;
+                while (i + ticks < text.length && text[i + ticks] === "`") ticks++;
+                const marker = "`".repeat(ticks);
+                let searchFrom = i + ticks;
+                let closeIdx = -1;
+                while (searchFrom < text.length) {
+                  const hit = text.indexOf(marker, searchFrom);
+                  if (hit === -1) break;
+                  const beforeOk = hit === 0 || text[hit - 1] !== "`";
+                  const afterOk = hit + ticks >= text.length || text[hit + ticks] !== "`";
+                  if (beforeOk && afterOk) {
+                    closeIdx = hit;
+                    break;
+                  }
+                  searchFrom = hit + 1;
+                }
+                if (closeIdx !== -1) {
+                  spans.push([i, closeIdx + ticks]);
+                  i = closeIdx + ticks;
+                  continue;
+                }
+                i += ticks;
+                continue;
               }
-            });
-            out = out.replace(/<([a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]+)>/g, (full, rawUrl) => {
-              if (!UrlValidator.validatePageExternalUrl(rawUrl)) return "[\u94FE\u63A5\u5DF2\u8FC7\u6EE4]";
-              try {
-                return `<${new URL(rawUrl).href}>`;
-              } catch {
-                return "[\u94FE\u63A5\u5DF2\u8FC7\u6EE4]";
+              i++;
+            }
+            return spans;
+          };
+          const extractUrlToken = (rawTarget) => {
+            const target = String(rawTarget || "").trim();
+            if (!target) return "";
+            if (target.startsWith("<")) {
+              const m = target.match(/^<([^>\r\n]+)>/);
+              return m ? m[1].trim() : "";
+            }
+            return target.split(/\s+/)[0] || "";
+          };
+          const normalizeRefKey = (raw) => String(raw || "").trim().replace(/\s+/g, " ").toLowerCase();
+          const sanitizeChunk = (text, imageRefs2, linkRefs2, depth = 0) => {
+            if (!text || depth > 4) return text;
+            const codeSpans = findCodeSpans(text);
+            const codeStartMap = /* @__PURE__ */ new Map();
+            for (const [s, e] of codeSpans) codeStartMap.set(s, e);
+            const bracketMatch = /* @__PURE__ */ new Map();
+            const bracketStack = [];
+            const parenMatch = /* @__PURE__ */ new Map();
+            const parenStack = [];
+            let inAngleInParen = false;
+            for (let i2 = 0; i2 < text.length; ) {
+              const spanEnd = codeStartMap.get(i2);
+              if (spanEnd !== void 0) {
+                i2 = spanEnd;
+                continue;
               }
-            });
+              const ch = text[i2];
+              if (ch === "\\" && i2 + 1 < text.length) {
+                i2 += 2;
+                continue;
+              }
+              if (ch === "\n") inAngleInParen = false;
+              if (ch === "[") {
+                bracketStack.push(i2);
+              } else if (ch === "]" && bracketStack.length > 0) {
+                bracketMatch.set(bracketStack.pop(), i2);
+              } else if (ch === "<" && parenStack.length > 0 && !inAngleInParen) {
+                inAngleInParen = true;
+              } else if (ch === ">" && inAngleInParen) {
+                inAngleInParen = false;
+              } else if (!inAngleInParen) {
+                if (ch === "(") {
+                  parenStack.push(i2);
+                } else if (ch === ")" && parenStack.length > 0) {
+                  parenMatch.set(parenStack.pop(), i2);
+                }
+              }
+              i2++;
+            }
+            let out = "";
+            let i = 0;
+            while (i < text.length) {
+              const spanEnd = codeStartMap.get(i);
+              if (spanEnd !== void 0) {
+                out += text.slice(i, spanEnd);
+                i = spanEnd;
+                continue;
+              }
+              if (text[i] === "\\" && i + 1 < text.length) {
+                out += text.slice(i, i + 2);
+                i += 2;
+                continue;
+              }
+              if (text[i] === "<") {
+                const closeGt = text.indexOf(">", i + 1);
+                if (closeGt !== -1) {
+                  const inner = text.slice(i + 1, closeGt);
+                  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]+$/.test(inner)) {
+                    if (!UrlValidator.validatePageExternalUrl(inner)) {
+                      out += "\uFF08\u94FE\u63A5\u5DF2\u8FC7\u6EE4\uFF09";
+                    } else {
+                      try {
+                        out += `<${new URL(inner).href}>`;
+                      } catch {
+                        out += "\uFF08\u94FE\u63A5\u5DF2\u8FC7\u6EE4\uFF09";
+                      }
+                    }
+                    i = closeGt + 1;
+                    continue;
+                  }
+                }
+              }
+              const isImage = text[i] === "!" && text[i + 1] === "[";
+              const openBracket = isImage ? i + 1 : text[i] === "[" ? i : -1;
+              if (openBracket !== -1 && bracketMatch.has(openBracket)) {
+                const closeBracket = bracketMatch.get(openBracket);
+                const innerLabel = text.slice(openBracket + 1, closeBracket);
+                const afterIdx = closeBracket + 1;
+                if (afterIdx < text.length && text[afterIdx] === "(" && parenMatch.has(afterIdx)) {
+                  const closeParen = parenMatch.get(afterIdx);
+                  if (isImage) {
+                    out += formatFilteredImage(innerLabel);
+                    i = closeParen + 1;
+                    continue;
+                  }
+                  const rawTarget = text.slice(afterIdx + 1, closeParen);
+                  const urlToken = extractUrlToken(rawTarget);
+                  const cleanLabel = sanitizeChunk(innerLabel, imageRefs2, linkRefs2, depth + 1);
+                  if (!urlToken || !UrlValidator.validatePageExternalUrl(urlToken)) {
+                    out += cleanLabel;
+                  } else {
+                    try {
+                      const normalized = new URL(urlToken).href;
+                      if (out.endsWith("!") && !out.endsWith("\\!")) {
+                        out = out.slice(0, -1) + "\\!";
+                      }
+                      out += `[${cleanLabel}](${normalized})`;
+                    } catch {
+                      out += cleanLabel;
+                    }
+                  }
+                  i = closeParen + 1;
+                  continue;
+                }
+                if (isImage) {
+                  let refEnd = closeBracket;
+                  let refKey = normalizeRefKey(innerLabel);
+                  if (afterIdx < text.length && text[afterIdx] === "[" && bracketMatch.has(afterIdx)) {
+                    const refClose = bracketMatch.get(afterIdx);
+                    const explicitRef = text.slice(afterIdx + 1, refClose);
+                    if (explicitRef.trim()) refKey = normalizeRefKey(explicitRef);
+                    refEnd = refClose;
+                  }
+                  if (refKey) imageRefs2.add(refKey);
+                  out += formatFilteredImage(innerLabel);
+                  i = refEnd + 1;
+                  continue;
+                }
+                if (afterIdx < text.length && text[afterIdx] === "[" && bracketMatch.has(afterIdx)) {
+                  const refClose = bracketMatch.get(afterIdx);
+                  const explicitRef = text.slice(afterIdx + 1, refClose);
+                  const refKey = normalizeRefKey(explicitRef.trim() ? explicitRef : innerLabel);
+                  if (refKey && refKey.length <= 120) linkRefs2.add(refKey);
+                } else if (afterIdx < text.length && text[afterIdx] !== ":") {
+                  const refKey = normalizeRefKey(innerLabel);
+                  if (refKey && refKey.length <= 120) linkRefs2.add(refKey);
+                }
+              } else if (isImage) {
+                out += "\\![";
+                i += 2;
+                continue;
+              }
+              out += text[i];
+              i++;
+            }
             return out;
           };
+          const sanitizeRefDefinitions = (chunk, imageRefs2, linkRefs2) => {
+            const chunkLines = chunk.split("\n");
+            const outLines = [];
+            for (let i = 0; i < chunkLines.length; i++) {
+              const line = chunkLines[i];
+              const defHead = line.match(/^(\s{0,3})\[([^\]]+)\]:[ \t]*(.*)$/);
+              if (defHead) {
+                const indent = defHead[1];
+                const refId = defHead[2];
+                const refKey = normalizeRefKey(refId);
+                let rest = defHead[3].trim();
+                let consumedNext = false;
+                if (!rest && i + 1 < chunkLines.length) {
+                  const nextTrimmed = chunkLines[i + 1].trim();
+                  if (nextTrimmed && !/^\[[^\]]+\]:/.test(nextTrimmed)) {
+                    rest = nextTrimmed;
+                    consumedNext = true;
+                  }
+                }
+                if (rest) {
+                  const urlToken = extractUrlToken(rest);
+                  if (imageRefs2.has(refKey) && !linkRefs2.has(refKey)) {
+                    outLines.push(`${indent}\uFF08\u56FE\u7247\u5F15\u7528\u5B9A\u4E49\u5DF2\u8FC7\u6EE4\uFF09`);
+                    if (consumedNext) i++;
+                    continue;
+                  }
+                  if (!urlToken || !UrlValidator.validatePageExternalUrl(urlToken)) {
+                    outLines.push(`${indent}\uFF08\u94FE\u63A5\u5B9A\u4E49\u5DF2\u8FC7\u6EE4\uFF09`);
+                    if (consumedNext) i++;
+                    continue;
+                  }
+                  try {
+                    const normalized = new URL(urlToken).href;
+                    outLines.push(`${indent}[${refId}]: ${normalized}`);
+                    if (consumedNext) i++;
+                    continue;
+                  } catch {
+                    outLines.push(`${indent}\uFF08\u94FE\u63A5\u5B9A\u4E49\u5DF2\u8FC7\u6EE4\uFF09`);
+                    if (consumedNext) i++;
+                    continue;
+                  }
+                }
+              }
+              outLines.push(line);
+            }
+            return outLines.join("\n");
+          };
           const lines = markdown.split("\n");
+          const segments = [];
           let fence = null;
+          let curLines = [];
+          let curIsFence = false;
+          const flushSegment = () => {
+            if (curLines.length > 0) {
+              segments.push({ isFence: curIsFence, text: curLines.join("\n") });
+              curLines = [];
+            }
+          };
           for (let i = 0; i < lines.length; i++) {
             const trimmed = lines[i].trimStart();
             const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
@@ -9371,17 +9590,26 @@ ${partNumber}\r
               const ch = fenceMatch[1][0];
               const len = fenceMatch[1].length;
               if (!fence) {
+                flushSegment();
                 fence = { ch, len };
+                curIsFence = true;
+                curLines.push(lines[i]);
+                continue;
               } else if (fence.ch === ch && len >= fence.len && trimmed.slice(len).trim() === "") {
+                curLines.push(lines[i]);
+                flushSegment();
                 fence = null;
+                curIsFence = false;
+                continue;
               }
-              continue;
             }
-            if (!fence) {
-              lines[i] = sanitizeLine(lines[i]);
-            }
+            curLines.push(lines[i]);
           }
-          return lines.join("\n");
+          flushSegment();
+          const imageRefs = /* @__PURE__ */ new Set();
+          const linkRefs = /* @__PURE__ */ new Set();
+          const pass1 = segments.map((seg) => seg.isFence ? seg : { isFence: false, text: sanitizeChunk(seg.text, imageRefs, linkRefs, 0) });
+          return pass1.map((seg) => seg.isFence ? seg.text : sanitizeRefDefinitions(seg.text, imageRefs, linkRefs)).join("\n");
         },
         sanitizeEditUpdates: (updates) => {
           if (!Array.isArray(updates)) return [];
@@ -23608,12 +23836,12 @@ ${safeBody}
       };
       var ChatUI2 = {
         _root: null,
-        // F-10: 优先在已挂载面板容器内查询，消除文档级 document.querySelector("#ldb-chat-*") DOM 遮蔽面
+        // F-10: 面板挂载后严格限定在面板根容器内查询，消除文档级 document.querySelector("#ldb-chat-*") DOM 遮蔽面；
+        // 仅在无已挂载容器（如纯单测环境）时回退 document.querySelector
         _q: (selector) => {
           const root = ChatUI2._root;
           if (root && root.isConnected !== false && typeof root.querySelector === "function") {
-            const scoped = root.querySelector(selector);
-            if (scoped) return scoped;
+            return root.querySelector(selector);
           }
           return typeof document !== "undefined" && typeof document.querySelector === "function" ? document.querySelector(selector) : null;
         },
@@ -23788,11 +24016,15 @@ ${safeBody}
             };
           }
         },
-        // 初始化（支持传入面板根容器 root 防止文档级 DOM 遮蔽）
-        init: (root) => {
+        // 绑定面板根容器（F-10: 供 MainUI / NotionSiteUI 显式限定 DOM 查询范围）
+        setRoot: (root) => {
           if (root && typeof root.querySelector === "function") {
             ChatUI2._root = root;
           }
+        },
+        // 初始化（支持传入面板根容器 root 防止文档级 DOM 遮蔽）
+        init: (root) => {
+          ChatUI2.setRoot(root);
           ChatState2().load();
           ChatUI2.renderMessages();
           ChatUI2.bindEvents();
@@ -24234,6 +24466,7 @@ ${safeBody}
             minWidth: 300,
             minHeight: 250
           });
+          ChatUI2.setRoot(NotionSiteUI2.panel);
           ChatState2.load();
           ChatUI2.renderMessages();
           ChatUI2.bindEvents();

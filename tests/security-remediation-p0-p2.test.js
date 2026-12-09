@@ -5,6 +5,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
 const { CONFIG } = require("../src/config");
+const { Storage } = require("../src/storage");
 const { CredentialVault, NotionOAuth } = require("../src/auth");
 const { NotionAPI, SiteDetector } = require("../src/api");
 const { DomSpec } = require("../src/api/DomSpec");
@@ -14,6 +15,8 @@ const { GuardedWrite } = require("../src/security/guarded-write");
 const { AIService } = require("../src/ai/ai-service");
 const { AISchema } = require("../src/ai/schema");
 const { handleCompound } = require("../src/ai/handlers/pageCrud");
+const { ChatUI } = require("../src/ui/ai-chat-ui");
+const { buildBackgroundScript } = require("../scripts/extension/extension-surfaces");
 const { GenericExporter, PageFileExporter } = require("../src/export");
 const { LinuxDoAPI, ZhihuAPI } = require("../src/extract");
 const { BookmarkExporter } = require("../src/bridge/BookmarkExporter");
@@ -101,6 +104,21 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
             const mainSrc = fs.readFileSync(path.join(ROOT, "src/main.js"), "utf8");
             expect(mainSrc).toContain("__LD_NOTION_HANDLE_POPUP_ACTION__");
             expect(mainSrc).not.toContain('window.addEventListener("ld-notion-popup-action"');
+
+            // 独立复审回归：尾点主机名不绕过 F-06 重定向阻断，fc*/fd* 公网域名不误判为内网 IPv6
+            const bgCode = buildBackgroundScript();
+            const chromeStub = { runtime: { id: "ext-test", onMessage: { addListener: () => {} } } };
+            const helpers = new Function("chrome", `${bgCode}\nreturn { isLocalUrl, isNoRedirectHost, isUrlAllowed };`)(chromeStub);
+            expect(helpers.isUrlAllowed("https://evil.s3.amazonaws.com./x")).toBe(false);
+            expect(helpers.isUrlAllowed("http://localhost.:27123/vault/a")).toBe(false);
+            expect(helpers.isNoRedirectHost("https://evil.s3.amazonaws.com./x")).toBe(true);
+            expect(helpers.isNoRedirectHost("http://localhost.:27123/vault/a")).toBe(true);
+            expect(helpers.isLocalUrl("http://localhost.:27123/vault/a")).toBe(true);
+            expect(helpers.isLocalUrl("https://fcdn.zhihu.com/img.png")).toBe(false);
+            expect(helpers.isLocalUrl("https://fd.linux.do/t/1")).toBe(false);
+            expect(helpers.isLocalUrl("http://[fc00::1]/")).toBe(true);
+            expect(helpers.isLocalUrl("http://[fe80::1]/")).toBe(true);
+            expect(helpers.isLocalUrl("http://[::ffff:127.0.0.1]/")).toBe(true);
         });
     });
 
@@ -150,6 +168,8 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
                 "http://instance-data/latest/",
                 "http://printer.local/",
                 "http://db.internal/",
+                "http://intranet/admin",
+                "http://redis:6379/",
                 "http://app.localtest.me/",
                 "http://app.lvh.me/",
                 "http://localhost../admin",
@@ -176,14 +196,54 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
             expect(UrlValidator.validateObsidianUrl("http://127.0.0.1:27123")).toBe(true);
         });
 
-        it("DomSpec.safeUrl 拦截 authority 反斜杠解析器差异，AIService 缓存指纹不泄露原 baseUrl", () => {
+        it("DomSpec.safeUrl 拦截 authority 反斜杠解析器差异，AIService 缓存指纹不泄露原 baseUrl 且随 baseUrl 变化", () => {
             expect(DomSpec.safeUrl("https://evil.com\\@example.com/path")).toBe("");
             expect(DomSpec.safeUrl("https://example.com/dir\\file")).toBe("https://example.com/dir\\file");
 
-            const fp = AIService.getModelsCacheFingerprint("openai", "sk-test-secret-1234567890", "https://private-proxy.example.net/secret-path");
-            expect(fp).not.toContain("private-proxy.example.net");
-            expect(fp).not.toContain("secret-path");
-            expect(fp).not.toContain("sk-test");
+            const prevService = Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, "");
+            const prevKey = Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, "");
+            const prevBase = Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, "");
+            try {
+                Storage.set(CONFIG.STORAGE_KEYS.AI_SERVICE, "openai");
+                Storage.set(CONFIG.STORAGE_KEYS.AI_API_KEY, "sk-test-secret-1234567890");
+                Storage.set(CONFIG.STORAGE_KEYS.AI_BASE_URL, "https://private-proxy.example.net/secret-path");
+                const fp1 = AIService.getModelsCacheFingerprint();
+                expect(fp1).not.toContain("private-proxy.example.net");
+                expect(fp1).not.toContain("secret-path");
+                expect(fp1).not.toContain("sk-test");
+
+                Storage.set(CONFIG.STORAGE_KEYS.AI_BASE_URL, "https://other-proxy.example.net/v1");
+                const fp2 = AIService.getModelsCacheFingerprint();
+                expect(fp2).not.toBe(fp1);
+            } finally {
+                Storage.set(CONFIG.STORAGE_KEYS.AI_SERVICE, prevService);
+                Storage.set(CONFIG.STORAGE_KEYS.AI_API_KEY, prevKey);
+                Storage.set(CONFIG.STORAGE_KEYS.AI_BASE_URL, prevBase);
+            }
+        });
+
+        it("NotionSiteUI 绑定 ChatUI._root 且 ChatUI._q 在面板已挂载时不回退文档级 DOM 查询 (F-10)", () => {
+            const notionUiSrc = fs.readFileSync(path.join(ROOT, "src/ui/notion-site-ui.js"), "utf8");
+            expect(notionUiSrc).toContain("ChatUI.setRoot(NotionSiteUI.panel)");
+
+            const origRoot = ChatUI._root;
+            const origDoc = globalThis.document;
+            try {
+                const panelNode = { id: "panel-input" };
+                const hostSpoof = { id: "spoofed-by-host" };
+                ChatUI._root = {
+                    isConnected: true,
+                    querySelector: (sel) => (sel === "#ldb-chat-input" ? panelNode : null),
+                };
+                globalThis.document = {
+                    querySelector: () => hostSpoof,
+                };
+                expect(ChatUI._q("#ldb-chat-input")).toBe(panelNode);
+                expect(ChatUI._q("#ldb-chat-missing")).toBeNull();
+            } finally {
+                ChatUI._root = origRoot;
+                globalThis.document = origDoc;
+            }
         });
 
         it("OperationGuard 危险操作含 replacePageMarkdown 且阻断原型链键，AISchema 阻断数组原型绕过/Markdown 外泄/嵌套 compound", async () => {
@@ -196,17 +256,32 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
             expect(AISchema.validatePropertyName({ toString: () => "title" })).toBe("");
             expect(AISchema.validatePropertyName("分类")).toBe("分类");
 
-            // F-26: sanitizeAIMarkdown 剥离外部图片外泄与危险链接，保留围栏代码块
+            // F-26: sanitizeAIMarkdown 剥离外部图片外泄与危险链接，阻断二次拼接复活/嵌套方括号/引用式/跨行图片，保留围栏代码块
             const md = [
                 "正常段落 ![leak](https://attacker.example/exfil?d=1) [bad](javascript:alert(1)) [ssrf](http://169.254.169.254/latest)",
+                "二次拼接 !![x](a)(https://attacker.example/revive?s=1)",
+                "嵌套方括号 ![[x]](https://attacker.example/nested?s=1)",
+                "链接套图 [![img](https://attacker.example/inlink?s=1)](https://example.com/ok)",
+                "跨行图片 ![multi](\nhttps://attacker.example/multiline?s=1)",
+                "引用图片 ![refimg][r1]",
+                "[r1]: https://attacker.example/ref?s=1",
+                "合法带括号链接 [Wiki](https://en.wikipedia.org/wiki/Foo_(bar))",
                 "```md",
                 "![code-sample](https://example.com/img.png)",
                 "```",
             ].join("\n");
             const clean = AISchema.sanitizeAIMarkdown(md);
-            expect(clean).not.toContain("https://attacker.example/exfil");
-            expect(clean).not.toContain("javascript:alert(1)");
-            expect(clean).not.toContain("169.254.169.254");
+            const outsideFence = clean.split("```md")[0];
+            expect(outsideFence).not.toContain("https://attacker.example/exfil");
+            expect(outsideFence).not.toContain("https://attacker.example/nested");
+            expect(outsideFence).not.toContain("https://attacker.example/inlink");
+            expect(outsideFence).not.toContain("https://attacker.example/multiline");
+            expect(outsideFence).not.toContain("https://attacker.example/ref");
+            expect(outsideFence).not.toMatch(/(?<!\\)!\[[^\]]*\]\(/);
+            expect(outsideFence).not.toContain("javascript:alert(1)");
+            expect(outsideFence).not.toContain("169.254.169.254");
+            expect(outsideFence).toContain("(https://example.com/ok)");
+            expect(outsideFence).toContain("[Wiki](https://en.wikipedia.org/wiki/Foo_(bar))");
             expect(clean).toContain("![code-sample](https://example.com/img.png)");
 
             // F-27: validateAgentPlanSchema 与 handleCompound 阻断嵌套 compound/agent_task 与非法步骤
@@ -320,6 +395,9 @@ describe("P0–P2 安全审计专项回归测试套件", () => {
 
             expect(SyncSerializer._coerceSetting(99999, "number", SyncSerializer.WHITELIST.settings.ldb_agent_max_iterations)).toBeUndefined();
             expect(SyncSerializer._coerceSetting(10, "number", SyncSerializer.WHITELIST.settings.ldb_agent_max_iterations)).toBe(10);
+            expect(SyncSerializer._coerceSetting(0, "number", SyncSerializer.WHITELIST.settings.ldb_workspace_max_pages)).toBe(0);
+            expect(SyncSerializer._coerceSetting(-1, "number", SyncSerializer.WHITELIST.settings.ldb_workspace_max_pages)).toBeUndefined();
+            expect(SyncSerializer._coerceSetting(9999, "number", SyncSerializer.WHITELIST.settings.ldb_workspace_max_pages)).toBeUndefined();
 
             SyncEngine.init({
                 Storage: require("../src/storage").Storage,

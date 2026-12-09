@@ -56,12 +56,12 @@ const AIWelcomeUI = {
 const ChatUI = {
     _root: null,
 
-    // F-10: 优先在已挂载面板容器内查询，消除文档级 document.querySelector("#ldb-chat-*") DOM 遮蔽面
+    // F-10: 面板挂载后严格限定在面板根容器内查询，消除文档级 document.querySelector("#ldb-chat-*") DOM 遮蔽面；
+    // 仅在无已挂载容器（如纯单测环境）时回退 document.querySelector
     _q: (selector) => {
         const root = ChatUI._root;
         if (root && root.isConnected !== false && typeof root.querySelector === "function") {
-            const scoped = root.querySelector(selector);
-            if (scoped) return scoped;
+            return root.querySelector(selector);
         }
         return typeof document !== "undefined" && typeof document.querySelector === "function"
             ? document.querySelector(selector)
@@ -290,11 +290,16 @@ const ChatUI = {
         }
     },
 
-    // 初始化（支持传入面板根容器 root 防止文档级 DOM 遮蔽）
-    init: (root) => {
+    // 绑定面板根容器（F-10: 供 MainUI / NotionSiteUI 显式限定 DOM 查询范围）
+    setRoot: (root) => {
         if (root && typeof root.querySelector === "function") {
             ChatUI._root = root;
         }
+    },
+
+    // 初始化（支持传入面板根容器 root 防止文档级 DOM 遮蔽）
+    init: (root) => {
+        ChatUI.setRoot(root);
         ChatState().load();
         ChatUI.renderMessages();
         ChatUI.bindEvents();

@@ -18,12 +18,17 @@ const ALLOWED_HOSTS = [
 
 function isLocalUrl(url) {
     try {
-        const host = new URL(url).hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+        const host = new URL(url).hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.+$/, "");
+        if (!host) return true;
         if (host === "localhost" || host === "::1" || host === "0.0.0.0" || host.endsWith(".localhost")) return true;
         if (/^127\\./.test(host) || /^10\\./.test(host) || /^192\\.168\\./.test(host) || /^169\\.254\\./.test(host)) return true;
         const m172 = /^172\\.(\\d+)\\./.exec(host);
         if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
-        if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return true;
+        if (host.includes(":")) {
+            if (host === "::" || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host) || host.startsWith("::ffff:")) {
+                return true;
+            }
+        }
         return false;
     } catch { return false; }
 }
@@ -47,7 +52,7 @@ const MAX_TIMEOUT_MS = 120000;
 function isNoRedirectHost(url) {
     try {
         const parsed = new URL(url);
-        const host = parsed.hostname.toLowerCase();
+        const host = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.+$/, "");
         if (NO_REDIRECT_HOSTS.has(host)) return true;
         if (host === "amazonaws.com" || host.endsWith(".amazonaws.com")) return true;
         if (/[?&](key|api[_-]?key|token|access_token|x-amz-signature|x-amz-security-token)=/i.test(parsed.search || "")) {
@@ -69,7 +74,9 @@ function isUrlAllowed(url) {
         if (/[\\x00-\\x1f\\x7f]/.test(raw)) return false;
         const parsed = new URL(raw);
         if (parsed.username || parsed.password) return false;
-        const host = parsed.hostname.toLowerCase().replace(/\\.+$/, "");
+        const rawHost = parsed.hostname.toLowerCase();
+        if (!rawHost || rawHost.endsWith(".")) return false;
+        const host = rawHost;
         const isLocal = host === "127.0.0.1" || host === "localhost";
         if (isLocal) {
             if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;

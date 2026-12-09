@@ -27,7 +27,7 @@ const WHITELIST = Object.freeze({
         ldb_export_status_source: { scope: "shared", kind: "string" },
         ldb_ai_category_auto_dedup: { scope: "shared", kind: "boolean" },
         ldb_export_target_type: { scope: "shared", kind: "string" },
-        ldb_workspace_max_pages: { scope: "shared", kind: "number", min: 1, max: 2000 },
+        ldb_workspace_max_pages: { scope: "shared", kind: "number", min: 0, max: 2000 },
         ldb_agent_max_iterations: { scope: "shared", kind: "number", min: 1, max: 30 },
         ldb_ai_service: { scope: "shared", kind: "string" },
         ldb_ai_model: { scope: "shared", kind: "string" },

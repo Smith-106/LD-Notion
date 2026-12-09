@@ -138,9 +138,9 @@ async function build() {
         "\n    // [LD-NOTION-BUILD:USER_SCRIPT_BODY_END]\n})();\n"
     );
 
-    // 将字符串形式的 BUILD 标记转换回注释（兼容非压缩与 --minify 压缩形态）
-    const bridgeStartRe = /(?:var\s+)?__LD_NOTION_BUILD_BOOKMARK_BRIDGE_START__\s*=\s*"\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_START\]"[;,]?/g;
-    const bridgeEndRe = /(?:var\s+)?__LD_NOTION_BUILD_BOOKMARK_BRIDGE_END__\s*=\s*"\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_END\]"[;,]?/g;
+    // 将法律注释形式的 BUILD 标记转换回标准单行锚点注释（兼容普通与 --minify 压缩输出，不受压缩器标识符重命名影响）
+    const bridgeStartRe = /\/\*!\s*\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_START\]\s*\*\//g;
+    const bridgeEndRe = /\/\*!\s*\[LD-NOTION-BUILD:BOOKMARK_BRIDGE_END\]\s*\*\//g;
     if (!bridgeStartRe.test(bundleContent) || !bridgeEndRe.test(bundleContent)) {
         throw new Error("esbuild 输出缺少 BookmarkBridge 构建锚点占位符");
     }

@@ -1661,9 +1661,9 @@ describe("wave23 确认轮: 容器可见内容/媒体回退/字面量上下文�
     it("链接内 video/audio/iframe 不再截断外层链接(嵌套链接转义为字面)", () => {
         const video = element("video", [], { getAttribute: attrs({ src: PUBLIC }) });
         const a = element("a", [textNode("看"), video, textNode("这里")],
-            { getAttribute: attrs({ href: "https://h/x" }), querySelector: () => video });
+            { getAttribute: attrs({ href: "https://example.com/x" }), querySelector: () => video });
         expect(HTMLToMarkdown._convertNode(a))
-            .toBe("[看\\[视频\\](" + PUBLIC + ")  这里](https://h/x)");
+            .toBe("[看\\[视频\\](" + PUBLIC + ")  这里](https://example.com/x)");
     });
 });
 
@@ -1935,10 +1935,10 @@ describe("wave29 确认轮: 元信息容器 / 表格行序 / 富文本上下文�
 
     it("<a> 回退与附件名不取裸 textContent(script 源码不成可见文本)", () => {
         const script = element("script", [textNode(JS_SOURCE)]);
-        const link = element("a", [script], { getAttribute: attrs({ href: "https://h/x" }), querySelector: () => null });
+        const link = element("a", [script], { getAttribute: attrs({ href: "https://example.com/x" }), querySelector: () => null });
         const rt = DOMToNotion.serializeRichText(element("p", [link])).map((r) => r.text.content).join("");
         expect(rt).not.toContain(JS_SOURCE);
-        expect(rt).toBe("https://h/x");
+        expect(rt).toBe("https://example.com/x");
         const blocks = [];
         DOMToNotion._cookAttachment(element("a", [script], {
             getAttribute: attrs({ href: "https://cdn.example.com/a.pdf" }),
@@ -2067,19 +2067,19 @@ describe("wave29 确认轮: 元信息容器 / 表格行序 / 富文本上下文�
     it("<a> 内媒体: 标签文本只转义一次, 嵌套图片仍为图片", () => {
         const video = () => element("video", [], { getAttribute: attrs({ src: "https://cdn.example.com/v.mp4" }) });
         const a = element("a", [textNode("[x] 2*3*4"), video()], {
-            getAttribute: attrs({ href: "https://h/x" }),
+            getAttribute: attrs({ href: "https://example.com/x" }),
             querySelector: (sel) => (sel === "video" ? video() : null),
         });
         const md = HTMLToMarkdown._convertNode(a);
         expect(md).toContain("\\[x\\] 2\\*3\\*4");
         expect(md).not.toContain("\\\\[x");
         expect(md).toContain("\\[视频\\](https://cdn.example.com/v.mp4)");
-        const img = () => element("img", [], { getAttribute: attrs({ src: "https://cdn/i.png", alt: "图" }) });
+        const img = () => element("img", [], { getAttribute: attrs({ src: "https://cdn.example.com/i.png", alt: "图" }) });
         const a2 = element("a", [img(), video()], {
-            getAttribute: attrs({ href: "https://h/x" }),
+            getAttribute: attrs({ href: "https://example.com/x" }),
             querySelector: (sel) => (sel === "video" ? video() : (sel === "img" ? img() : null)),
         });
-        expect(HTMLToMarkdown._convertNode(a2)).toContain("![图](https://cdn/i.png)");
+        expect(HTMLToMarkdown._convertNode(a2)).toContain("![图](https://cdn.example.com/i.png)");
     });
 
     it("表格单元格不注入块级结构符(列表/嵌套表)", () => {

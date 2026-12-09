@@ -437,7 +437,8 @@ const NotionSiteUI = {
             minHeight: 250,
         });
 
-        // 初始化对话 UI
+        // 初始化对话 UI（F-10: 绑定面板根容器，防止 notion.so 宿主 DOM 遮蔽 #ldb-chat-*）
+        ChatUI.setRoot(NotionSiteUI.panel);
         ChatState.load();
         ChatUI.renderMessages();
         ChatUI.bindEvents();
