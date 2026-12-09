@@ -3,20 +3,18 @@
 // 依赖引入
 const { CONFIG, MSG } = require("../config");
 const { Utils } = require("../utils");
-const { Storage, SyncState } = require("../storage");
+const { Storage } = require("../storage");
 const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
 const { buildConfiguredTargetWarning } = require("../auth/target-discovery");
-const { NotionAPI, DOMToNotion, SiteDetector, InstallHelper, HTMLToMarkdown, ObsidianAPI, EMOJI_MAP } = require("../api");
-const { OperationGuard, UndoManager, OperationLog, ConfirmationDialog } = require("../security");
-const { ZhihuAPI, GenericExtractor, WorkspaceService } = require("../extract");
+const { SiteDetector, HTMLToMarkdown, ObsidianAPI } = require("../api");
+const { OperationGuard, ConfirmationDialog } = require("../security");
+const { ZhihuAPI, GenericExtractor } = require("../extract");
 const { UICommandService } = require("../coordination/UICommandService");
-const { Exporter, LinuxDoAPI, GenericExporter, PageFileExporter } = require("../export");
-const { AutoImporter, UpdateChecker } = require("../import");
-const { AIAssistant, getAISettings } = require("../ai");
+const { LinuxDoAPI, GenericExporter, PageFileExporter } = require("../export");
+const { getAISettings } = require("../ai");
 const { StyleManager } = require("./style-manager");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
-const { UI_CSS } = require("./styles");
 
 const GenericUI = {
     panel: null,

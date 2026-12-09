@@ -3,17 +3,9 @@
 // handlers/query.js — 查询与搜索类 handler（TASK-005, P5_handler_split）。
 // 从 Handlers.js 程序化提取，逻辑零修改。
 
-const { CONFIG } = require("../../config");
 const { Utils } = require("../../utils");
-const { Storage } = require("../../storage");
-const { TargetState } = require("../../auth");
 const { NotionAPI } = require("../../api");
-const { OperationGuard, ConfirmationDialog, UndoManager } = require("../../security");
-const { AISchema } = require("../schema");
-const { BlockConverter } = require("../BlockConverter");
-const { NameResolver } = require("../NameResolver");
-const { AgentTrace } = require("../AgentTrace");
-const { getAI: AI, getState: state, getService: svc } = require("../deps");
+const { getAI: AI, getState: state } = require("../deps");
 
 // P4 收敛(c02/c05): Markdown 链接净化已上提到 Utils.mdLink/mdText/mdUrl(共享输出净化原语)
 

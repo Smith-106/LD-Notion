@@ -6,13 +6,9 @@
 const { CONFIG } = require("../../config");
 const { Utils } = require("../../utils");
 const { Storage } = require("../../storage");
-const { TargetState } = require("../../auth");
 const { NotionAPI } = require("../../api");
-const { OperationGuard, ConfirmationDialog, UndoManager } = require("../../security");
+const { OperationGuard, ConfirmationDialog } = require("../../security");
 const { AISchema } = require("../schema");
-const { BlockConverter } = require("../BlockConverter");
-const { NameResolver } = require("../NameResolver");
-const { AgentTrace } = require("../AgentTrace");
 const { getAI: AI, getState: state, getService: svc, getClassifier } = require("../deps");
 
 // IMP-M06: 识别鉴权终态错误（Notion 401/403 或 AI 401/403），避免批处理循环对剩余项重复轰炸

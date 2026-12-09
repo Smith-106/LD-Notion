@@ -8,11 +8,10 @@ const { Utils } = require("../../utils");
 const { Storage } = require("../../storage");
 const { TargetState } = require("../../auth");
 const { NotionAPI } = require("../../api");
-const { OperationGuard, ConfirmationDialog, UndoManager } = require("../../security");
+const { OperationGuard } = require("../../security");
 const { AISchema } = require("../schema");
 const { BlockConverter } = require("../BlockConverter");
 const { NameResolver } = require("../NameResolver");
-const { AgentTrace } = require("../AgentTrace");
 const { getAI: AI, getState: state, getService: svc, getClassifier } = require("../deps");
 
 module.exports = {

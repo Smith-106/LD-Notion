@@ -1,19 +1,18 @@
 "use strict";
 
 // 依赖引入
-const { CONFIG, MSG, getMimeType } = require("../config");
+const { CONFIG, MSG } = require("../config");
 const { Utils } = require("../utils");
-const { Storage, SyncState, DedupStore } = require("../storage");
-const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
+const { Storage } = require("../storage");
+const { CredentialVault, NotionOAuth } = require("../auth");
 const { buildConfiguredTargetWarning } = require("../auth/target-discovery");
-const { NotionAPI, DOMToNotion, SiteDetector, InstallHelper, HTMLToMarkdown, ObsidianAPI, EMOJI_MAP } = require("../api");
-const { OperationGuard, UndoManager, OperationLog, ConfirmationDialog } = require("../security");
-const { ZhihuAPI, GenericExtractor, WorkspaceService } = require("../extract");
+const { ObsidianAPI } = require("../api");
+const { OperationGuard, OperationLog, ConfirmationDialog } = require("../security");
 const { UICommandService } = require("../coordination/UICommandService");
-const { Exporter, LinuxDoAPI, GenericExporter } = require("../export");
+const { Exporter, LinuxDoAPI } = require("../export");
 const { AutoImporter, UpdateChecker } = require("../import");
-const { BookmarkBridge, BookmarkAutoImporter, BookmarkExporter, BookmarkOrganizer } = require("../bridge");
-const { AIService, AIClassifier, AgentTrace, ChatState } = require("../ai");
+const { BookmarkBridge, BookmarkAutoImporter, BookmarkOrganizer } = require("../bridge");
+const { AgentTrace, ChatState } = require("../ai");
 const { ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");

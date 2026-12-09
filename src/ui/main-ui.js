@@ -1,18 +1,17 @@
 "use strict";
 
 // 依赖引入
-const { CONFIG, MSG } = require("../config");
+const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage, SyncState } = require("../storage");
 const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
-const { NotionAPI, DOMToNotion, SiteDetector, InstallHelper, HTMLToMarkdown, ObsidianAPI, EMOJI_MAP } = require("../api");
-const { OperationGuard, UndoManager, OperationLog, ConfirmationDialog } = require("../security");
-const { ZhihuAPI, GenericExtractor, WorkspaceService } = require("../extract");
-const { Exporter, LinuxDoAPI, GenericExporter } = require("../export");
-const { AutoImporter, UpdateChecker } = require("../import");
-const { BookmarkBridge, BookmarkAutoImporter } = require("../bridge");
-const { AIAssistant, AIService, getAISettings } = require("../ai");
-const { AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
+const { InstallHelper } = require("../api");
+const { OperationGuard, OperationLog, ConfirmationDialog } = require("../security");
+const { WorkspaceService } = require("../extract");
+const { UpdateChecker } = require("../import");
+const { BookmarkBridge } = require("../bridge");
+const { AIAssistant, AIService } = require("../ai");
+const { ChatUI } = require("./ai-chat-ui");
 const { StyleManager } = require("./style-manager");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");

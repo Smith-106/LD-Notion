@@ -6,14 +6,10 @@
 const { CONFIG } = require("../../config");
 const { Utils } = require("../../utils");
 const { Storage } = require("../../storage");
-const { TargetState } = require("../../auth");
 const { NotionAPI } = require("../../api");
-const { OperationGuard, ConfirmationDialog, UndoManager } = require("../../security");
-const { AISchema } = require("../schema");
-const { BlockConverter } = require("../BlockConverter");
+const { OperationGuard } = require("../../security");
 const { NameResolver } = require("../NameResolver");
-const { AgentTrace } = require("../AgentTrace");
-const { getAI: AI, getState: state, getService: svc } = require("../deps");
+const { getAI: AI, getState: state } = require("../deps");
 
 module.exports = {
 handleUpdate: async (params, settings, explanation) => {
