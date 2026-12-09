@@ -270,3 +270,19 @@ describe("IMP-M22: dead v3.17 GitHub stubs, unused quick-intent pattern, duplica
         }
     });
 });
+
+describe("IMP-M23: src/extract/index.js removes spurious auth/security edges and unused imports", () => {
+    it("exports ZhihuAPI/GenericExtractor/WorkspaceService/LinuxDoAPI without requiring auth or security", () => {
+        const fs = require("fs");
+        const extract = require("../src/extract");
+        expect(extract.ZhihuAPI).toBeDefined();
+        expect(extract.GenericExtractor).toBeDefined();
+        expect(extract.WorkspaceService).toBeDefined();
+        expect(extract.LinuxDoAPI).toBeDefined();
+
+        const src = fs.readFileSync("src/extract/index.js", "utf8");
+        expect(src).not.toContain('require("../auth")');
+        expect(src).not.toContain('require("../security")');
+        expect(src).not.toMatch(/\b(MSG|HTMLToMarkdown|InstallHelper|CredentialVault|NotionOAuth|TargetState|OperationGuard)\b/);
+    });
+});

@@ -1,11 +1,9 @@
 "use strict";
 
-const { CONFIG, MSG } = require("../config");
+const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage } = require("../storage");
-const { NotionAPI, DOMToNotion, HTMLToMarkdown, InstallHelper } = require("../api");
-const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
-const { OperationGuard } = require("../security");
+const { NotionAPI, DOMToNotion } = require("../api");
 // ISS-20260723-010 W3 (ARCH-005): LinuxDoAPI 从 export 层迁回 extract 层，消除 adapter→export 逆向依赖。
 const { LinuxDoAPI } = require("./LinuxDoAPI");
 
