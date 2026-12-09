@@ -204,7 +204,12 @@ const OP_FROM = {
 
 function corpusHash() {
     const r = spawnSync(process.execPath, [__filename, "--hash"], { cwd: ROOT, encoding: "utf8" });
-    return (r.stdout || "").trim();
+    const out = (r.stdout || "").trim();
+    if (r.error || r.status !== 0 || !/^[0-9a-f]{64}$/.test(out)) {
+        const detail = r.error ? r.error.message : ((r.stderr || "").trim() || `exit=${r.status}`);
+        throw new Error(`corpusHash failed: ${detail}`);
+    }
+    return out;
 }
 
 function main() {

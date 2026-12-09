@@ -136,4 +136,25 @@ describe("odyssey-improve High Observability fixes", () => {
             expect(copied).toContain("sync_state=linuxdo=success,bookmark=partial");
         });
     });
+
+    describe("IMP-H11: mutation verification scripts validate subprocess exit/hash and baseline", () => {
+        it("verify-mutation-equivalence --hash outputs 64-hex sha256 and guards non-zero exit", () => {
+            const fs = require("fs");
+            const { execFileSync } = require("child_process");
+            const srcEq = fs.readFileSync("scripts/verify-mutation-equivalence.js", "utf8");
+            expect(srcEq).toContain("/^[0-9a-f]{64}$/");
+            expect(srcEq).toContain("r.error || r.status !== 0");
+
+            const hash = execFileSync(process.execPath, ["scripts/verify-mutation-equivalence.js", "--hash"], { encoding: "utf8" }).trim();
+            expect(hash).toMatch(/^[0-9a-f]{64}$/);
+        });
+
+        it("verify-mutation checks unmutated baseline and treats spawn error/signal as ERROR instead of KILLED", () => {
+            const fs = require("fs");
+            const srcMut = fs.readFileSync("scripts/verify-mutation.js", "utf8");
+            expect(srcMut).toContain("if (r.error || r.signal)");
+            expect(srcMut).toContain("const baseline = runTests(opts.tests)");
+            expect(srcMut).toContain("if (totals.ERROR > 0)");
+        });
+    });
 });

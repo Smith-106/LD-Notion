@@ -126,11 +126,18 @@ function syntaxOk(file) {
 }
 
 function runTests(tests) {
-    if (!tests.length) return { killed: false, status: 0 };
+    if (!tests.length) return { killed: false, status: 0, error: null };
     const safeTests = tests.map(resolveSafeRepoPath);
     const args = [VITEST_ENTRY, "run", ...safeTests, "--reporter=dot", "--silent"];
     const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" });
-    return { killed: r.status !== 0, status: r.status };
+    if (r.error || r.signal) {
+        return {
+            killed: false,
+            status: r.status,
+            error: r.error ? r.error.message : `terminated by signal ${r.signal}`,
+        };
+    }
+    return { killed: r.status !== 0, status: r.status, error: null };
 }
 
 function main() {
@@ -147,31 +154,50 @@ function main() {
     console.log("契约测试: " + (opts.tests.length ? opts.tests.join(", ") : "(未指定 → 仅做语法校验)"));
     console.log("");
 
-    const totals = { KILLED: 0, SURVIVED: 0, INVALID: 0 };
+    if (opts.tests.length > 0) {
+        const baseline = runTests(opts.tests);
+        if (baseline.error || baseline.killed) {
+            console.error("基线测试未通过（" + (baseline.error || ("exit=" + baseline.status)) + "），中止变异校验以防误判 KILLED。");
+            process.exit(2);
+        }
+    }
+
+    const totals = { KILLED: 0, SURVIVED: 0, INVALID: 0, ERROR: 0 };
     const survivors = [];
     const startedAt = Date.now();
 
     selected.forEach((mutation, index) => {
         const original = applyMutation(mutation.file, mutation.line, mutation.column, mutation.from, mutation.to);
         let verdict;
+        let errDetail = "";
         try {
             if (!syntaxOk(mutation.file)) {
                 verdict = "INVALID";
             } else {
-                verdict = runTests(opts.tests).killed ? "KILLED" : "SURVIVED";
+                const res = runTests(opts.tests);
+                if (res.error) {
+                    verdict = "ERROR";
+                    errDetail = res.error;
+                } else {
+                    verdict = res.killed ? "KILLED" : "SURVIVED";
+                }
             }
         } finally {
             fs.writeFileSync(path.join(ROOT, mutation.file), original, "utf8");
         }
         totals[verdict] += 1;
         const where = mutation.file + ":" + (mutation.line + 1) + ":" + (mutation.column + 1);
-        console.log("[" + (index + 1) + "/" + selected.length + "] " + where + " " + mutation.op + " (" + mutation.from + " -> " + mutation.to + ") => " + verdict);
+        console.log("[" + (index + 1) + "/" + selected.length + "] " + where + " " + mutation.op + " (" + mutation.from + " -> " + mutation.to + ") => " + verdict + (errDetail ? " (" + errDetail + ")" : ""));
         if (verdict === "SURVIVED") survivors.push(where + " " + mutation.op);
     });
 
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log("");
-    console.log("KILLED " + totals.KILLED + " / SURVIVED " + totals.SURVIVED + " / INVALID " + totals.INVALID + " (总 " + selected.length + ", 用时 " + seconds + "s)");
+    console.log("KILLED " + totals.KILLED + " / SURVIVED " + totals.SURVIVED + " / INVALID " + totals.INVALID + (totals.ERROR ? " / ERROR " + totals.ERROR : "") + " (总 " + selected.length + ", 用时 " + seconds + "s)");
+    if (totals.ERROR > 0) {
+        console.error("存在测试运行器异常（ERROR），拒绝通过。");
+        process.exit(2);
+    }
     if (survivors.length) {
         console.log("SURVIVED 明细(测试盲区, 需补契约测试或退役该变异):");
         for (const s of survivors) console.log("  - " + s);
