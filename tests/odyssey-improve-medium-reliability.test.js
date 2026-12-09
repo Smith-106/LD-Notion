@@ -72,4 +72,50 @@ describe("odyssey-improve Medium Reliability fixes (IMP-M05..M09)", () => {
             }
         });
     });
+
+    describe("IMP-M06: batch AI handlers & AIClassifier fail-fast on auth terminal errors", () => {
+        it("aborts AIClassifier.classifyBatch and batch handlers on first 401/isAuthTerminal error", async () => {
+            const { AIClassifier } = require("../src/ai/ai-classifier");
+            const batch = require("../src/ai/handlers/batch");
+            const { AIAssistant, ChatState } = require("../src/ai");
+            const { NotionAPI } = require("../src/api");
+            const { Storage } = require("../src/storage");
+            const { ConfirmationDialog, OperationGuard } = require("../src/security");
+
+            vi.spyOn(Storage, "get").mockImplementation((k, def) => (k === "request_delay" ? 0 : def));
+            vi.spyOn(ChatState, "updateLastMessage").mockImplementation(() => {});
+            vi.spyOn(OperationGuard, "canExecute").mockReturnValue(true);
+            vi.spyOn(ConfirmationDialog, "show").mockResolvedValue(true);
+
+            const authErr = Object.assign(new Error("Unauthorized 401"), { status: 401, isAuthTerminal: true });
+            const pages = [
+                { id: "p1", properties: { 标题: { type: "title", title: [{ plain_text: "P1" }] } } },
+                { id: "p2", properties: { 标题: { type: "title", title: [{ plain_text: "P2" }] } } },
+                { id: "p3", properties: { 标题: { type: "title", title: [{ plain_text: "P3" }] } } },
+            ];
+
+            vi.spyOn(AIClassifier, "ensureAICategoryProperty").mockResolvedValue();
+            vi.spyOn(AIClassifier, "fetchAllPages").mockResolvedValue(pages);
+            const classifySpy = vi.spyOn(AIClassifier, "classifyPage").mockRejectedValue(authErr);
+
+            const cRes = await AIClassifier.classifyBatch({ notionDatabaseId: "db1", categories: ["A", "B"] });
+            expect(classifySpy).toHaveBeenCalledTimes(1);
+            expect(cRes.authAborted).toBe(true);
+
+            classifySpy.mockClear();
+            const bcRes = await batch.handleBatchClassify({}, { notionDatabaseId: "db1", categories: ["A", "B"] });
+            expect(classifySpy).toHaveBeenCalledTimes(1);
+            expect(bcRes).toContain("鉴权失败提前中止");
+
+            // handleBatchAnalyze fail-fast on first page extraction 401
+            vi.spyOn(NotionAPI, "queryDatabase").mockResolvedValue({ results: pages, has_more: false });
+            const extractSpy = vi.spyOn(AIAssistant, "_extractPageContent").mockRejectedValue(authErr);
+            const baRes = await batch.handleBatchAnalyze(
+                { database_id: "db1" },
+                { notionApiKey: "k", notionDatabaseId: "db1", aiService: "openai", aiApiKey: "ak" }
+            );
+            expect(extractSpy).toHaveBeenCalledTimes(1);
+            expect(baRes).toContain("鉴权失败提前中止");
+        });
+    });
 });

@@ -15,6 +15,16 @@ const { NameResolver } = require("../NameResolver");
 const { AgentTrace } = require("../AgentTrace");
 const { getAI: AI, getState: state, getService: svc, getClassifier } = require("../deps");
 
+// IMP-M06: 识别鉴权终态错误（Notion 401/403 或 AI 401/403），避免批处理循环对剩余项重复轰炸
+const isAuthTerminalError = (error) => {
+    if (!error) return false;
+    if (error.isAuthTerminal === true) return true;
+    const status = Number(error.status ?? error.statusCode);
+    if (status === 401 || status === 403) return true;
+    const msg = String(error.message || error);
+    return /\b(401|403)\b|unauthorized|forbidden|鉴权失败|授权已失效/i.test(msg);
+};
+
 module.exports = {
 handleClassify: async (params, settings, explanation) => {
     return "📝 单个分类功能开发中...\n\n目前可以使用「自动分类所有未分类的帖子」来批量分类。";
@@ -61,6 +71,7 @@ handleBatchClassify: async (params, settings, explanation) => {
         // 开始分类
         const results = { success: 0, failed: 0 };
         const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
+        let authAborted = null;
 
         for (let i = 0; i < unclassified.length; i++) {
             // F-03: 支持暂停/取消（与 classifyBatch 标志位一致）
@@ -85,6 +96,10 @@ handleBatchClassify: async (params, settings, explanation) => {
             } catch (error) {
                 console.error(`[LD-Notion] 分类失败: ${title}`, error);
                 results.failed++;
+                if (isAuthTerminalError(error)) {
+                    authAborted = error.message;
+                    break;
+                }
             }
 
             if (i < unclassified.length - 1) {
@@ -96,7 +111,11 @@ handleBatchClassify: async (params, settings, explanation) => {
         resultMsg += `- 总计: ${pages.length} 个页面\n`;
         resultMsg += `- 已分类: ${pages.length - unclassified.length} 个\n`;
         resultMsg += `- 本次分类: ${results.success} 个\n`;
-        if (AIClassifier.isCancelled) {
+        if (authAborted) {
+            resultMsg = `⚠️ **批量分类因鉴权失败提前中止**\n\n`;
+            resultMsg += `- 本次分类: ${results.success} 个\n`;
+            resultMsg += `- 中止原因: ${authAborted}\n`;
+        } else if (AIClassifier.isCancelled) {
             resultMsg = `⏹️ **批量分类已取消**\n\n`;
             resultMsg += `- 已分类: ${results.success} 个\n`;
         }
@@ -162,6 +181,7 @@ handleBatchTranslate: async (params, settings, explanation) => {
 
         let successCount = 0;
         let failCount = 0;
+        let authAborted = null;
         // P4 收敛(c02): 与其他批处理 handler 对齐——逐页无间隔请求会触发 Notion 429
         const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
 
@@ -189,8 +209,12 @@ handleBatchTranslate: async (params, settings, explanation) => {
                 );
                 successCount++;
             } catch (error) {
-                console.warn(`[LD-Notion] 页面创建失败: ${title}`, error);
+                console.warn(`[LD-Notion] 页面翻译失败: ${title}`, error);
                 failCount++;
+                if (isAuthTerminalError(error)) {
+                    authAborted = error.message;
+                    break;
+                }
             }
 
             if (delay > 0 && i < pages.length - 1) {
@@ -198,7 +222,8 @@ handleBatchTranslate: async (params, settings, explanation) => {
             }
         }
 
-        return `🌐 **批量翻译完成**\n\n- 目标语言: ${lang}\n- 成功: ${successCount} 页\n- 失败: ${failCount} 页\n- 总计: ${pages.length} 页\n\n💡 翻译内容已追加到每个页面末尾。`;
+        const abortNote = authAborted ? `\n- ⚠️ 因鉴权失败提前中止: ${authAborted}` : "";
+        return `🌐 **批量翻译完成**\n\n- 目标语言: ${lang}\n- 成功: ${successCount} 页\n- 失败: ${failCount} 页\n- 总计: ${pages.length} 页${abortNote}\n\n💡 翻译内容已追加到每个页面末尾。`;
     } catch (error) {
         return `❌ 批量翻译失败: ${error.message}`;
     }
@@ -333,6 +358,7 @@ ${AI().isolateContent(content)}
 
         let addedCount = 0;
         let failedCount = 0;
+        let authAborted = null;
         // P4 收敛(c02): 逐条 createPage 无节流 —— Notion 速率限制(约 3 req/s)下大条目量会 429
         const entriesDelay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
         const titleProp = extractedData.properties.find(p => p.type === "title");
@@ -358,13 +384,18 @@ ${AI().isolateContent(content)}
             } catch (error) {
                 failedCount++;
                 console.warn(`[LD-Notion] 条目创建失败 (#${failedCount}):`, error.message);
+                if (isAuthTerminalError(error)) {
+                    authAborted = error.message;
+                    break;
+                }
                 /* skip failed entries */
             }
             if (entriesDelay > 0) await Utils.sleep(entriesDelay);
         }
 
         const failedLine = failedCount > 0 ? `\n- 失败: ${failedCount}（见控制台警告）` : "";
-        return `📊 **数据库创建完成**\n\n- 数据库: ${dbName}\n- 来源: ${sourcePage.name}\n- 属性: ${extractedData.properties.map(p => p.name).join(", ")}\n- 条目: ${addedCount}/${extractedData.entries.length}${failedLine}\n\n💡 数据库已创建在源页面下方。`;
+        const abortLine = authAborted ? `\n- ⚠️ 因鉴权失败提前中止: ${authAborted}` : "";
+        return `📊 **数据库创建完成**\n\n- 数据库: ${dbName}\n- 来源: ${sourcePage.name}\n- 属性: ${extractedData.properties.map(p => p.name).join(", ")}\n- 条目: ${addedCount}/${extractedData.entries.length}${failedLine}${abortLine}\n\n💡 数据库已创建在源页面下方。`;
     } catch (error) {
         return `❌ 提取失败: ${error.message}`;
     }
@@ -493,6 +524,7 @@ ${structure_prompt ? `补充要求：${AI().isolateContent(structure_prompt)}` :
         // 创建子页面并生成内容
         const childDelay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
         let createdCount = 0;
+        let authAborted = null;
         for (let i = 0; i < plan.children.length; i++) {
             const child = plan.children[i];
             state().updateLastMessage(`📝 生成子页面 (${i + 1}/${plan.children.length}): ${child.title}...`, "processing");
@@ -528,6 +560,10 @@ ${structure_prompt ? `补充要求：${AI().isolateContent(structure_prompt)}` :
                 createdCount++;
             } catch (error) {
                 console.warn(`[LD-Notion] 子页面创建失败: ${child.title}`, error);
+                if (isAuthTerminalError(error)) {
+                    authAborted = error.message;
+                    break;
+                }
                 /* skip failed pages */
             }
             // P4 收敛(c02 2/3 共识 dsf+glm): 每轮 createPage+appendBlocks 两次写请求背靠背
@@ -535,7 +571,8 @@ ${structure_prompt ? `补充要求：${AI().isolateContent(structure_prompt)}` :
             if (i < plan.children.length - 1 && childDelay > 0) await Utils.sleep(childDelay);
         }
 
-        return `📑 **多页面内容生成完成**\n\n- 父页面: ${plan.parent_title}\n- 子页面: ${createdCount}/${plan.children.length} 创建成功${requestedChildCount > MAX_GENERATED_CHILDREN ? `\n- ⚠️ AI 规划了 ${requestedChildCount} 个子页面，已按上限 ${MAX_GENERATED_CHILDREN} 创建` : ""}\n\n💡 所有页面已创建并填充内容。`;
+        const abortNote = authAborted ? `\n- ⚠️ 因鉴权失败提前中止: ${authAborted}` : "";
+        return `📑 **多页面内容生成完成**\n\n- 父页面: ${plan.parent_title}\n- 子页面: ${createdCount}/${plan.children.length} 创建成功${requestedChildCount > MAX_GENERATED_CHILDREN ? `\n- ⚠️ AI 规划了 ${requestedChildCount} 个子页面，已按上限 ${MAX_GENERATED_CHILDREN} 创建` : ""}${abortNote}\n\n💡 所有页面已创建并填充内容。`;
     } catch (error) {
         return `❌ 页面生成失败: ${error.message}`;
     }
@@ -581,22 +618,30 @@ handleBatchAnalyze: async (params, settings, explanation) => {
 
         const extractDelay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
         const contentParts = [];
+        let authAborted = null;
         for (let i = 0; i < pages.length; i++) {
             const page = pages[i];
             const title = Utils.getPageTitle(page);
             state().updateLastMessage(`🔎 提取中 (${i + 1}/${pages.length}): ${title}...`, "processing");
 
             // P4 共识(dsf+glm): 单页提取失败此前抛到外层 catch 中止整批, 已提取内容作废。
-            // 逐页隔离, 失败页以占位符继续(与 handleBatchTranslate 同型)。
+            // 逐页隔离, 失败页以占位符继续(与 handleBatchTranslate 同型)；鉴权终态则立即中止。
             try {
                 const content = await AI()._extractPageContent(page.id, settings.notionApiKey, 2000);
                 contentParts.push(`## ${title}\n${content || "（无内容）"}`);
             } catch (error) {
                 console.warn(`[LD-Notion] 页面提取失败: ${title}`, error);
+                if (isAuthTerminalError(error)) {
+                    authAborted = error.message;
+                    break;
+                }
                 contentParts.push(`## ${title}\n（内容提取失败: ${error.message}）`);
             }
             // P4 收敛(c02 2/3 共识 dsf+glm): 与同文件其余批处理循环同口径 —— 逐页提取需节流
             if (i < pages.length - 1 && extractDelay > 0) await Utils.sleep(extractDelay);
+        }
+        if (authAborted) {
+            return `❌ 批量分析因鉴权失败提前中止: ${authAborted}`;
         }
 
         // AI 生成综合分析

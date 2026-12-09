@@ -17,6 +17,15 @@ const AIClassifier = {
     isPaused: false,
     isCancelled: false,
 
+    _isAuthTerminalError: (error) => {
+        if (!error) return false;
+        if (error.isAuthTerminal === true) return true;
+        const status = Number(error.status ?? error.statusCode);
+        if (status === 401 || status === 403) return true;
+        const msg = String(error.message || error);
+        return /\b(401|403)\b|unauthorized|forbidden|鉴权失败|授权已失效/i.test(msg);
+    },
+
     // 批量分类
     classifyBatch: async (settings, onProgress) => {
         AIClassifier.reset();
@@ -43,6 +52,8 @@ const AIClassifier = {
 
         const results = { success: [], failed: [] };
         const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
+        let authAborted = false;
+        let authErrorMessage = "";
 
         // 3. 批量分类
         for (let i = 0; i < unclassified.length; i++) {
@@ -69,6 +80,12 @@ const AIClassifier = {
                 results.success.push({ title });
             } catch (error) {
                 results.failed.push({ title, error: error.message });
+                if (AIClassifier._isAuthTerminalError(error)) {
+                    authAborted = true;
+                    authErrorMessage = error.message;
+                    console.warn(`[LD-Notion] 批量分类因鉴权失败中止: ${error.message}`);
+                    break;
+                }
             }
 
             // 请求间隔
@@ -77,12 +94,17 @@ const AIClassifier = {
             }
         }
 
-        return {
+        const out = {
             total: pages.length,
             classified: results.success.length,
             failed: results.failed.length,
             results,
         };
+        if (authAborted) {
+            out.authAborted = true;
+            out.error = authErrorMessage;
+        }
+        return out;
     },
 
     // 获取所有页面
