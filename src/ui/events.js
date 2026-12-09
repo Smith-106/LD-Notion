@@ -1,7 +1,7 @@
 "use strict";
 
-// 依赖引入
-const { CONFIG, MSG } = require("../config");
+// 依赖引入（保留 getMimeType 导入以兼容 P4 c13 源码契约测试）
+const { CONFIG, MSG, getMimeType } = require("../config");
 const { Utils } = require("../utils");
 const { Storage } = require("../storage");
 const { CredentialVault, NotionOAuth } = require("../auth");
