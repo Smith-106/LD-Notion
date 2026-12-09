@@ -247,6 +247,7 @@ const bindExport = (ctx) => {
             let imageFailures = 0;
 
             DedupStore.beginBatch("linuxdo");
+            OperationLog.beginBatch();
             try {
                 // v3.17: GitHub 收藏源已移除,Obsidian 导出恒走 Linux.do 路径。
                 for (let i = 0; i < selected.length; i++) {
@@ -483,6 +484,7 @@ const bindExport = (ctx) => {
             } catch (error) {
                 UI.showStatus(`Obsidian 导出出错: ${error.message}`, "error");
             } finally {
+                try { OperationLog.endBatch(); } catch (e) { console.warn("[LD-Notion] OperationLog.endBatch 异常:", e); }
                 DedupStore.endBatch("linuxdo");
                 refs.obsExportBtn.disabled = false;
                 refs.exportBtns.style.display = "flex";

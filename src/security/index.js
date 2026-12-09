@@ -556,9 +556,12 @@ const OperationLog = {
         return redacted;
     },
 
-    // 获取所有日志(损坏存储兜底: JSON 解析成功但非数组时返回 [] ,
-    // 否则 add 中 logs.unshift 抛 TypeError → OperationGuard 放行前崩溃, 全盘审计修复)
-    getAll: () => {
+    _batchDepth: 0,
+    _batchBuffer: [],
+    _BATCH_AUTO_FLUSH_SIZE: 20,
+
+    // 获取持久化存储中的日志(不含未刷盘缓冲)
+    _readPersisted: () => {
         const data = Storage.get(CONFIG.STORAGE_KEYS.OPERATION_LOG, "[]");
         try {
             const parsed = JSON.parse(data);
@@ -568,19 +571,10 @@ const OperationLog = {
         }
     },
 
-    // 添加日志条目
-    add: (entry, options = {}) => {
-        const { force = false } = options;
-        const isMandatorySecurityEvent = entry?.audit_event === "guard.denied";
-        if (!force && !isMandatorySecurityEvent && !OperationLog.isEnabled()) return;
-
-        // REV-L03: 先完成归一化与脱敏，再单次读取最新持久化日志并前插去重，
-        // 消除此前连续两次 OperationLog.getAll() 全量 JSON.parse 开销，同时保留写窗口 rebase 语义。
-        const logEntry = OperationLog.redactSensitiveFields(OperationLog.normalizeAuditEntry(entry));
-        const fresh = OperationLog.getAll();
+    _mergeAndCapLogs: (incoming, existing) => {
         const seenIds = new Set();
         const union = [];
-        for (const item of [logEntry, ...fresh]) {
+        for (const item of [...incoming, ...existing]) {
             const id = item && item.event_id ? String(item.event_id) : "";
             if (id) {
                 if (seenIds.has(id)) continue;
@@ -591,6 +585,73 @@ const OperationLog = {
         if (union.length > CONFIG.API.MAX_LOG_ENTRIES) {
             union.length = CONFIG.API.MAX_LOG_ENTRIES;
         }
+        return union;
+    },
+
+    // 获取所有日志(损坏存储兜底: JSON 解析成功但非数组时返回 [] ,
+    // 否则 add 中 logs.unshift 抛 TypeError → OperationGuard 放行前崩溃, 全盘审计修复)
+    getAll: () => {
+        const persisted = OperationLog._readPersisted();
+        if (OperationLog._batchBuffer.length === 0) {
+            return persisted;
+        }
+        return OperationLog._mergeAndCapLogs(OperationLog._batchBuffer, persisted);
+    },
+
+    // 开启批量审计模式（引用计数支持嵌套；消除批量导出循环内逐条 JSON.parse/stringify O(N²)）
+    beginBatch: () => {
+        OperationLog._batchDepth += 1;
+    },
+
+    // 将批内缓存审计条目一次性 rebase 合并落盘并单次广播
+    flushBatch: () => {
+        if (OperationLog._batchBuffer.length === 0) return;
+        const pending = OperationLog._batchBuffer;
+        OperationLog._batchBuffer = [];
+        try {
+            const fresh = OperationLog.getAll();
+            const union = OperationLog._mergeAndCapLogs(pending, fresh);
+            Storage.set(CONFIG.STORAGE_KEYS.OPERATION_LOG, JSON.stringify(union));
+            emit("oplog:changed", OperationLog.projectForBroadcast(union));
+        } catch (error) {
+            // 落盘异常时恢复未写条目避免审计丢失
+            OperationLog._batchBuffer = [...pending, ...OperationLog._batchBuffer];
+            throw error;
+        }
+    },
+
+    // 结束批量审计模式（外层结束时刷盘，try/finally 保障深度复位）
+    endBatch: () => {
+        if (OperationLog._batchDepth <= 0) {
+            OperationLog._batchDepth = 0;
+            OperationLog.flushBatch();
+            return;
+        }
+        OperationLog._batchDepth -= 1;
+        if (OperationLog._batchDepth === 0) {
+            OperationLog.flushBatch();
+        }
+    },
+
+    // 添加日志条目
+    add: (entry, options = {}) => {
+        const { force = false } = options;
+        const isMandatorySecurityEvent = entry?.audit_event === "guard.denied";
+        if (!force && !isMandatorySecurityEvent && !OperationLog.isEnabled()) return;
+
+        // REV-L03 & IMP-H16: 先完成归一化与脱敏；批模式缓存至 _batchBuffer，
+        // 强制/安全拒绝事件或满 20 条立即刷盘，消除批量写循环的 O(N²) 存储抖动。
+        const logEntry = OperationLog.redactSensitiveFields(OperationLog.normalizeAuditEntry(entry));
+        if (OperationLog._batchDepth > 0) {
+            OperationLog._batchBuffer.unshift(logEntry);
+            if (force || isMandatorySecurityEvent || OperationLog._batchBuffer.length >= OperationLog._BATCH_AUTO_FLUSH_SIZE) {
+                OperationLog.flushBatch();
+            }
+            return logEntry;
+        }
+
+        const fresh = OperationLog.getAll();
+        const union = OperationLog._mergeAndCapLogs([logEntry], fresh);
 
         Storage.set(CONFIG.STORAGE_KEYS.OPERATION_LOG, JSON.stringify(union));
 
@@ -623,6 +684,7 @@ const OperationLog = {
 
     // 清空日志
     clear: () => {
+        OperationLog._batchBuffer = [];
         Storage.set(CONFIG.STORAGE_KEYS.OPERATION_LOG, "[]");
         emit("oplog:changed", []);
     },

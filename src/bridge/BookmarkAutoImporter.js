@@ -435,7 +435,9 @@ BookmarkAutoImporter.run = async () => {
         // v3.14.6 (DC-004): run 级 batch —— markItemSeen 落账缓存化, 结束单次 flush(写侧 O(N²)→O(N));
         // try/finally 保证异常路径也 flush
         const { DedupStore } = require("../storage");
+        const { OperationLog: OpLogBatch } = require("../security");
         DedupStore.beginBatch("bookmark");
+        OpLogBatch.beginBatch();
         try {
         // F7 共识(watermark 只按成功项推进): 失败项不推进 → 下轮保留重试机会。
         const successfulIds = new Set();
@@ -788,7 +790,8 @@ BookmarkAutoImporter.run = async () => {
             errors: failedErrors,
         };
         } finally {
-            // v3.14.6 (DC-004): 结束 batch —— 异常路径也单次 flush
+            // v3.14.6 (DC-004) & IMP-H16: 结束 batch —— 异常路径也单次 flush
+            try { OpLogBatch.endBatch(); } catch (e) { console.warn("[LD-Notion] OperationLog.endBatch 异常:", e); }
             DedupStore.endBatch("bookmark");
         }
     } catch (error) {

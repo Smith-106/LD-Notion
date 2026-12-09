@@ -145,4 +145,44 @@ describe("odyssey-improve High Performance fixes", () => {
             }
         });
     });
+
+    describe("IMP-H16: OperationLog batching eliminates O(N^2) JSON persistence inside batch loops", () => {
+        afterEach(() => {
+            const { OperationLog } = require("../src/security");
+            OperationLog._batchDepth = 0;
+            OperationLog._batchBuffer = [];
+            OperationLog.clear();
+        });
+
+        it("batches 15 entries into a single Storage.set flush, auto-flushes guard.denied immediately, and preserves live getAll visibility", () => {
+            const { OperationLog } = require("../src/security");
+            const { Storage } = require("../src/storage");
+            const { CONFIG } = require("../src/config");
+
+            Storage.set(CONFIG.STORAGE_KEYS.ENABLE_AUDIT_LOG, true);
+            OperationLog.clear();
+            const setSpy = vi.spyOn(Storage, "set");
+
+            OperationLog.beginBatch();
+            for (let i = 0; i < 15; i++) {
+                OperationLog.add({ operationName: `op-${i}`, status: "success" });
+            }
+            // 15 条 < 20 阈值，尚未落盘但 getAll 立即可见
+            expect(setSpy).not.toHaveBeenCalled();
+            expect(OperationLog.getAll().length).toBe(15);
+
+            // guard.denied 必须立即落盘不延迟
+            OperationLog.add({ audit_event: "guard.denied", operationName: "deletePage", status: "denied" });
+            expect(setSpy).toHaveBeenCalledTimes(1);
+
+            // 继续写 3 条，endBatch 时单次合并落盘
+            for (let i = 0; i < 3; i++) {
+                OperationLog.add({ operationName: `tail-${i}`, status: "success" });
+            }
+            expect(setSpy).toHaveBeenCalledTimes(1);
+            OperationLog.endBatch();
+            expect(setSpy).toHaveBeenCalledTimes(2);
+            expect(OperationLog.getAll().length).toBe(19);
+        });
+    });
 });

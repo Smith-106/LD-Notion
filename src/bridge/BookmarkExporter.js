@@ -770,7 +770,9 @@ const BookmarkExporter = {
             }
         };
 
-        // v3.14.6 (CC-10): 循环包 try/finally flush —— onProgress 抛错/异常路径也不丢导出账本
+        // v3.14.6 (CC-10) & IMP-H16: 循环包 try/finally flush —— 账本与审计日志均走批模式避免写侧 O(N²)
+        const { OperationLog: OpLogBatch } = require("../security");
+        OpLogBatch.beginBatch();
         try {
             for (let i = 0; i < newBookmarks.length; i += CONCURRENCY) {
                 if (authAborted) {
@@ -800,6 +802,7 @@ const BookmarkExporter = {
                 }
             }
         } finally {
+            try { OpLogBatch.endBatch(); } catch (e) { console.warn("[LD-Notion] OperationLog.endBatch 异常:", e); }
             // 批量回写已导出映射（PERF-003）：无论 success/failed/异常，结束单次 flush，
             // 写侧从 O(N²)→O(N)。v3.14.6 (CC-10): finally 保证回调抛错也不丢账本
             BookmarkExporter.flushExported(pendingExported);
