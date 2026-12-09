@@ -65,9 +65,11 @@ describe("P4: notion-upload 边界契约", () => {
         expect(src).toContain("const safeContentType = String(contentType || \"application/octet-stream\").replace(/[\\r\\n\"]/g, \"\")");
     });
 
-    it("下载 2xx 空 response 视为失败", () => {
+    it("下载 2xx 空 response 视为失败且主路径与回退路径复用共享下载器", () => {
         const guards = src.match(/r\.status >= 200 && r\.status < 300 && r\.response/g) || [];
-        expect(guards.length).toBe(2);
+        expect(guards.length).toBeGreaterThanOrEqual(1);
+        const dlCalls = src.match(/await _downloadExternalBlob\(/g) || [];
+        expect(dlCalls.length).toBe(2);
     });
 
     it("回退上传对超阈文件走 multi_part", () => {

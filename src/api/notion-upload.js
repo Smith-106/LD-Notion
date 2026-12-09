@@ -14,6 +14,99 @@ const { UrlValidator } = require("../security/UrlValidator");
 // 防止破坏 Content-Disposition 头结构(边界/伪头注入面); 源为本地文件名, 低危但可修复
 const sanitizeMultipartFilename = (name) => String(name || "").replace(/["\r\n]/g, "");
 
+// IMP-H21: 共享 multipart 载荷构建器，供 _sendFilePartOnce 与 uploadFileContent 复用
+const buildMultipartPayload = ({ boundaryPrefix, filename, contentType, arrayBuffer, partNumber }) => {
+    const boundaryBytes = new Uint8Array(8);
+    if (typeof crypto === "undefined" || !crypto.getRandomValues) {
+        throw new Error("crypto.getRandomValues 不可用，无法生成 multipart boundary");
+    }
+    crypto.getRandomValues(boundaryBytes);
+    const boundary = boundaryPrefix + Array.from(boundaryBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const safeName = sanitizeMultipartFilename(filename);
+    // P4 共识(qwen): contentType 源于远端 blob.type, 剥离 CR/LF/引号防 multipart 头注入
+    const safeContentType = String(contentType || "application/octet-stream").replace(/[\r\n"]/g, "") || "application/octet-stream";
+    const uint8Array = new Uint8Array(arrayBuffer);
+
+    const fileHeader = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeName}"\r\nContent-Type: ${safeContentType}\r\n\r\n`;
+    const partNumberField = partNumber !== undefined
+        ? `\r\n--${boundary}\r\nContent-Disposition: form-data; name="part_number"\r\n\r\n${partNumber}\r\n`
+        : "\r\n";
+    const footer = `--${boundary}--\r\n`;
+
+    const encoder = new TextEncoder();
+    const headerBytes = encoder.encode(fileHeader);
+    const middleBytes = encoder.encode(partNumberField);
+    const footerBytes = encoder.encode(footer);
+
+    const body = new Uint8Array(headerBytes.length + uint8Array.length + middleBytes.length + footerBytes.length);
+    body.set(headerBytes, 0);
+    body.set(uint8Array, headerBytes.length);
+    body.set(middleBytes, headerBytes.length + uint8Array.length);
+    body.set(footerBytes, headerBytes.length + uint8Array.length + middleBytes.length);
+    return { boundary, buffer: body.buffer };
+};
+
+// IMP-H21: 共享外链安全下载器（主路径与回退路径同口径校验初始 URL、重定向 finalUrl 与 2xx 非空响应）
+const _downloadExternalBlob = (fileUrl) => {
+    if (!UrlValidator.validatePageExternalUrl(String(fileUrl || "").trim())) {
+        return Promise.reject(new Error("不支持的文件 URL（仅允许 http(s) 公网地址）"));
+    }
+    return new Promise((resolve, reject) => {
+        GM_xmlhttpRequest({
+            method: "GET",
+            url: fileUrl,
+            responseType: "blob",
+            timeout: 60000,
+            onload: (r) => {
+                // wave6/wave8 共识: 初始 URL 与重定向 finalUrl 均需过边界校验，防 302 型 SSRF
+                const finalUrl = r.finalUrl || r.responseURL || "";
+                if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                    reject(new Error("不支持的文件 URL（仅允许 http(s) 公网地址）"));
+                    return;
+                }
+                // P4 共识(qwen): 2xx 但 response 为空时直接 resolve 会让下游 blob.type 抛错
+                if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
+                else reject(new Error(`下载失败: ${r.status}`));
+            },
+            onerror: (e) => reject(new Error(`下载失败: ${Utils.formatRequestError(e)}`)),
+            ontimeout: () => reject(new Error("下载超时")),
+        });
+    });
+};
+
+// IMP-H21: 共享 Notion Blob 上传器（按 MULTI_PART_THRESHOLD 自动路由 single_part / multi_part）
+const _uploadBlobToNotion = async (NotionAPI, blob, filename, contentType, apiKey, wrapTypedBlob = false) => {
+    if (blob.size > MULTI_PART_THRESHOLD) {
+        const PART_SIZE = 20 * 1024 * 1024; // 每片 20MB
+        const totalParts = Math.ceil(blob.size / PART_SIZE);
+        // P4 共识(glm): part_number 契约上限 1000 —— 超限预检短路, 避免传完 ~20GB 才 400
+        if (totalParts > 1000) {
+            throw new Error(`文件过大: 需 ${totalParts} 个分片，超过 Notion 单文件 1000 分片上限`);
+        }
+        // ISS-019/F2：multi_part 契约要求 createMultiPartUpload 声明 number_of_parts
+        const multiUpload = await NotionAPI.createMultiPartUpload(
+            filename, contentType, blob.size, apiKey, totalParts
+        );
+        if (!multiUpload?.id) throw new Error("创建多分片上传失败");
+
+        for (let i = 0; i < totalParts; i++) {
+            const start = i * PART_SIZE;
+            const end = Math.min(start + PART_SIZE, blob.size);
+            const partBlob = blob.slice(start, end);
+            await NotionAPI.sendFilePart(multiUpload.id, partBlob, i + 1, apiKey, filename);
+        }
+
+        await NotionAPI.completeFileUpload(multiUpload.id, apiKey);
+        return multiUpload.id;
+    }
+
+    const uploadBlob = wrapTypedBlob ? new Blob([blob], { type: contentType }) : blob;
+    const fileUpload = await NotionAPI.createFileUpload(filename, contentType, apiKey);
+    if (!fileUpload?.upload_url || !fileUpload?.id) throw new Error("创建上传失败");
+    await NotionAPI.uploadFileContent(fileUpload.upload_url, uploadBlob, contentType, filename);
+    return fileUpload.id;
+};
+
 /**
  * 将上传方法注入到 NotionAPI 对象（避免循环依赖）
  * @param {Object} NotionAPI - NotionAPI 核心对象
@@ -84,30 +177,14 @@ function installUploadMethods(NotionAPI) {
                 // P4 共识(qwen): onload 内构造请求头抛错不会到达 reject —— Promise 永挂。
                 // 全量包 try/catch 转 reject(与 uploadFileContent 同款)。
                 try {
-                    const boundaryBytes = new Uint8Array(8);
-                    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                        crypto.getRandomValues(boundaryBytes);
-                    } else {
-                        reject(new Error("crypto.getRandomValues 不可用，无法生成 multipart boundary"));
-                        return;
-                    }
-                    const boundary = '----LDNotionFormBoundary' + Array.from(boundaryBytes, b => b.toString(16).padStart(2, "0")).join("");
                     const partName = sanitizeMultipartFilename(filename) || `part-${partNumber}.bin`;
-                    const uint8Array = new Uint8Array(reader.result);
-
-                    const fileHeader = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${partName}"\r\nContent-Type: application/octet-stream\r\n\r\n`;
-                    const partNumberField = `\r\n--${boundary}\r\nContent-Disposition: form-data; name="part_number"\r\n\r\n${partNumber}\r\n`;
-                    const footer = `--${boundary}--\r\n`;
-
-                    const headerBytes = new TextEncoder().encode(fileHeader);
-                    const partNumberBytes = new TextEncoder().encode(partNumberField);
-                    const footerBytes = new TextEncoder().encode(footer);
-
-                    const body = new Uint8Array(headerBytes.length + uint8Array.length + partNumberBytes.length + footerBytes.length);
-                    body.set(headerBytes, 0);
-                    body.set(uint8Array, headerBytes.length);
-                    body.set(partNumberBytes, headerBytes.length + uint8Array.length);
-                    body.set(footerBytes, headerBytes.length + uint8Array.length + partNumberBytes.length);
+                    const { boundary, buffer } = buildMultipartPayload({
+                        boundaryPrefix: "----LDNotionFormBoundary",
+                        filename: partName,
+                        contentType: "application/octet-stream",
+                        arrayBuffer: reader.result,
+                        partNumber,
+                    });
 
                     GM_xmlhttpRequest({
                         method: 'POST',
@@ -117,7 +194,7 @@ function installUploadMethods(NotionAPI) {
                             'Notion-Version': CONFIG.API.NOTION_VERSION,
                             'Content-Type': `multipart/form-data; boundary=${boundary}`,
                         },
-                        data: body.buffer,
+                        data: buffer,
                         binary: true,
                         timeout: 120000,
                         onload: (response) => {
@@ -174,28 +251,12 @@ function installUploadMethods(NotionAPI) {
             reader.onload = () => {
                 // P4 共识(qwen): onload 内构造请求头/编码抛错不会到达 reject —— Promise 永挂。
                 try {
-                    const bytes = new Uint8Array(8);
-                    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                        crypto.getRandomValues(bytes);
-                    } else {
-                        // F1(odyssey-review): 事件回调内 throw 不达 reject — promise 永挂;
-                        // 必须走 reject(与 sendFilePart 同款对齐)
-                        reject(new Error("crypto.getRandomValues 不可用，无法生成 multipart boundary"));
-                        return;
-                    }
-                    const boundary = '----WebKitFormBoundary' + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-                    const uint8Array = new Uint8Array(reader.result);
-
-                    // P4 共识(qwen): contentType 源于远端 blob.type, 剥离 CR/LF/引号防 multipart 头注入
-                    const safeContentType = String(contentType || "application/octet-stream").replace(/[\r\n"]/g, "") || "application/octet-stream";
-                    const header = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${sanitizeMultipartFilename(filename)}"\r\nContent-Type: ${safeContentType}\r\n\r\n`;
-                    const headerBytes = new TextEncoder().encode(header);
-                    const footerBytes = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
-
-                    const body = new Uint8Array(headerBytes.length + uint8Array.length + footerBytes.length);
-                    body.set(headerBytes, 0);
-                    body.set(uint8Array, headerBytes.length);
-                    body.set(footerBytes, headerBytes.length + uint8Array.length);
+                    const { boundary, buffer } = buildMultipartPayload({
+                        boundaryPrefix: "----WebKitFormBoundary",
+                        filename,
+                        contentType,
+                        arrayBuffer: reader.result,
+                    });
 
                     GM_xmlhttpRequest({
                         method: 'POST',
@@ -204,7 +265,7 @@ function installUploadMethods(NotionAPI) {
                             // 预签名 URL 已包含授权信息，发送 API Key 会造成安全泄露
                             'Content-Type': `multipart/form-data; boundary=${boundary}`,
                         },
-                        data: body.buffer,
+                        data: buffer,
                         binary: true,
                         onload: (response) => {
                             if (response.status === 200 || response.status === 204) {
@@ -257,29 +318,8 @@ function installUploadMethods(NotionAPI) {
             throw new Error(`不支持的文件类型: .${ext}`);
         }
 
-        // 下载文件（使用 GM_xmlhttpRequest 避免 CORS 限制）
-        const blob = await new Promise((resolve, reject) => {
-            GM_xmlhttpRequest({
-                method: "GET",
-                url: fileUrl,
-                responseType: "blob",
-                timeout: 60000,
-                onload: (r) => {
-                    // wave6 共识(qwen): 仅校验初始 URL 不够 —— 公网 URL 可 302 到内网/169.254;
-                    // GM 响应带 finalUrl 时同样过边界校验, 防重定向型 SSRF
-                    const finalUrl = r.finalUrl || r.responseURL || "";
-                    if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                        reject(new Error("不支持的文件 URL（仅允许 http(s) 公网地址）"));
-                        return;
-                    }
-                    // P4 共识(qwen): 2xx 但 response 为空时直接 resolve 会让下游 blob.type 抛错
-                    if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
-                    else reject(new Error(`下载失败: ${r.status}`));
-                },
-                onerror: (e) => reject(new Error(`下载失败: ${Utils.formatRequestError(e)}`)),
-                ontimeout: () => reject(new Error("下载超时")),
-            });
-        });
+        // 下载文件（经共享安全下载器校验初始 URL、重定向 finalUrl 与 2xx 非空响应）
+        const blob = await _downloadExternalBlob(fileUrl);
         const contentType = blob.type || getMimeType(ext);
         const category = getFileCategory(ext);
 
@@ -290,43 +330,8 @@ function installUploadMethods(NotionAPI) {
         else if (category === "file") blockType = "file";
 
         const filename = originalFileName || `${blockType}-${Date.now()}.${ext}`;
-
-        // 大文件使用 multi_part 模式
-        if (blob.size > MULTI_PART_THRESHOLD) {
-            const PART_SIZE = 20 * 1024 * 1024; // 每片 20MB
-            const totalParts = Math.ceil(blob.size / PART_SIZE);
-            // P4 共识(glm): part_number 契约上限 1000 —— 超限预检短路, 避免传完 ~20GB 才 400
-            if (totalParts > 1000) {
-                throw new Error(`文件过大: 需 ${totalParts} 个分片，超过 Notion 单文件 1000 分片上限`);
-            }
-
-            // ISS-019/F2：multi_part 契约要求 createMultiPartUpload 声明 number_of_parts
-            const multiUpload = await NotionAPI.createMultiPartUpload(
-                filename, contentType, blob.size, apiKey, totalParts
-            );
-            if (!multiUpload?.id) throw new Error("创建多分片上传失败");
-
-            for (let i = 0; i < totalParts; i++) {
-                const start = i * PART_SIZE;
-                const end = Math.min(start + PART_SIZE, blob.size);
-                const partBlob = blob.slice(start, end);
-
-                // ISS-019/F1：sendFilePart 改 multipart/form-data 二进制，直接传 partBlob（不再 readAsDataURL base64）
-                await NotionAPI.sendFilePart(multiUpload.id, partBlob, i + 1, apiKey, filename);
-            }
-
-            await NotionAPI.completeFileUpload(multiUpload.id, apiKey);
-            return { fileId: multiUpload.id, blockType };
-        }
-
-        // 普通文件使用 single_part 模式
-        const typedBlob = new Blob([blob], { type: contentType });
-        const fileUpload = await NotionAPI.createFileUpload(filename, contentType, apiKey);
-        if (!fileUpload?.upload_url || !fileUpload?.id) throw new Error("创建上传失败");
-
-        await NotionAPI.uploadFileContent(fileUpload.upload_url, typedBlob, contentType, filename);
-
-        return { fileId: fileUpload.id, blockType };
+        const fileId = await _uploadBlobToNotion(NotionAPI, blob, filename, contentType, apiKey, true);
+        return { fileId, blockType };
     },
 
     // 下载并上传图片到 Notion（保留向后兼容，内部委托给 uploadFileToNotion）
@@ -343,58 +348,13 @@ function installUploadMethods(NotionAPI) {
                 return null;
             }
             // wave9 共识(qwen): 日志脱敏 —— 剔除可能的签名参数
-                console.warn("[LD-Notion] 图片上传失败:", String(imageUrl).split("?")[0], error.message);
+            console.warn("[LD-Notion] 图片上传失败:", String(imageUrl).split("?")[0], error.message);
             try {
-                // 回退: 按 application/octet-stream 上传为 file block
-                const blob = await new Promise((resolve, reject) => {
-                    GM_xmlhttpRequest({
-                        method: "GET",
-                        url: imageUrl,
-                        responseType: "blob",
-                        timeout: 60000,
-                        onload: (r) => {
-                            if (r.status >= 200 && r.status < 300 && r.response) {
-                                // wave8 共识(dsf+glm): 回退路径重下载同样须过 finalUrl 重定向校验,
-                                // 否则攻击者控制的公网服务器 302 到内网可绕过 wave6 主路径防护
-                                const finalUrl = r.finalUrl || r.responseURL || "";
-                                if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                                    reject(new Error("不支持的文件 URL（仅允许 http(s) 公网地址）"));
-                                    return;
-                                }
-                                resolve(r.response);
-                            }
-                            else reject(new Error(`下载失败: ${r.status}`));
-                        },
-                        onerror: (e) => reject(new Error(`下载失败: ${Utils.formatRequestError(e)}`)),
-                        ontimeout: () => reject(new Error("下载超时")),
-                    });
-                });
+                // 回退: 按 application/octet-stream 上传为 file block（复用共享安全下载器与分片上传器）
+                const blob = await _downloadExternalBlob(imageUrl);
                 const filename = `file-${Date.now()}.bin`;
-                // P4 共识(dsf): 回退路径此前忽略大小直接走 single_part(20MB 上限) 必然失败;
-                // 超阈时改走 multi_part 分片上传
-                if (blob.size > MULTI_PART_THRESHOLD) {
-                    const PART_SIZE = 20 * 1024 * 1024;
-                    const totalParts = Math.ceil(blob.size / PART_SIZE);
-                    if (totalParts > 1000) {
-                        throw new Error(`文件过大: 需 ${totalParts} 个分片，超过 Notion 单文件 1000 分片上限`);
-                    }
-                    const multiUpload = await NotionAPI.createMultiPartUpload(
-                        filename, "application/octet-stream", blob.size, apiKey, totalParts
-                    );
-                    if (!multiUpload?.id) throw new Error("创建多分片上传失败");
-                    for (let i = 0; i < totalParts; i++) {
-                        const partBlob = blob.slice(i * PART_SIZE, Math.min((i + 1) * PART_SIZE, blob.size));
-                        await NotionAPI.sendFilePart(multiUpload.id, partBlob, i + 1, apiKey, filename);
-                    }
-                    await NotionAPI.completeFileUpload(multiUpload.id, apiKey);
-                    const result = { fileId: multiUpload.id, blockType: "file" };
-                    if (!returnDetails) return result.fileId;
-                    return result;
-                }
-                const fileUpload = await NotionAPI.createFileUpload(filename, "application/octet-stream", apiKey);
-                if (!fileUpload?.upload_url || !fileUpload?.id) throw new Error("创建上传失败");
-                await NotionAPI.uploadFileContent(fileUpload.upload_url, blob, "application/octet-stream", filename);
-                const result = { fileId: fileUpload.id, blockType: "file" };
+                const fileId = await _uploadBlobToNotion(NotionAPI, blob, filename, "application/octet-stream", apiKey, false);
+                const result = { fileId, blockType: "file" };
                 if (!returnDetails) return result.fileId;
                 return result;
             } catch (fallbackError) {

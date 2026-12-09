@@ -82,4 +82,61 @@ describe("odyssey-improve High Architecture & Maintainability fixes", () => {
             }
         });
     });
+
+    describe("IMP-H21: deduplicated notion-upload helpers with multi_part and uploadFileContent runtime coverage", () => {
+        const origGm = globalThis.GM_xmlhttpRequest;
+        const origFileReader = globalThis.FileReader;
+
+        afterEach(() => {
+            globalThis.GM_xmlhttpRequest = origGm;
+            globalThis.FileReader = origFileReader;
+        });
+
+        it("routes >20MB files through multi_part upload in both main and fallback paths", async () => {
+            const { NotionAPI } = require("../src/api");
+            const fakeLargeBlob = {
+                size: 25 * 1024 * 1024,
+                type: "image/png",
+                slice: vi.fn((s, e) => ({ size: e - s })),
+            };
+
+            globalThis.GM_xmlhttpRequest = vi.fn(({ url, onload }) => {
+                onload({ status: 200, finalUrl: url, response: fakeLargeBlob });
+            });
+            const createMultiSpy = vi.spyOn(NotionAPI, "createMultiPartUpload").mockResolvedValue({ id: "mp-1" });
+            const sendPartSpy = vi.spyOn(NotionAPI, "sendFilePart").mockResolvedValue({ ok: true });
+            const completeSpy = vi.spyOn(NotionAPI, "completeFileUpload").mockResolvedValue({ ok: true });
+
+            const mainRes = await NotionAPI.uploadFileToNotion("https://cdn.example.com/big.png", "secret_k");
+            expect(mainRes).toEqual({ fileId: "mp-1", blockType: "image" });
+            expect(createMultiSpy).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), "image/png", fakeLargeBlob.size, "secret_k", 2);
+            expect(sendPartSpy).toHaveBeenCalledTimes(2);
+            expect(completeSpy).toHaveBeenCalledWith("mp-1", "secret_k");
+
+            // Fallback path when main uploadFileToNotion fails with non-"不支持" error
+            vi.spyOn(NotionAPI, "uploadFileToNotion").mockRejectedValueOnce(new Error("temporary 500"));
+            createMultiSpy.mockResolvedValueOnce({ id: "mp-fallback" });
+            const fbRes = await NotionAPI.uploadImageToNotion("https://cdn.example.com/big.png", "secret_k", true);
+            expect(fbRes).toEqual({ fileId: "mp-fallback", blockType: "file" });
+        });
+
+        it("uploadFileContent resolves on 204 and rejects on non-2xx or timeout", async () => {
+            const { NotionAPI } = require("../src/api");
+            globalThis.FileReader = class {
+                readAsArrayBuffer() {
+                    this.result = new Uint8Array([1, 2, 3]).buffer;
+                    if (this.onload) this.onload();
+                }
+            };
+
+            globalThis.GM_xmlhttpRequest = vi.fn(({ onload }) => onload({ status: 204 }));
+            await expect(NotionAPI.uploadFileContent("https://upload.example.com/u", {}, "image/png", "a.png")).resolves.toBeUndefined();
+
+            globalThis.GM_xmlhttpRequest = vi.fn(({ onload }) => onload({ status: 502 }));
+            await expect(NotionAPI.uploadFileContent("https://upload.example.com/u", {}, "image/png", "a.png")).rejects.toThrow("502");
+
+            globalThis.GM_xmlhttpRequest = vi.fn(({ ontimeout }) => ontimeout());
+            await expect(NotionAPI.uploadFileContent("https://upload.example.com/u", {}, "image/png", "a.png")).rejects.toThrow("超时");
+        });
+    });
 });
