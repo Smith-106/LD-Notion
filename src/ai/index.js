@@ -1,5 +1,6 @@
 ﻿"use strict";
 const { CONFIG, MSG } = require("../config");
+const { emit } = require("../coordination/event-bus");
 const { Utils } = require("../utils");
 const { Storage, SyncState } = require("../storage");
 const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
@@ -59,7 +60,7 @@ const ChatState = {
             ChatState.messages = ChatState.messages.slice(-ChatState.MAX_HISTORY);
         }
         ChatState.save();
-        ChatUI.renderMessages();
+        emit("chat:state-changed", { mode: "render" });
         return ChatState.messages[ChatState.messages.length - 1];
     },
 
@@ -70,10 +71,8 @@ const ChatState = {
         if (content !== undefined) lastMsg.content = content;
         if (status !== undefined) lastMsg.status = status;
         ChatState.save();
-        // 快速路径：仅更新最后一个气泡的 DOM，不重建整棵消息树
-        if (!ChatUI._patchLastBubble()) {
-            ChatUI.renderMessages();
-        }
+        // 快速路径：经事件总线通知 UI 仅更新最后一个气泡的 DOM，断开 ai -> ui 循环依赖
+        emit("chat:state-changed", { mode: "patch" });
     },
 
     // 保存到存储
@@ -104,7 +103,7 @@ const ChatState = {
         ChatState.messages = [];
         ChatState.context = {};
         ChatState.save();
-        ChatUI.renderMessages();
+        emit("chat:state-changed", { mode: "render" });
     },
 };
 

@@ -13,7 +13,8 @@ const { CredentialVault, NotionOAuth } = require("../../auth");
 const { buildConfiguredTargetWarning } = require("../../auth/target-discovery");
 const { ConfirmationDialog } = require("../../security");
 const { UICommandService } = require("../../coordination/UICommandService");
-const { ChatUI, AIService } = require("../../ai");
+const { ChatUI } = require("../ai-chat-ui");
+const { AIService } = require("../../ai/ai-service");
 
 const bindAISection = (ctx) => {
     const { UI, panel, refs, getSensitiveValue, persistSensitiveInput } = ctx;

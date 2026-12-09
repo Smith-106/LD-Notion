@@ -9,6 +9,7 @@ const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage } = require("../storage");
 const { ConfirmationDialog } = require("../security");
+const { on } = require("../coordination/event-bus");
 
 // lazy accessor —— 回边模块运行时获取(此时 ai/index 已加载完毕)。
 let _ai = null; const AI = () => (_ai || (_ai = require("../ai")));
@@ -269,5 +270,16 @@ const ChatUI = {
         ChatUI.bindEvents();
     },
 };
+
+// 订阅 ChatState 状态变更事件，彻底断开 ai -> ui 运行时自由变量耦合
+on("chat:state-changed", (payload) => {
+    if (payload && payload.mode === "patch") {
+        if (!ChatUI._patchLastBubble()) {
+            ChatUI.renderMessages();
+        }
+        return;
+    }
+    ChatUI.renderMessages();
+});
 
 module.exports = { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI, ChatUI };
