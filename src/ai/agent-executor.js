@@ -444,6 +444,12 @@ ${availableTools}
             AgentTrace.recordToolCall(trace, toolCall, iteration);
             const result = await AI()._executeAgentToolCall(toolCall, settings, permLevel);
             AgentTrace.recordResult(trace, toolCall, result, iteration);
+            if (result && result.status === "error") {
+                AgentTrace.recordError(
+                    trace,
+                    `${toolCall.tool}: ${result.summary || result.text || result.message || "工具执行失败"}`
+                );
+            }
 
             // 将工具结果喂回 AI(不可信网页内容同样隔离, 防注入劫持 Agent 方向)
             messages.push({ role: "user", content: `[工具结果] ${toolCall.tool}:\n${isolate(AI()._resultToAgentPayload(result))}` });

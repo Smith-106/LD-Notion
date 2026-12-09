@@ -120,8 +120,11 @@ const AgentTrace = {
         if (!trace) return;
         const status = (result && result.status) || "ok";
         let preview = "";
-        if (result && result.message != null) {
-            preview = String(result.message).slice(0, this.MAX_RESULT_PREVIEW);
+        if (result && typeof result === "object") {
+            const rawPreview = result.message ?? result.summary ?? result.text;
+            if (rawPreview != null) {
+                preview = String(rawPreview).slice(0, this.MAX_RESULT_PREVIEW);
+            }
         } else if (typeof result === "string") {
             preview = result.slice(0, this.MAX_RESULT_PREVIEW);
         }

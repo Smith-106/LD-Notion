@@ -1082,13 +1082,21 @@ const UIEvents = {
                 return;
             }
             const rows = traces.slice(-10).reverse().map((t) => {
-                const ts = t?.ts ? new Date(t.ts).toLocaleString("zh-CN", { hour12: false }) : "";
+                const rawTs = t?.timestamp || t?.ts;
+                const ts = rawTs ? new Date(rawTs).toLocaleString("zh-CN", { hour12: false }) : "";
                 const status = t?.status || "unknown";
-                const summary = (t?.summary || t?.error || "").slice(0, 80);
+                const firstErr = Array.isArray(t?.errors) && t.errors.length > 0 ? t.errors[0] : (t?.error || "");
+                const summary = String(firstErr || t?.userInput || t?.finalResponse || t?.summary || "").slice(0, 80);
+                const metaParts = [];
+                if (Number.isFinite(t?.latencyMs) && t.latencyMs > 0) metaParts.push(`${t.latencyMs}ms`);
+                if (Number.isFinite(t?.usage?.total) && t.usage.total > 0) metaParts.push(`${t.usage.total}tok`);
+                const metaHtml = metaParts.length > 0
+                    ? ` <span style="color: var(--ldb-ui-muted);">(${Utils.escapeHtml(metaParts.join(" · "))})</span>`
+                    : "";
                 return `<div style="padding: 4px 0; border-bottom: 1px solid var(--ldb-ui-border); font-size: var(--ldb-ui-font-size-sm);">`
                     + `<span style="color: var(--ldb-ui-muted);">${Utils.escapeHtml(ts)}</span> `
                     + `<span class="ldb-status-text ldb-status-text--${status === "completed" ? "success" : "danger"}">${Utils.escapeHtml(status)}</span> `
-                    + `<span>${Utils.escapeHtml(summary)}</span></div>`;
+                    + `<span>${Utils.escapeHtml(summary)}</span>${metaHtml}</div>`;
             }).join("");
             resultEl.innerHTML = `<div style="max-height: 180px; overflow-y: auto;">${rows}</div>`
                 + `<div class="ldb-hint" style="margin-top: 4px;">共 ${traces.length} 条，显示最近 10 条。</div>`;
