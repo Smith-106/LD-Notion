@@ -590,21 +590,30 @@ const NotionAPI = {
         return await NotionAPI.request("POST", `/databases/${databaseId}/query`, data, apiKey);
     },
 
-    // 20260914: 目标库「链接」属性实际内容索引(分页) —— 自动导入对账用(ground truth)。
+    // 20260914 & IMP-H13: 目标库「链接」属性实际内容索引(分页) —— 自动导入与剪藏对账用(ground truth)。
+    // 支持可选 options.targetUrl：按「链接」starts_with 服务端过滤并命中即停，避免单页剪藏触发全库分页扫描。
     // 返回归一化 URL Set(去尾斜杠); apiKey/databaseId 缺失时返回空集(不抛错, 调用方据空集全量导出)。
-    collectDatabaseUrls: async (apiKey, databaseId) => {
+    collectDatabaseUrls: async (apiKey, databaseId, options = {}) => {
         const urls = new Set();
         if (!apiKey || !databaseId) return urls;
         const norm = (u) => String(u || "").trim().replace(/\/+$/, "");
+        const targetKey = options && options.targetUrl ? norm(options.targetUrl) : "";
+        const filter = targetKey ? { property: "链接", url: { starts_with: targetKey } } : undefined;
         const seenCursors = new Set();
         const MAX_PAGES = 100;
         let cursor = null;
         let pageCount = 0;
         do {
-            const response = await NotionAPI.queryDatabase(databaseId, undefined, null, cursor, apiKey, 100);
+            const response = await NotionAPI.queryDatabase(databaseId, filter, null, cursor, apiKey, 100);
             for (const page of (response?.results || [])) {
                 const u = page?.properties?.["链接"]?.url || "";
-                if (u) urls.add(norm(u));
+                if (u) {
+                    const normalized = norm(u);
+                    urls.add(normalized);
+                    if (targetKey && normalized === targetKey) {
+                        return urls;
+                    }
+                }
             }
             pageCount++;
             const nextCursor = response?.has_more ? response.next_cursor : null;

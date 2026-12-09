@@ -233,20 +233,22 @@ const GenericExporter = {
     checkClipperRemote: async (apiKey, databaseId, meta = {}) => {
         const { sourceType, dedupKey } = GenericExporter.resolveClipperDedup(meta);
         if (!dedupKey || !apiKey || !databaseId) return { remote: null, exported: GenericExporter.isClipperExported(meta), dedupKey };
+        // dedupKey = `zhihu:<normUrl>` —— 抽冒号后 URL 段,远端 norm 口径(trim+去尾斜杠)对齐。
+        const urlPart = dedupKey.slice(dedupKey.indexOf(":") + 1);
+        const normRemote = (u) => String(u || "").trim().replace(/\/+$/, "");
+        const key = normRemote(urlPart);
         let remoteUrls = null;
         try {
-            remoteUrls = await NotionAPI.collectDatabaseUrls(apiKey, databaseId);
+            remoteUrls = await NotionAPI.collectDatabaseUrls(apiKey, databaseId, key ? { targetUrl: key } : undefined);
         } catch (_) { remoteUrls = null; }
         if (!remoteUrls) {
             // 远端不可达 → 降级本地账本(与 collectDatabaseUrls 失败路径一致的旧语义)
             return { remote: null, exported: GenericExporter.isClipperExported(meta), dedupKey };
         }
-        // dedupKey = `zhihu:<normUrl>` —— 抽冒号后 URL 段,远端 norm 口径(trim+去尾斜杠)对齐。
-        // 防御: 远端集合条目同样过一遍 norm(allowDuplicated/手写路径可能未统一去尾斜杠)。
-        const urlPart = dedupKey.slice(dedupKey.indexOf(":") + 1);
-        const normRemote = (u) => String(u || "").trim().replace(/\/+$/, "");
-        const key = normRemote(urlPart);
-        const exported = key ? [...remoteUrls].some((u) => normRemote(u) === key) : false;
+        // O(1) 优先命中已归一或单尾斜杠 URL，仅未命中时回退全集归一扫描
+        const exported = key
+            ? (remoteUrls.has(key) || remoteUrls.has(key + "/") || [...remoteUrls].some((u) => normRemote(u) === key))
+            : false;
         return { remote: remoteUrls, exported, dedupKey };
     },
 

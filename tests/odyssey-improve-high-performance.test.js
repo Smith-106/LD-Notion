@@ -47,4 +47,35 @@ describe("odyssey-improve High Performance fixes", () => {
             }
         });
     });
+
+    describe("IMP-H13: collectDatabaseUrls targetUrl server-side filter & early-stop", () => {
+        it("passes starts_with filter and stops pagination immediately once targetUrl matched", async () => {
+            const { NotionAPI } = require("../src/api");
+            const { GenericExporter } = require("../src/export");
+
+            const querySpy = vi.spyOn(NotionAPI, "queryDatabase").mockResolvedValueOnce({
+                results: [
+                    { properties: { "链接": { url: "https://zhuanlan.zhihu.com/p/999/" } } },
+                ],
+                has_more: true,
+                next_cursor: "cursor-page-2",
+            });
+
+            const res = await GenericExporter.checkClipperRemote("ntn_tok", "db-1", {
+                url: "https://zhuanlan.zhihu.com/p/999",
+                source: "知乎",
+            });
+
+            expect(res.exported).toBe(true);
+            expect(querySpy).toHaveBeenCalledTimes(1);
+            expect(querySpy).toHaveBeenCalledWith(
+                "db-1",
+                { property: "链接", url: { starts_with: "https://zhuanlan.zhihu.com/p/999" } },
+                null,
+                null,
+                "ntn_tok",
+                100
+            );
+        });
+    });
 });
