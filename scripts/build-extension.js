@@ -114,7 +114,7 @@ function resolveBuildPaths({ src, outDir } = {}) {
 }
 
 function extractUserscriptVersion(source) {
-    return source.match(/@version\s+(\S+)/)?.[1] || "3.2.0";
+    return source.match(/@version\s+(\S+)/)?.[1] || "0.0.0";
 }
 
 function extractUserscriptIifeBody(source) {
@@ -895,7 +895,7 @@ function buildManifest({ version, profile } = {}) {
     return {
         manifest_version: 3,
         name: MANIFEST_SHARED_DEFAULTS.name,
-        version: version || "3.2.0",
+        version: version || "0.0.0",
         description: MANIFEST_SHARED_DEFAULTS.description,
         permissions: [...MANIFEST_SHARED_DEFAULTS.permissions],
         host_permissions: [...config.hostPermissions],
@@ -936,7 +936,6 @@ const GM_info = {
 // 因为原脚本使用同步 GM_getValue/GM_setValue，
 // 我们使用一个内存缓存 + 异步回写的策略
 const _gmStorage = {};
-let _gmStorageReady = false;
 const _pendingWrites = {};
 let _writeFlushScheduled = false;
 const _localWriteEchoes = Object.create(null);
@@ -1028,7 +1027,6 @@ function _gmInitStorage() {
     return new Promise((resolve) => {
         chrome.storage.local.get(null, (data) => {
             Object.assign(_gmStorage, data || {});
-            _gmStorageReady = true;
             resolve();
         });
     });
