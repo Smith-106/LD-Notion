@@ -75,6 +75,7 @@ const _downloadExternalBlob = (fileUrl) => {
                 else reject(new Error(`下载失败: ${r.status}`));
             },
             onerror: (e) => reject(new Error(`下载失败: ${Utils.formatRequestError(e)}`)),
+            onabort: () => reject(new Error("下载已取消")),
             ontimeout: () => reject(new Error("下载超时")),
         });
     });
@@ -223,6 +224,11 @@ function installUploadMethods(NotionAPI) {
                             timeoutError.isNetworkError = true;
                             reject(timeoutError);
                         },
+                        onabort: () => {
+                            const abortError = new Error("发送分片已取消");
+                            abortError.isNetworkError = true;
+                            reject(abortError);
+                        },
                     });
                 } catch (error) {
                     reject(error instanceof Error ? error : new Error(String(error)));
@@ -281,6 +287,7 @@ function installUploadMethods(NotionAPI) {
                             }
                         },
                         onerror: (error) => reject(new Error(`网络请求失败: ${Utils.formatRequestError(error)}`)),
+                        onabort: () => reject(new Error("文件上传已取消")),
                         timeout: 60000,
                         ontimeout: () => reject(new Error("文件上传超时")),
                     });

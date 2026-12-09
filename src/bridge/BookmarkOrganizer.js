@@ -60,6 +60,7 @@ function gmProbe(url, method, timeoutMs = DEAD_LINK_TIMEOUT_MS) {
             },
             onerror: () => resolve({ ok: false, unreachable: true }),
             ontimeout: () => resolve({ ok: false, unreachable: true, error: "timeout" }),
+            onabort: () => resolve({ ok: false, unreachable: true, error: "aborted" }),
         });
     });
 }
@@ -288,16 +289,10 @@ const BookmarkOrganizer = {
     execute: async (plan) => {
         const moveCount = Array.isArray(plan?.undoRecords) ? plan.undoRecords.length : 0;
         if (!OperationGuard.canExecute("bookmarks.organize")) {
-            OperationLog.add({
-                audit_event: "guard.denied",
-                operation: "bookmarks.organize",
-                phase: "execute",
-                allowed: false,
-                status: "denied",
-                error: "permission-denied",
-                result: { status: "denied", reason: "permission-denied" },
-                detail: { reason: "permission-denied", moves: moveCount },
-            });
+            OperationGuard.auditDenied("bookmarks.organize", {
+                source: "bookmark-organizer",
+                moves: moveCount,
+            }, { phase: "execute", reason: "permission-denied", force: true });
             throw new Error("权限不足: 书签整理需要「高级」权限（设置 → 安全 → 权限等级 ≥ 2）");
         }
         if (!plan || !Array.isArray(plan.operations)) throw new Error("整理计划无效");
@@ -333,16 +328,11 @@ const BookmarkOrganizer = {
             throw new Error("没有可撤销的整理记录");
         }
         if (!OperationGuard.canExecute("bookmarks.organize")) {
-            OperationLog.add({
-                audit_event: "guard.denied",
-                operation: "bookmarks.organize",
-                phase: "undo",
-                allowed: false,
-                status: "denied",
-                error: "permission-denied",
-                result: { status: "denied", reason: "permission-denied" },
-                detail: { reason: "permission-denied", undo: true, moves: records.length },
-            });
+            OperationGuard.auditDenied("bookmarks.organize", {
+                source: "bookmark-organizer",
+                undo: true,
+                moves: records.length,
+            }, { phase: "undo", reason: "permission-denied", force: true });
             throw new Error("权限不足: 书签整理需要「高级」权限（设置 → 安全 → 权限等级 ≥ 2）");
         }
         // LIFO 逆序回滚：先撤回最近一次移动，保证多次整理同一书签时正确还原最终状态

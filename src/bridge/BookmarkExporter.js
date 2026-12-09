@@ -236,6 +236,7 @@ const BookmarkExporter = {
                 },
                 ontimeout: () => reject(new Error("页面读取超时")),
                 onerror: () => reject(new Error("页面读取失败")),
+                onabort: () => reject(new Error("页面读取已取消")),
             });
         });
     },

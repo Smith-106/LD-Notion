@@ -919,7 +919,8 @@ const NotionOAuth = {
                     exchangeError.code = String(result?.error || "").toLowerCase();
                     reject(exchangeError);
                 },
-                onerror: (error) => reject(new Error(`OAuth 网络请求失败: ${error?.error || error}`)),
+                onerror: (error) => reject(new Error(`OAuth 网络请求失败: ${Utils.formatRequestError(error)}`)),
+                onabort: () => reject(new Error("OAuth 请求已取消")),
                 timeout: 30000,
                 ontimeout: () => reject(new Error("OAuth 请求超时，请检查网络连接")),
             });

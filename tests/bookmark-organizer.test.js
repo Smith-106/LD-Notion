@@ -131,8 +131,10 @@ describe("BookmarkOrganizer.execute", () => {
         await expect(BookmarkOrganizer.execute(plan)).rejects.toThrow(/权限不足/);
         expect(bridgeIndex.BookmarkBridge.organizeBookmarks).not.toHaveBeenCalled();
         expect(logSpy).toHaveBeenCalledWith(expect.objectContaining({
-            operation: "bookmarks.organize", allowed: false,
-        }));
+            audit_event: "guard.denied",
+            operationName: "bookmarks.organize",
+            status: "denied",
+        }), expect.objectContaining({ force: true }));
     });
 
     it("执行成功: 先备份, 白名单操作全过, 撤销记录持久化", async () => {

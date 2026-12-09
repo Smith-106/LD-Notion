@@ -284,4 +284,43 @@ describe("odyssey-improve Medium Reliability fixes (IMP-M05..M09)", () => {
             expect(capturedSignal).toBeTruthy();
         });
     });
+
+    describe("IMP-M09: GM_xmlhttpRequest onabort handlers, unified error formatting & BookmarkOrganizer auditDenied", () => {
+        it("rejects cleanly on onabort across transport/Obsidian/OAuth/upload/export and formats object errors without [object Object]", async () => {
+            const { NotionAPI } = require("../src/api");
+            const { ObsidianAPI } = require("../src/api/obsidian");
+            const { NotionOAuth } = require("../src/auth");
+            const { BookmarkExporter } = require("../src/bridge/BookmarkExporter");
+            const origGm = globalThis.GM_xmlhttpRequest;
+
+            try {
+                // 1. onabort rejects cleanly instead of hanging forever
+                globalThis.GM_xmlhttpRequest = ({ onabort }) => {
+                    expect(typeof onabort).toBe("function");
+                    onabort();
+                };
+                await expect(NotionAPI.Transport.request({ method: "GET", endpoint: "/users/me", token: "k" })).rejects.toThrow("已取消");
+                const obsAbort = await ObsidianAPI.testConnection("http://127.0.0.1:27123", "k");
+                expect(obsAbort.ok).toBe(false);
+                expect(obsAbort.error).toContain("已取消");
+                await expect(BookmarkExporter.fetchPageInsight("https://example.com/a")).rejects.toThrow("已取消");
+
+                // 2. Object error formatting via Utils.formatRequestError (no [object Object])
+                globalThis.GM_xmlhttpRequest = ({ onerror }) => {
+                    onerror({ status: 0, error: "ERR_CONNECTION_REFUSED" });
+                };
+                const obsErr = await ObsidianAPI.writeNote("http://127.0.0.1:27123", "k", "a.md", "hi");
+                expect(obsErr.ok).toBe(false);
+                expect(obsErr.error).not.toContain("[object Object]");
+                expect(obsErr.error).toContain("ERR_CONNECTION_REFUSED");
+
+                vi.spyOn(NotionOAuth, "getConfig").mockReturnValue({ clientId: "id", clientSecret: "sec" });
+                await expect(
+                    NotionOAuth.exchangeToken({ code: "c" })
+                ).rejects.toThrow(/ERR_CONNECTION_REFUSED/);
+            } finally {
+                globalThis.GM_xmlhttpRequest = origGm;
+            }
+        });
+    });
 });

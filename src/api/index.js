@@ -101,9 +101,10 @@ const NotionTransport = Object.freeze({
                 data: data ? JSON.stringify(data) : undefined,
                 onload: resolve,
                 onerror: (error) => {
-                    const message = error?.error || error?.message || String(error);
+                    const message = error?.error || error?.message || Utils.formatRequestError(error);
                     reject(new Error(`网络请求失败: ${message}`));
                 },
+                onabort: () => reject(new Error("Notion API 请求已取消")),
                 timeout: 30000,
                 ontimeout: () => reject(new Error("Notion API 请求超时")),
             });

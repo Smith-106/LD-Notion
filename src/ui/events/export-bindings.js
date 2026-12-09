@@ -53,6 +53,7 @@ const downloadVerifiedImageBlob = async (url) => {
                 else reject(new Error(`图片下载失败: HTTP ${r.status}`));
             },
             onerror: (e) => reject(e),
+            onabort: () => reject(new Error("图片下载已取消")),
             ontimeout: () => reject(new Error("图片下载超时")),
         });
     });

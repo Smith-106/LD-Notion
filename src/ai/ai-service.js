@@ -537,6 +537,7 @@ const AIService = {
                     }
                 },
                 onerror: (error) => reject(new Error(`网络请求失败: ${Utils.formatRequestError(error)}`)),
+                onabort: () => reject(new Error("获取模型列表已取消")),
                 timeout: 15000,
                 ontimeout: () => reject(new Error("获取模型列表超时")),
             });
@@ -587,6 +588,7 @@ const AIService = {
                     }
                 },
                 onerror: (error) => reject(new Error(`网络请求失败: ${Utils.formatRequestError(error)}`)),
+                onabort: () => reject(new Error("获取模型列表已取消")),
                 timeout: 15000,
                 ontimeout: () => reject(new Error("获取模型列表超时")),
             });

@@ -30,11 +30,12 @@ const ObsidianAPI = {
                     timeout: 10000,
                     onload: (r) => resolve(r),
                     onerror: (e) => reject(e),
+                    onabort: () => reject(new Error("Obsidian API 请求已取消")),
                     ontimeout: () => reject(new Error("Obsidian API 请求超时")),
                 });
             });
         } catch (error) {
-            return { ok: false, error: `Obsidian API 请求失败: ${error?.message || error}` };
+            return { ok: false, error: `Obsidian API 请求失败: ${Utils.formatRequestError(error)}` };
         }
         if (resp.status === 200 || resp.status === 204) return { ok: true };
         return { ok: false, error: `HTTP ${resp.status}: ${resp.statusText}` };
@@ -60,11 +61,12 @@ const ObsidianAPI = {
                     timeout: 30000,
                     onload: (r) => resolve(r),
                     onerror: (e) => reject(e),
+                    onabort: () => reject(new Error("Obsidian API 请求已取消")),
                     ontimeout: () => reject(new Error("Obsidian API 请求超时")),
                 });
             });
         } catch (error) {
-            return { ok: false, error: `Obsidian API 请求失败: ${error?.message || error}` };
+            return { ok: false, error: `Obsidian API 请求失败: ${Utils.formatRequestError(error)}` };
         }
         if (resp.status === 200 || resp.status === 204 || resp.status === 201) {
             return { ok: true };
@@ -92,11 +94,12 @@ const ObsidianAPI = {
                     timeout: 60000,
                     onload: (r) => resolve(r),
                     onerror: (e) => reject(e),
+                    onabort: () => reject(new Error("Obsidian API 请求已取消")),
                     ontimeout: () => reject(new Error("Obsidian API 请求超时")),
                 });
             });
         } catch (error) {
-            return { ok: false, error: `Obsidian API 请求失败: ${error?.message || error}` };
+            return { ok: false, error: `Obsidian API 请求失败: ${Utils.formatRequestError(error)}` };
         }
         if (resp.status === 200 || resp.status === 204 || resp.status === 201) {
             return { ok: true };
