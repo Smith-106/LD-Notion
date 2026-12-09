@@ -171,4 +171,36 @@ describe("odyssey-improve Medium Observability fixes (IMP-M15..M19)", () => {
             expect(mainSrc).toContain("GenericUI.showStatus(errMsg");
         });
     });
+
+    describe("IMP-M18: ledger.align structured OperationLog entry & AUDIT_EVENT_BY_OPERATION completeness", () => {
+        it("maps obsidian/bookmarks/agentTask/ledger.align audit events and normalizes ledger.align entry without dropping payload", () => {
+            const { OperationLog } = require("../src/security");
+            const fs = require("fs");
+
+            expect(OperationLog.AUDIT_EVENT_BY_OPERATION["obsidian.writeNote"]).toBe("obsidian.note.written");
+            expect(OperationLog.AUDIT_EVENT_BY_OPERATION["obsidian.writeImage"]).toBe("obsidian.image.written");
+            expect(OperationLog.AUDIT_EVENT_BY_OPERATION["bookmarks.organize"]).toBe("bookmarks.organized");
+            expect(OperationLog.AUDIT_EVENT_BY_OPERATION.agentTask).toBe("ai.agent.executed");
+            expect(OperationLog.AUDIT_EVENT_BY_OPERATION["ledger.align"]).toBe("ledger.aligned");
+            expect(OperationLog.inferAuditEvent("obsidian.writeNote", "success")).toBe("obsidian.note.written");
+            expect(OperationLog.inferAuditEvent("bookmarks.organize", "success")).toBe("bookmarks.organized");
+
+            const normalized = OperationLog.normalizeAuditEntry({
+                audit_event: "ledger.aligned",
+                operationName: "ledger.align",
+                actor: "user",
+                source: "ui",
+                context: { aligned: 3, keys: ["k1", "k2", "k3"] },
+                payload: { aligned: 3, keys: ["k1", "k2", "k3"] },
+            });
+            expect(normalized.audit_event).toBe("ledger.aligned");
+            expect(normalized.operationName).toBe("ledger.align");
+            expect(normalized.context).toEqual({ aligned: 3, keys: ["k1", "k2", "k3"] });
+            expect(normalized.payload).toEqual({ aligned: 3, keys: ["k1", "k2", "k3"] });
+
+            const eventsSrc = fs.readFileSync("src/ui/events.js", "utf8");
+            expect(eventsSrc).toContain('audit_event: "ledger.aligned"');
+            expect(eventsSrc).toContain('operationName: "ledger.align"');
+        });
+    });
 });

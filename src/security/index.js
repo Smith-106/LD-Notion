@@ -347,6 +347,12 @@ const OperationLog = {
         "sync.medium.reset": "sync.medium.reset",
         // v3.16.0: 发帖审计事件（失败回退 import.failed 会误导为导入失败）
         "linuxdo.publish": "linuxdo.post.published",
+        // IMP-M18: 补齐已登记操作与账本对齐的审计事件映射，避免回退为 import.completed/failed
+        "obsidian.writeNote": "obsidian.note.written",
+        "obsidian.writeImage": "obsidian.image.written",
+        "bookmarks.organize": "bookmarks.organized",
+        agentTask: "ai.agent.executed",
+        "ledger.align": "ledger.aligned",
     }),
 
     SENSITIVE_KEY_HINTS: Object.freeze([

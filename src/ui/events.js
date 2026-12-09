@@ -677,7 +677,16 @@ const UIEvents = {
                     UI.showStatus(`对齐被拒绝（${res.reason}）：未改本地账本`, "error");
                     return;
                 }
-                try { OperationLog?.add?.({ action: "ledger.align", aligned: res.aligned, keys: (res.alignedKeys || []).slice(0, 50), actor: "user" }); } catch { /* 审计落盘失败不阻断对齐结果展示 */ }
+                try {
+                    OperationLog?.add?.({
+                        audit_event: "ledger.aligned",
+                        operationName: "ledger.align",
+                        actor: "user",
+                        source: "ui",
+                        context: { aligned: res.aligned, keys: (res.alignedKeys || []).slice(0, 50) },
+                        payload: { aligned: res.aligned, keys: (res.alignedKeys || []).slice(0, 50) },
+                    });
+                } catch { /* 审计落盘失败不阻断对齐结果展示 */ }
                 // v3.16.1: align 内已重算计数/重渲染/刷新分歧条，此处再显式同步计数文案
                 // （renderBookmarkList 分块 rAF 晚到时文案不被旧帧覆盖）。
                 try { UI.updateSelectCount?.(); } catch { /* 忽略 */ }
