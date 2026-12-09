@@ -257,23 +257,25 @@ const CONFIG = {
 // ===========================================
 const SUPPORTED_FILE_TYPES = Object.freeze(new Set([
     // Audio
-    "aac", "adts", "mid", "midi", "mp3", "mpga", "m4a", "m4b", "mp4", "oga", "ogg", "wav", "wma",
-    // Document
-    "pdf", "txt", "json", "doc", "dot", "docx", "dotx", "xls", "xlt", "xla", "xlsx", "xltx",
-    "ppt", "pot", "pps", "ppa", "pptx", "potx",
+    "aac", "adts", "aiff", "flac", "mid", "midi", "mp3", "mpga", "m4a", "m4b", "mp4", "oga", "ogg", "opus", "wav", "weba", "wma",
+    // Document & Archive (排除可执行/脚本扩展名如 js/exe/dll/so/bat/ps1/sh)
+    "pdf", "txt", "md", "csv", "json", "xml", "doc", "dot", "docx", "dotx", "xls", "xlt", "xla", "xlsx", "xltx",
+    "ppt", "pot", "pps", "ppa", "pptx", "potx", "zip", "rar", "7z", "tar", "gz",
     // Image
-    "gif", "heic", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "ico",
+    "avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "ico",
     // Video
-    "amv", "asf", "wmv", "avi", "f4v", "flv", "gifv", "m4v", "mp4", "mkv", "webm", "mov", "qt", "mpeg",
+    "3gp", "amv", "asf", "wmv", "avi", "f4v", "flv", "gifv", "m4v", "mp4", "mkv", "mpg", "ogv", "webm", "mov", "qt", "mpeg",
 ]));
 
 const EXT_TO_MIME = Object.freeze({
     // Audio
-    aac: "audio/aac", adts: "audio/aac", mid: "audio/midi", midi: "audio/midi",
-    mp3: "audio/mpeg", mpga: "audio/mpeg", m4a: "audio/mp4", m4b: "audio/mp4",
-    oga: "audio/ogg", ogg: "audio/ogg", wav: "audio/wav", wma: "audio/x-ms-wma",
-    // Document
-    pdf: "application/pdf", txt: "text/plain", json: "application/json",
+    aac: "audio/aac", adts: "audio/aac", aiff: "audio/aiff", flac: "audio/flac",
+    mid: "audio/midi", midi: "audio/midi", mp3: "audio/mpeg", mpga: "audio/mpeg",
+    m4a: "audio/mp4", m4b: "audio/mp4", oga: "audio/ogg", ogg: "audio/ogg",
+    opus: "audio/opus", wav: "audio/wav", weba: "audio/webm", wma: "audio/x-ms-wma",
+    // Document & Archive
+    pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv",
+    json: "application/json", xml: "application/xml",
     doc: "application/msword", dot: "application/msword",
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     dotx: "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
@@ -284,33 +286,36 @@ const EXT_TO_MIME = Object.freeze({
     pps: "application/vnd.ms-powerpoint", ppa: "application/vnd.ms-powerpoint",
     pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     potx: "application/vnd.openxmlformats-officedocument.presentationml.template",
+    zip: "application/zip", rar: "application/vnd.rar", "7z": "application/x-7z-compressed",
+    tar: "application/x-tar", gz: "application/gzip",
     // Image
-    gif: "image/gif", heic: "image/heic", jpeg: "image/jpeg", jpg: "image/jpeg",
-    png: "image/png", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff",
-    webp: "image/webp", ico: "image/vnd.microsoft.icon",
+    avif: "image/avif", bmp: "image/bmp", gif: "image/gif", heic: "image/heic", heif: "image/heif",
+    jpeg: "image/jpeg", jpg: "image/jpeg", png: "image/png", svg: "image/svg+xml",
+    tif: "image/tiff", tiff: "image/tiff", webp: "image/webp", ico: "image/vnd.microsoft.icon",
     // Video
-    amv: "video/x-amv", asf: "video/x-ms-asf", wmv: "video/x-ms-asf",
+    "3gp": "video/3gpp", amv: "video/x-amv", asf: "video/x-ms-asf", wmv: "video/x-ms-asf",
     avi: "video/x-msvideo", f4v: "video/x-f4v", flv: "video/x-flv",
-    m4v: "video/mp4", mp4: "video/mp4", mkv: "video/mp4",
-    webm: "video/webm", mov: "video/quicktime", qt: "video/quicktime", mpeg: "video/mpeg",
+    m4v: "video/mp4", mp4: "video/mp4", mkv: "video/mp4", mpg: "video/mpeg",
+    ogv: "video/ogg", webm: "video/webm", mov: "video/quicktime", qt: "video/quicktime", mpeg: "video/mpeg",
 });
 
 const FILE_TYPE_CATEGORY = Object.freeze({
-    aac: "audio", adts: "audio", mid: "audio", midi: "audio",
+    aac: "audio", adts: "audio", aiff: "audio", flac: "audio", mid: "audio", midi: "audio",
     mp3: "audio", mpga: "audio", m4a: "audio", m4b: "audio",
-    oga: "audio", ogg: "audio", wav: "audio", wma: "audio",
-    pdf: "file", txt: "file", json: "file",
+    oga: "audio", ogg: "audio", opus: "audio", wav: "audio", weba: "audio", wma: "audio",
+    pdf: "file", txt: "file", md: "file", csv: "file", json: "file", xml: "file",
     doc: "file", dot: "file", docx: "file", dotx: "file",
     xls: "file", xlt: "file", xla: "file", xlsx: "file", xltx: "file",
     ppt: "file", pot: "file", pps: "file", ppa: "file", pptx: "file", potx: "file",
-    gif: "image", heic: "image", jpeg: "image", jpg: "image", png: "image",
-    svg: "image", tif: "image", tiff: "image", webp: "image", ico: "image",
-    amv: "video", asf: "video", wmv: "video", avi: "video",
+    zip: "file", rar: "file", "7z": "file", tar: "file", gz: "file",
+    avif: "image", bmp: "image", gif: "image", heic: "image", heif: "image",
+    jpeg: "image", jpg: "image", png: "image", svg: "image", tif: "image", tiff: "image", webp: "image", ico: "image",
+    "3gp": "video", amv: "video", asf: "video", wmv: "video", avi: "video",
     f4v: "video", flv: "video", gifv: "video", m4v: "video",
-    mp4: "video", mkv: "video", webm: "video", mov: "video", qt: "video", mpeg: "video",
+    mp4: "video", mkv: "video", mpg: "video", ogv: "video", webm: "video", mov: "video", qt: "video", mpeg: "video",
 });
 
-const SUPPORTED_IMAGE_TYPES = new Set(["gif", "heic", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "ico"]);
+const SUPPORTED_IMAGE_TYPES = new Set(["avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "ico"]);
 const MULTI_PART_THRESHOLD = 20 * 1024 * 1024; // 20 MiB
 
 function isSupportedFileType(ext) {

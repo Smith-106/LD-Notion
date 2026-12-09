@@ -4,66 +4,11 @@
 // 从 api/index.js 程序化提取，逻辑零修改。
 // 使用 installUploadMethods(NotionAPI) 注入模式避免循环依赖。
 
-const { CONFIG } = require("../config");
+// IMP-H17: 文件类型/MIME/分片阈值统一以 src/config 为单一真相源，消除双份分叉表与危险扩展名放行
+const { CONFIG, isSupportedFileType, getFileCategory, getMimeType, MULTI_PART_THRESHOLD } = require("../config");
 const { Utils } = require("../utils");
 const { NotionOAuth } = require("../auth");
 const { UrlValidator } = require("../security/UrlValidator");
-
-// 文件类型支持检测（内部使用）
-const SUPPORTED_EXTENSIONS = {
-    image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "tiff", "tif", "avif", "heic", "heif"],
-    video: ["mp4", "webm", "mov", "avi", "mkv", "m4v", "wmv", "flv", "mpeg", "mpg", "3gp", "ogv"],
-    audio: ["mp3", "wav", "ogg", "m4a", "aac", "flac", "wma", "aiff", "opus", "weba"],
-    file: ["pdf", "txt", "md", "csv", "json", "xml", "html", "css", "js", "ts", "py", "java", "c", "cpp", "h", "hpp",
-           "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "7z", "tar", "gz", "bin", "exe", "dll", "so",
-           "yaml", "yml", "toml", "ini", "cfg", "conf", "sh", "bat", "ps1", "rb", "go", "rs", "swift", "kt", "scala"]
-};
-
-const MIME_TYPES = {
-    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
-    webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp", ico: "image/x-icon",
-    tiff: "image/tiff", tif: "image/tiff", avif: "image/avif", heic: "image/heic", heif: "image/heif",
-    mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", avi: "video/x-msvideo",
-    mkv: "video/x-matroska", m4v: "video/x-m4v", wmv: "video/x-ms-wmv", flv: "video/x-flv",
-    mpeg: "video/mpeg", mpg: "video/mpeg", "3gp": "video/3gpp", ogv: "video/ogg",
-    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4",
-    aac: "audio/aac", flac: "audio/flac", wma: "audio/x-ms-wma", aiff: "audio/aiff",
-    opus: "audio/opus", weba: "audio/webm",
-    pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv",
-    json: "application/json", xml: "application/xml", html: "text/html", css: "text/css",
-    js: "application/javascript", ts: "application/typescript", py: "text/x-python",
-    java: "text/x-java-source", c: "text/x-c", cpp: "text/x-c++", h: "text/x-c", hpp: "text/x-c++",
-    doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    zip: "application/zip", rar: "application/vnd.rar", "7z": "application/x-7z-compressed",
-    tar: "application/x-tar", gz: "application/gzip", bin: "application/octet-stream",
-    yaml: "text/yaml", yml: "text/yaml", toml: "text/toml", ini: "text/plain",
-    sh: "application/x-sh", bat: "application/x-bat", ps1: "application/x-powershell",
-    rb: "text/x-ruby", go: "text/x-go", rs: "text/x-rust", swift: "text/x-swift",
-    kt: "text/x-kotlin", scala: "text/x-scala"
-};
-
-const MULTI_PART_THRESHOLD = 20 * 1024 * 1024; // 20MB
-
-function isSupportedFileType(ext) {
-    const e = (ext || "").toLowerCase();
-    return Object.values(SUPPORTED_EXTENSIONS).some(arr => arr.includes(e));
-}
-
-function getFileCategory(ext) {
-    const e = (ext || "").toLowerCase();
-    for (const [cat, exts] of Object.entries(SUPPORTED_EXTENSIONS)) {
-        if (exts.includes(e)) return cat;
-    }
-    return "file";
-}
-
-function getMimeType(ext) {
-    // P4 收敛(c07): 字面量对象的原型链键(constructor/toString)会返回非字符串值
-    const key = (ext || "").toLowerCase();
-    return Object.prototype.hasOwnProperty.call(MIME_TYPES, key) ? MIME_TYPES[key] : "application/octet-stream";
-}
 
 // F2(odyssey-review): multipart 头注入防护 — 文件名剥离双引号与 CR/LF,
 // 防止破坏 Content-Disposition 头结构(边界/伪头注入面); 源为本地文件名, 低危但可修复
