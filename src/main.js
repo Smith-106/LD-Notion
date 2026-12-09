@@ -125,7 +125,7 @@ function main() {
       try {
         // 初始化主题系统
         DesignSystem.initTheme();
-        await NotionOAuth.handleRedirectCallback();
+        const handledOAuthCallback = await NotionOAuth.handleRedirectCallback();
         NotionOAuth.syncApiKeyInputs();
 
         currentSite = SiteDetector.detect();
@@ -166,22 +166,26 @@ function main() {
             });
         }
 
-        // F-03: 仅在受信任一方站点消费 OAuth 通知与授权后目标发现结果，禁止在任意第三方 GENERIC 网页强制挂载面板泄密
+        // F-03: 仅在受信任一方站点消费 OAuth 通知与授权后目标发现结果；
+        // 自定义 GENERIC OAuth 回调页仅在 handleRedirectCallback() 验签返回 true 时展示当次回调通知，
+        // 禁止在任意非回调第三方 GENERIC 网页消费 notice / postAuthTarget 或强制挂载面板泄密
         const isTrustedAuthUiSite = currentSite === SiteDetector.SITES.LINUX_DO
             || currentSite === SiteDetector.SITES.NOTION
             || currentSite === SiteDetector.SITES.ZHIHU;
-        if (isTrustedAuthUiSite) {
+        const canShowOAuthNotice = isTrustedAuthUiSite || handledOAuthCallback === true;
+        if (canShowOAuthNotice) {
             const notice = NotionOAuth.consumeNotice();
             if (notice?.message) {
                 if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.showStatus === "function") {
                     NotionSiteUI.showStatus(notice.message, notice.type || "info");
-                } else if (currentSite === SiteDetector.SITES.ZHIHU && typeof GenericUI.showStatus === "function") {
+                } else if ((currentSite === SiteDetector.SITES.ZHIHU || currentSite === SiteDetector.SITES.GENERIC) && typeof GenericUI.showStatus === "function") {
                     GenericUI.showStatus(notice.message, notice.type || "info");
                 } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.showStatus === "function") {
                     UI.showStatus(notice.message, notice.type || "info");
                 }
             }
-
+        }
+        if (isTrustedAuthUiSite) {
             const postAuthTarget = NotionOAuth.consumePostAuthTarget();
             if (postAuthTarget) {
                 if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.applyPostAuthTarget === "function") {

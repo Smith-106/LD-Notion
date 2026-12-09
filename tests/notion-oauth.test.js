@@ -5468,7 +5468,7 @@ function createWorkspaceVisualizationFixture(harness) {
         const harness = createHarness();
         const container = createElementStub();
         const chatInput = createElementStub();
-        let sent = 0;
+        const sentCommands = [];
         const chips = STABLE_WELCOME_CHIPS.map(({ command }) => Object.assign(createElementStub(), {
             getAttribute: (name) => (name === 'data-cmd' ? command : '')
         }));
@@ -5477,16 +5477,17 @@ function createWorkspaceVisualizationFixture(harness) {
         harness.registerSelector('#ldb-chat-messages', container);
         harness.registerSelector('#ldb-chat-input', chatInput);
         harness.ChatState.messages = [];
-        harness.ChatUI.sendMessage = () => {
-            sent += 1;
+        harness.ChatUI.sendMessage = (cmd) => {
+            sentCommands.push(cmd);
         };
 
         harness.ChatUI.renderMessages();
 
         assertStableWelcomeMarkup(container.innerHTML);
         chips[2].onclick();
-        assert.strictEqual(chatInput.value, '在工作区搜索所有页面');
-        assert.strictEqual(sent, 1);
+        // F-10: 欢迎 chip 直传闭包静态白名单命令给 sendMessage，不再经共享 DOM 输入框中转
+        assert.deepStrictEqual(sentCommands, ['在工作区搜索所有页面']);
+        assert.strictEqual(chatInput.value, '');
     });
 
     await runTest('scripts/build-extension.js: exports reusable extraction and BookmarkBridge patch seams', async () => {
