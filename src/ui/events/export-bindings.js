@@ -341,6 +341,12 @@ const bindExport = (ctx) => {
                                         responseType: "blob",
                                         timeout: 30000,
                                         onload: (r) => {
+                                            // DISC-01 (PAT-SEM-03): 防 302 重定向至内网/元数据端点（与 notion-upload.js 同口径）
+                                            const finalUrl = r.finalUrl || r.responseURL || "";
+                                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                                                reject(new Error("图片重定向目标未通过安全校验"));
+                                                return;
+                                            }
                                             // P4 收敛(c13): onload 对 4xx/5xx 同样触发 ——
                                             // 错误页字节不得当图片写入
                                             if (r.status >= 200 && r.status < 300) resolve(r.response);
@@ -392,8 +398,13 @@ const bindExport = (ctx) => {
                                         url: match[2],
                                         responseType: "blob",
                                         timeout: 30000,
-                                        // P4 收敛(c13): onload 对 4xx/5xx 同样触发 —— 错误页不得内嵌为 data URL
+                                        // P4 收敛(c13) & DISC-01: 校验重定向 finalUrl 与 2xx 状态码，防 SSRF 与错误页入 data URL
                                         onload: (r) => {
+                                            const finalUrl = r.finalUrl || r.responseURL || "";
+                                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                                                reject(new Error("图片重定向目标未通过安全校验"));
+                                                return;
+                                            }
                                             if (r.status >= 200 && r.status < 300) resolve(r);
                                             else reject(new Error(`图片下载失败: HTTP ${r.status}`));
                                         },

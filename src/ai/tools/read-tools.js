@@ -26,14 +26,21 @@ module.exports = {
             if (type === "page") filter = { property: "object", value: "page" };
             else if (type === "database") filter = { property: "object", value: "database" };
 
-            // 分页获取结果（最多 10 页，防止大型工作区过多 API 调用）
+            // 分页获取结果（最多 10 页 + seenCursors 防游标环）
             let allResults = [];
+            const seenCursors = new Set();
             let cursor = undefined;
             let pageCount = 0;
             do {
                 const response = await NotionAPI.search(query, filter, settings.notionApiKey, cursor);
                 allResults = allResults.concat(response.results || []);
-                cursor = response.has_more ? response.next_cursor : undefined;
+                const nextCursor = response.has_more ? response.next_cursor : undefined;
+                if (nextCursor && seenCursors.has(nextCursor)) {
+                    cursor = undefined;
+                } else {
+                    cursor = nextCursor;
+                    if (cursor) seenCursors.add(cursor);
+                }
                 pageCount++;
             } while (cursor && pageCount < 10);
             const results = allResults;
@@ -224,6 +231,7 @@ module.exports = {
             let queryTruncated = false;
             const queryOneDb = async (dbId) => {
                 const pages = [];
+                const seenCursors = new Set();
                 let cursor = null;
                 let hasMore = true;
                 let pageCount = 0;
@@ -240,8 +248,15 @@ module.exports = {
                             cursor, settings.notionApiKey);
                     }
                     pages.push(...(response.results || []));
-                    hasMore = response.has_more;
-                    cursor = response.next_cursor;
+                    const nextCursor = response.has_more ? response.next_cursor : null;
+                    if (response.has_more && (!nextCursor || seenCursors.has(nextCursor))) {
+                        queryTruncated = true;
+                        hasMore = false;
+                        break;
+                    }
+                    hasMore = Boolean(nextCursor);
+                    cursor = nextCursor;
+                    if (cursor) seenCursors.add(cursor);
                     pageCount++;
                 }
                 if (hasMore) queryTruncated = true;

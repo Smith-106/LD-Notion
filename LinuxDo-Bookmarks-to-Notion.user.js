@@ -9830,12 +9830,19 @@ Content-Type: ${safeContentType}\r
             if (type === "page") filter = { property: "object", value: "page" };
             else if (type === "database") filter = { property: "object", value: "database" };
             let allResults = [];
+            const seenCursors = /* @__PURE__ */ new Set();
             let cursor = void 0;
             let pageCount = 0;
             do {
               const response = await NotionAPI2.search(query, filter, settings.notionApiKey, cursor);
               allResults = allResults.concat(response.results || []);
-              cursor = response.has_more ? response.next_cursor : void 0;
+              const nextCursor = response.has_more ? response.next_cursor : void 0;
+              if (nextCursor && seenCursors.has(nextCursor)) {
+                cursor = void 0;
+              } else {
+                cursor = nextCursor;
+                if (cursor) seenCursors.add(cursor);
+              }
               pageCount++;
             } while (cursor && pageCount < 10);
             const results = allResults;
@@ -10009,6 +10016,7 @@ Content-Type: ${safeContentType}\r
             let queryTruncated = false;
             const queryOneDb = async (dbId) => {
               const pages = [];
+              const seenCursors = /* @__PURE__ */ new Set();
               let cursor = null;
               let hasMore = true;
               let pageCount = 0;
@@ -10033,8 +10041,15 @@ Content-Type: ${safeContentType}\r
                   );
                 }
                 pages.push(...response.results || []);
-                hasMore = response.has_more;
-                cursor = response.next_cursor;
+                const nextCursor = response.has_more ? response.next_cursor : null;
+                if (response.has_more && (!nextCursor || seenCursors.has(nextCursor))) {
+                  queryTruncated = true;
+                  hasMore = false;
+                  break;
+                }
+                hasMore = Boolean(nextCursor);
+                cursor = nextCursor;
+                if (cursor) seenCursors.add(cursor);
                 pageCount++;
               }
               if (hasMore) queryTruncated = true;
@@ -29766,6 +29781,11 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                           responseType: "blob",
                           timeout: 3e4,
                           onload: (r) => {
+                            const finalUrl = r.finalUrl || r.responseURL || "";
+                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                              reject(new Error("\u56FE\u7247\u91CD\u5B9A\u5411\u76EE\u6807\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C"));
+                              return;
+                            }
                             if (r.status >= 200 && r.status < 300) resolve(r.response);
                             else reject(new Error(`\u56FE\u7247\u4E0B\u8F7D\u5931\u8D25: HTTP ${r.status}`));
                           },
@@ -29809,8 +29829,13 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
                           url: match[2],
                           responseType: "blob",
                           timeout: 3e4,
-                          // P4 收敛(c13): onload 对 4xx/5xx 同样触发 —— 错误页不得内嵌为 data URL
+                          // P4 收敛(c13) & DISC-01: 校验重定向 finalUrl 与 2xx 状态码，防 SSRF 与错误页入 data URL
                           onload: (r) => {
+                            const finalUrl = r.finalUrl || r.responseURL || "";
+                            if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
+                              reject(new Error("\u56FE\u7247\u91CD\u5B9A\u5411\u76EE\u6807\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C"));
+                              return;
+                            }
                             if (r.status >= 200 && r.status < 300) resolve(r);
                             else reject(new Error(`\u56FE\u7247\u4E0B\u8F7D\u5931\u8D25: HTTP ${r.status}`));
                           },
@@ -31295,7 +31320,10 @@ ${preview}${more}
             UI2.updateExportTargetSummary();
           };
           refs.databaseIdInput.onchange = (e) => {
-            void UICommandService2.execute("apply_workspace_selection", { selectedValue: `database:${e.target.value.trim()}` });
+            UICommandService2.execute("apply_workspace_selection", { selectedValue: `database:${e.target.value.trim()}` }).catch((error) => {
+              console.warn("[LD-Notion] \u4FDD\u5B58\u6570\u636E\u5E93 ID \u5931\u8D25:", error);
+              UI2.showStatus(`\u4FDD\u5B58\u6570\u636E\u5E93 ID \u5931\u8D25: ${(error == null ? void 0 : error.message) || error}`, "error");
+            });
             updateExportButtonState();
             UI2.updateExportTargetSummary();
           };
@@ -31475,14 +31503,20 @@ ${preview}${more}
                 refs.databaseIdInput.value = id;
                 refs.exportTargetDatabaseRadio.checked = true;
                 handleExportTargetChange({ target: { value: CONFIG2.EXPORT_TARGET_TYPES.DATABASE } });
-                void UICommandService2.execute("apply_workspace_selection", { selectedValue: `database:${id}` });
+                UICommandService2.execute("apply_workspace_selection", { selectedValue: `database:${id}` }).catch((error) => {
+                  console.warn("[LD-Notion] \u4FDD\u5B58\u6240\u9009\u6570\u636E\u5E93\u5931\u8D25:", error);
+                  UI2.showStatus(`\u4FDD\u5B58\u6240\u9009\u6570\u636E\u5E93\u5931\u8D25: ${(error == null ? void 0 : error.message) || error}`, "error");
+                });
                 UI2.showStatus("\u5DF2\u9009\u62E9\u6570\u636E\u5E93\uFF0C\u81EA\u52A8\u5207\u6362\u4E3A\u6570\u636E\u5E93\u5BFC\u51FA\u6A21\u5F0F", "info");
                 if (lastWorkspaceTargets) renderWorkspaceTip(lastWorkspaceTargets, id);
               } else if (type === "page") {
                 refs.parentPageIdInput.value = id;
                 refs.exportTargetPageRadio.checked = true;
                 handleExportTargetChange({ target: { value: CONFIG2.EXPORT_TARGET_TYPES.PAGE } });
-                void UICommandService2.execute("apply_workspace_selection", { selectedValue: `page:${id}` });
+                UICommandService2.execute("apply_workspace_selection", { selectedValue: `page:${id}` }).catch((error) => {
+                  console.warn("[LD-Notion] \u4FDD\u5B58\u6240\u9009\u7236\u9875\u9762\u5931\u8D25:", error);
+                  UI2.showStatus(`\u4FDD\u5B58\u6240\u9009\u7236\u9875\u9762\u5931\u8D25: ${(error == null ? void 0 : error.message) || error}`, "error");
+                });
                 UI2.showStatus("\u5DF2\u9009\u62E9\u9875\u9762\uFF0C\u81EA\u52A8\u5207\u6362\u4E3A\u9875\u9762\u5BFC\u51FA\u6A21\u5F0F", "info");
                 if (lastWorkspaceTargets) renderWorkspaceTip(lastWorkspaceTargets, "");
               }

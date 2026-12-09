@@ -1136,7 +1136,10 @@ const UIEvents = {
             UI.updateExportTargetSummary();
         };
         refs.databaseIdInput.onchange = (e) => {
-            void UICommandService.execute("apply_workspace_selection", { selectedValue: `database:${e.target.value.trim()}` });
+            UICommandService.execute("apply_workspace_selection", { selectedValue: `database:${e.target.value.trim()}` }).catch((error) => {
+                console.warn("[LD-Notion] 保存数据库 ID 失败:", error);
+                UI.showStatus(`保存数据库 ID 失败: ${error?.message || error}`, "error");
+            });
             updateExportButtonState();
             UI.updateExportTargetSummary();
         };
@@ -1342,7 +1345,10 @@ const UIEvents = {
                     refs.databaseIdInput.value = id;
                     refs.exportTargetDatabaseRadio.checked = true;
                     handleExportTargetChange({ target: { value: CONFIG.EXPORT_TARGET_TYPES.DATABASE } });
-                    void UICommandService.execute("apply_workspace_selection", { selectedValue: `database:${id}` });
+                    UICommandService.execute("apply_workspace_selection", { selectedValue: `database:${id}` }).catch((error) => {
+                        console.warn("[LD-Notion] 保存所选数据库失败:", error);
+                        UI.showStatus(`保存所选数据库失败: ${error?.message || error}`, "error");
+                    });
                     UI.showStatus("已选择数据库，自动切换为数据库导出模式", "info");
                     if (lastWorkspaceTargets) renderWorkspaceTip(lastWorkspaceTargets, id);
                 } else if (type === "page") {
@@ -1353,7 +1359,10 @@ const UIEvents = {
                     // P3 共识(dsf+glm): 程序赋值不触发 onchange, 需显式刷新按钮可用性/
                     // 目标摘要/区域显示态, 与 database 分支保持一致。
                     handleExportTargetChange({ target: { value: CONFIG.EXPORT_TARGET_TYPES.PAGE } });
-                    void UICommandService.execute("apply_workspace_selection", { selectedValue: `page:${id}` });
+                    UICommandService.execute("apply_workspace_selection", { selectedValue: `page:${id}` }).catch((error) => {
+                        console.warn("[LD-Notion] 保存所选父页面失败:", error);
+                        UI.showStatus(`保存所选父页面失败: ${error?.message || error}`, "error");
+                    });
                     UI.showStatus("已选择页面，自动切换为页面导出模式", "info");
                     if (lastWorkspaceTargets) renderWorkspaceTip(lastWorkspaceTargets, "");
                 }

@@ -77,7 +77,10 @@ const SyncLedger = {
     async pullRows({ NotionAPI, apiKey, databaseId, context = {} }) {
         await SyncRateLimiter.selfAcquire();
         const rows = [];
+        const seenCursors = new Set();
+        const MAX_PULL_PAGES = 50;
         let cursor = null;
+        let pageCount = 0;
         do {
             await SyncRateLimiter.acquire();
             const response = await NotionAPI.queryDatabase(databaseId, undefined, null, cursor, apiKey);
@@ -88,9 +91,11 @@ const SyncLedger = {
                 console.warn(`[LD-Notion] 同步介质行数达上限 ${SyncConstants.MAX_ROWS}, 剩余行已忽略`);
                 break;
             }
+            pageCount++;
             const nextCursor = response?.has_more ? response.next_cursor : null;
-            // dsf P2 共识: 游标不前进时原 while 会死循环(异常 API 行为/代理重放)
-            if (nextCursor && nextCursor === cursor) break;
+            // dsf P2 共识 & DISC-03: 多跳游标环（A→B→A）或空页死循环均终止
+            if (!nextCursor || seenCursors.has(nextCursor) || pageCount >= MAX_PULL_PAGES) break;
+            seenCursors.add(nextCursor);
             cursor = nextCursor;
         } while (cursor);
         return rows;
