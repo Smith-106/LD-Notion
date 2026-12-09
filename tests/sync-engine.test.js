@@ -251,3 +251,226 @@ describe("SyncEngine 双设备收敛", () => {
         expect(globalThis.__auditLog.some((e) => e.context && e.context.droppedStaleSettings === 1)).toBe(true);
     });
 });
+
+describe("IMP-M20: SyncEngine 高风险分支运行时覆盖", () => {
+    beforeEach(() => {
+        resetAll();
+        store.set(CONFIG.STORAGE_KEYS.SYNC_DEVICE_ID, "b".repeat(32));
+        store.set(CONFIG.STORAGE_KEYS.SYNC_ENABLED, true);
+        store.set(CONFIG.STORAGE_KEYS.SYNC_MODE, "personal");
+        store.set(CONFIG.STORAGE_KEYS.SYNC_DATABASE_ID, "db-m20");
+    });
+
+    const makeRowPage = (id, kind, key, payloadObj) => ({
+        id,
+        properties: {
+            "键": { title: [{ plain_text: key }] },
+            "类型": { rich_text: [{ plain_text: kind }] },
+            "版本": { number: 1 },
+            "更新时间": { rich_text: [{ plain_text: new Date().toISOString() }] },
+            "设备": { rich_text: [{ plain_text: "dev-remote" }] },
+            "数据": { rich_text: [{ plain_text: JSON.stringify(payloadObj) }] },
+        },
+    });
+
+    it("push 清理全部过期的陈旧 dedup 介质行", async () => {
+        const expiredTs = Date.now() - 120 * 24 * 60 * 60 * 1000;
+        const updates = [];
+        const notion = {
+            queryDatabase: async () => ({
+                results: [makeRowPage("p-stale-zhihu", "dedup", "zhihu", { dedup: { zhihu: { "h:old": expiredTs } } })],
+                has_more: false,
+                next_cursor: null,
+            }),
+            updatePage: async (pageId, props) => { updates.push({ pageId, payload: JSON.parse(props["数据"].rich_text[0].text.content) }); return {}; },
+            request: async () => ({ id: "p-new" }),
+        };
+        SyncEngine.init({
+            Storage: require("../src/storage").Storage,
+            SyncStateV2,
+            DedupStore,
+            NotionAPI: notion,
+            OperationGuard: makeGuard(true),
+            OperationLog: makeLog(),
+            apiKeyProvider: () => "test-key",
+        });
+
+        const res = await SyncEngine.push({ reason: "stale-cleanup" });
+        expect(res.ok).toBe(true);
+        const cleared = updates.find((u) => u.pageId === "p-stale-zhihu");
+        expect(cleared).toBeTruthy();
+        expect(cleared.payload).toEqual({ dedup: { zhihu: {} } });
+    });
+
+    it("push 与远端已有新鲜 dedup 条目做并集 rebase 且剔除远端过期项", async () => {
+        const now = Date.now();
+        const expiredTs = now - 120 * 24 * 60 * 60 * 1000;
+        const updates = [];
+        const notion = {
+            queryDatabase: async () => ({
+                results: [
+                    makeRowPage("p-ld", "dedup", "linuxdo", {
+                        dedup: { linuxdo: { "remote-fresh": now - 1000, "remote-expired": expiredTs } },
+                    }),
+                ],
+                has_more: false,
+                next_cursor: null,
+            }),
+            updatePage: async (pageId, props) => { updates.push({ pageId, payload: JSON.parse(props["数据"].rich_text[0].text.content) }); return {}; },
+            request: async () => ({ id: "p-new" }),
+        };
+        SyncEngine.init({
+            Storage: require("../src/storage").Storage,
+            SyncStateV2,
+            DedupStore,
+            NotionAPI: notion,
+            OperationGuard: makeGuard(true),
+            OperationLog: makeLog(),
+            apiKeyProvider: () => "test-key",
+        });
+
+        DedupStore.markSeen("linuxdo", "local-item", now);
+        const res = await SyncEngine.push({ reason: "rebase-union" });
+        expect(res.ok).toBe(true);
+        const ldUpdate = updates.find((u) => u.pageId === "p-ld");
+        expect(ldUpdate).toBeTruthy();
+        expect(ldUpdate.payload.dedup.linuxdo["local-item"]).toBeDefined();
+        expect(ldUpdate.payload.dedup.linuxdo["remote-fresh"]).toBeDefined();
+        expect(ldUpdate.payload.dedup.linuxdo["remote-expired"]).toBeUndefined();
+    });
+
+    it("_enforceRowBudget 拆分超预算 settings 行且 push 清理已收缩的旧 settings 分片", async () => {
+        const bigSettings = {};
+        const stamp = new Date().toISOString();
+        for (let i = 0; i < 6; i++) {
+            bigSettings[`key_${i}`] = { value: "x".repeat(450), updatedAt: stamp, deviceId: "dev-a" };
+        }
+        const budgeted = SyncEngine._enforceRowBudget([{
+            kind: "settings",
+            key: "settings",
+            version: 1,
+            updatedAt: stamp,
+            deviceId: "dev-a",
+            payload: { settings: bigSettings },
+        }], 1200);
+        expect(budgeted.length).toBeGreaterThan(1);
+        for (const shard of budgeted) {
+            expect(shard.key.startsWith("settings#")).toBe(true);
+            expect(JSON.stringify(shard.payload).length).toBeLessThanOrEqual(1200);
+        }
+
+        // 旧 settings#7 分片在当前收缩为单行 settings 后应被清空覆盖
+        const updates = [];
+        const notion = {
+            queryDatabase: async () => ({
+                results: [makeRowPage("p-old-shard", "settings", "settings#7", { settings: { ldb_theme_preference: { value: "dark", updatedAt: stamp, deviceId: "dev-a" } } })],
+                has_more: false,
+                next_cursor: null,
+            }),
+            updatePage: async (pageId, props) => { updates.push({ pageId, payload: JSON.parse(props["数据"].rich_text[0].text.content) }); return {}; },
+            request: async () => ({ id: "p-new" }),
+        };
+        SyncEngine.init({
+            Storage: require("../src/storage").Storage,
+            SyncStateV2,
+            DedupStore,
+            NotionAPI: notion,
+            OperationGuard: makeGuard(true),
+            OperationLog: makeLog(),
+            apiKeyProvider: () => "test-key",
+        });
+
+        const res = await SyncEngine.push({ reason: "shard-cleanup" });
+        expect(res.ok).toBe(true);
+        const cleared = updates.find((u) => u.pageId === "p-old-shard");
+        expect(cleared).toBeTruthy();
+        expect(cleared.payload).toEqual({ settings: {} });
+    });
+
+    it("_schedulePush 遇 busy 最多重排 3 次并在耗尽后告警", async () => {
+        vi.useFakeTimers();
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            initEngine("A");
+            SyncEngine._running = true;
+            SyncEngine._schedulePush(10, 0);
+            for (let i = 0; i < 4; i++) {
+                await vi.advanceTimersByTimeAsync(15);
+            }
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("多端同步推送持续繁忙"));
+        } finally {
+            SyncEngine._running = false;
+            if (SyncEngine._pushTimer) {
+                clearTimeout(SyncEngine._pushTimer);
+                SyncEngine._pushTimer = null;
+            }
+            warnSpy.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+
+    it("applyRemote 在 shared 模式跳过 personal 设置并按 confirmLevel 拦截高价值键", () => {
+        store.set(CONFIG.STORAGE_KEYS.SYNC_MODE, "shared");
+        const guard = { ...makeGuard(true), getLevel: () => 1 };
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            SyncEngine.init({
+                Storage: require("../src/storage").Storage,
+                SyncStateV2,
+                DedupStore,
+                NotionAPI: fakeNotion("A"),
+                OperationGuard: guard,
+                OperationLog: makeLog(),
+                apiKeyProvider: () => "test-key",
+            });
+            const applied = SyncEngine.applyRemote({
+                dedupEntries: [],
+                watermarkWinners: [],
+                settingsWinners: [
+                    { key: "ldb_agent_persona_name", entry: { value: "PrivatePersona" } },
+                    { key: "ldb_notion_database_id", entry: { value: "db-hijack" } },
+                    { key: "ldb_theme_preference", entry: { value: "dark" } },
+                ],
+            });
+            expect(applied).toEqual({ dedupEntries: 0, watermarkWinners: 0, settingsWinners: 1, permissionSkipped: 1 });
+            expect(store.get("ldb_agent_persona_name")).toBeUndefined();
+            expect(store.get("ldb_notion_database_id")).toBeUndefined();
+            expect(store.get("ldb_theme_preference")).toBe("dark");
+        } finally {
+            warnSpy.mockRestore();
+        }
+    });
+
+    it("resetRemote 无 confirm 拒绝；归档失败保留 databaseId；成功后清空引用", async () => {
+        const requests = [];
+        let shouldFail = true;
+        SyncEngine.init({
+            Storage: require("../src/storage").Storage,
+            SyncStateV2,
+            DedupStore,
+            NotionAPI: {
+                request: async (method, endpoint, body) => {
+                    requests.push({ method, endpoint, body });
+                    if (shouldFail) throw new Error("archive failed");
+                    return { archived: true };
+                },
+            },
+            OperationGuard: makeGuard(true),
+            OperationLog: makeLog(),
+            apiKeyProvider: () => "test-key",
+        });
+
+        const denied = await SyncEngine.resetRemote();
+        expect(denied).toEqual({ ok: false, outcome: "need-confirm" });
+        expect(requests).toHaveLength(0);
+
+        await expect(SyncEngine.resetRemote({ confirm: true })).rejects.toThrow("archive failed");
+        expect(SyncConfig.getDatabaseId()).toBe("db-m20");
+
+        shouldFail = false;
+        const okRes = await SyncEngine.resetRemote({ confirm: true });
+        expect(okRes).toEqual({ ok: true, outcome: "reset" });
+        expect(requests.at(-1)).toEqual({ method: "PATCH", endpoint: "/databases/db-m20", body: { archived: true } });
+        expect(SyncConfig.getDatabaseId()).toBe("");
+    });
+});

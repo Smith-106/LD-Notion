@@ -12,8 +12,6 @@ const { SyncPayload } = require("./SyncPayload");
 const { SyncSerializer } = require("./SyncSerializer");
 const { SyncLedger } = require("./SyncLedger");
 const { SyncConfig } = require("./SyncConfig");
-const { SyncRateLimiter } = require("./SyncRateLimiter");
-const { SyncCrypto } = require("./SyncCrypto");
 
 const SyncEngine = {
     _deps: null,
@@ -69,7 +67,7 @@ const SyncEngine = {
      * 收集本地状态 → payload(Serializer 过滤+哈希化)
      */
     async _buildLocalPayload() {
-        const { Storage, SyncStateV2, DedupStore, OperationGuard } = SyncEngine._getDeps();
+        const { Storage, SyncStateV2, DedupStore } = SyncEngine._getDeps();
         const deviceId = SyncConfig.getDeviceId();
         const mode = SyncConfig.getMode();
 
@@ -116,7 +114,7 @@ const SyncEngine = {
         // 2/3 共识(glm+qwen): push 缺运行期禁用闸门 —— 防抖回调(状态提交 5s 后)可能落在
         // 用户禁用同步之后, 仍把本地状态写入介质(与 pull 的禁用防御不对称)。
         if (!SyncConfig.isEnabled()) return { ok: false, outcome: "disabled" };
-        const { OperationGuard, OperationLog, NotionAPI } = SyncEngine._getDeps();
+        const { OperationGuard, NotionAPI } = SyncEngine._getDeps();
         if (!OperationGuard.canExecute("sync.state.push")) {
             // v3.14.6 (XN-06): 统一构造器(phase=precheck, force 保审计可见)
             OperationGuard.auditDenied("sync.state.push", {
@@ -135,8 +133,7 @@ const SyncEngine = {
                 SyncConfig.setLastOutcome("not-configured");
                 return { ok: false, outcome: "not-configured" };
             }
-            const { OperationGuard: Guard } = SyncEngine._getDeps();
-            await Guard.execute("sync.state.push", async () => {
+            await OperationGuard.execute("sync.state.push", async () => {
                 // 行模型: 每源一行(dedup+watermark 合并), settings 一行
                 // payload 保持完整嵌套结构 { dedup: {src: {key:ts}}, watermarks: {src: …}, settings: {…} },
                 // 保证 pull 侧 merge 到同一键空间(diffWinners 按 sourceType 查本地账本)。
@@ -744,7 +741,7 @@ const SyncEngine = {
      */
     async resetRemote({ confirm = false } = {}) {
         if (!confirm) return { ok: false, outcome: "need-confirm" };
-        const { OperationGuard, OperationLog, NotionAPI } = SyncEngine._getDeps();
+        const { OperationGuard, NotionAPI } = SyncEngine._getDeps();
         return OperationGuard.execute("sync.medium.reset", async () => {
             const apiKey = SyncEngine._getApiKey();
             const databaseId = SyncConfig.getDatabaseId();

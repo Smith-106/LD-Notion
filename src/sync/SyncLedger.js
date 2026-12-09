@@ -3,10 +3,9 @@
 // SyncLedger — Notion 介质层(幂等 provision / pullRows / pushRow)
 // 全部经 OperationGuard.execute 收口(不裸调 NotionAPI, AGENTS.md 红线)。
 // 行模型: { kind, source, key, version, updatedAt, deviceId, payload, checksum }
-// 介质形态: 同步库每行一个 page, payload 为 rich_text 属性(经 Fragmenter 分片)。
+// 介质形态: 同步库每行一个 page, payload 为 rich_text 属性(v1 单行 JSON，上限 2000 字符)。
 
 const { SyncConstants } = require("./constants");
-const { SyncFragmenter } = require("./SyncFragmenter");
 const { SyncRateLimiter } = require("./SyncRateLimiter");
 
 // 介质行属性名(与 provision 创建的结构一致)
@@ -126,7 +125,7 @@ const SyncLedger = {
     },
 
     /**
-     * 行 → Notion properties(payload 分片存第一片, 其余片存附件块——v1 简化: 单行 payload 分片存储于数据属性, 超限拒绝)
+     * 行 → Notion properties(v1 单行 JSON 存于数据属性，上限 2000 字符，超限显式拒绝)
      */
     _rowToProperties(row) {
         const payloadText = JSON.stringify(row.payload || {});

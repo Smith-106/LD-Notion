@@ -75,8 +75,8 @@ const SyncCrypto = {
             );
         }
         // node fallback
-        const { scryptSync, createCipheriv } = require("crypto");
-        return { mode: "node", key: require("crypto").pbkdf2Sync(passphrase, saltBytes, iterations, 32, "sha256"), createCipheriv };
+        const { pbkdf2Sync, createCipheriv } = require("crypto");
+        return { mode: "node", key: pbkdf2Sync(passphrase, saltBytes, iterations, 32, "sha256"), createCipheriv };
     },
 
     _randomBytes(n) {
