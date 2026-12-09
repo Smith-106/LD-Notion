@@ -501,30 +501,58 @@ const OperationLog = {
         };
     },
 
-    // 敏感字段脱敏：将所有 SENSITIVE_KEYS 对应的值替换为 ***REDACTED***
+    // 敏感字段脱敏：递归脱敏 context/payload 及错误文本，防嵌套对象与自由文本泄露凭据
     redactSensitiveFields: (entry) => {
         if (!entry || typeof entry !== "object") return entry;
         const redacted = { ...entry };
-        // P4 收敛(c10 2/3): 浅拷贝的 context 与调用方同引用 —— 原地脱敏会污染调用方对象。
-        // OperationGuard.execute 在写 guard.decision 审计后仍用同一 context 注册撤销
-        // (NotionAPI.restorePage(context.pageId, context.apiKey)) → 拿到占位串 401, 删除无法恢复。
-        const context = { ...(entry.context || {}) };
         const sensitiveKeys = (CredentialVault && CredentialVault.REDACT_IN_LOGS)
             ? CredentialVault.REDACT_IN_LOGS
             : new Set();
-        for (const key of sensitiveKeys) {
-            if (Object.prototype.hasOwnProperty.call(context, key)) {
-                context[key] = "***REDACTED***";
+        const redactString = (value) => (
+            CredentialVault && typeof CredentialVault.redactText === "function"
+                ? CredentialVault.redactText(value)
+                : String(value)
+        );
+        const sensitiveKeyRe = /api[_-]?key|token|secret|passphrase|password|authorization|cookie/i;
+        const redactValue = (val, depth = 0, seen = new WeakSet()) => {
+            if (typeof val === "string") return redactString(val);
+            if (!val || typeof val !== "object") return val;
+            if (depth >= 6 || seen.has(val)) return "[Truncated]";
+            seen.add(val);
+            if (Array.isArray(val)) {
+                return val.map((item) => redactValue(item, depth + 1, seen));
+            }
+            const out = {};
+            for (const key of Object.keys(val)) {
+                if (sensitiveKeys.has(key) || sensitiveKeyRe.test(key)) {
+                    out[key] = "***REDACTED***";
+                } else {
+                    out[key] = redactValue(val[key], depth + 1, seen);
+                }
+            }
+            return out;
+        };
+
+        // P4 收敛(c10 2/3): 必须深拷贝脱敏避免污染调用方对象（如撤销注册仍需原 context.apiKey）
+        redacted.context = redactValue(entry.context || {});
+        if (entry.payload && typeof entry.payload === "object") {
+            redacted.payload = redactValue(entry.payload);
+        }
+        if (typeof entry.error === "string" && entry.error) {
+            redacted.error = redactString(entry.error);
+        }
+        if (entry.result && typeof entry.result === "object") {
+            redacted.result = { ...entry.result };
+            if (typeof redacted.result.reason === "string" && redacted.result.reason) {
+                redacted.result.reason = redactString(redacted.result.reason);
             }
         }
-        // 通用敏感键名兜底(CWE-532): guard context 用 apiKey 而非存储键名,
-        // 仅按存储键名脱敏会漏掉真实 token 落盘(安全审计 hy3 CRITICAL)。
-        for (const key of Object.keys(context)) {
-            if (/api[_-]?key|token|secret|passphrase|password/i.test(key)) {
-                context[key] = "***REDACTED***";
+        if (entry.target && typeof entry.target === "object") {
+            redacted.target = { ...entry.target };
+            if (typeof redacted.target.title === "string" && redacted.target.title) {
+                redacted.target.title = redactString(redacted.target.title);
             }
         }
-        redacted.context = context;
         return redacted;
     },
 
@@ -586,7 +614,9 @@ const OperationLog = {
             audit_event: entry.audit_event,
             result: {
                 status: entry.result?.status || entry.status,
-                reason: String(entry.result?.reason || "").slice(0, 120),
+                reason: (CredentialVault && typeof CredentialVault.redactText === "function"
+                    ? CredentialVault.redactText(String(entry.result?.reason || ""))
+                    : String(entry.result?.reason || "")).slice(0, 120),
             },
         }));
     },

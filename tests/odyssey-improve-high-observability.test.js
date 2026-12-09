@@ -44,4 +44,54 @@ describe("odyssey-improve High Observability fixes", () => {
             }
         });
     });
+
+    describe("IMP-H09: CredentialVault.redactText & OperationLog recursive redaction", () => {
+        it("redacts Gemini AIza keys, Basic auth headers, short secret_ tokens, and sensitive URL query params", () => {
+            const { CredentialVault } = require("../src/auth/credential-vault");
+            const raw = "key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456 auth=Basic dXNlcjpwYXNzMTIzNDU= notion=secret_abc12345 url=https://example.com/cb?access_token=tok_xyz987&code=oauth_code_1&ok=1";
+            const out = CredentialVault.redactText(raw);
+
+            expect(out).not.toContain("AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456");
+            expect(out).not.toContain("dXNlcjpwYXNzMTIzNDU=");
+            expect(out).not.toContain("secret_abc12345");
+            expect(out).not.toContain("tok_xyz987");
+            expect(out).not.toContain("oauth_code_1");
+            expect(out).toContain("ok=1");
+        });
+
+        it("recursively redacts nested context/payload/error/result.reason without mutating original caller context", () => {
+            const { OperationLog } = require("../src/security");
+            const origContext = {
+                apiKey: "ntn_123456789012345678901234",
+                nested: {
+                    geminiKey: "AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456",
+                    authorization: "Bearer eyJhbGciOiJIUzI1NiJ9",
+                },
+            };
+            const entry = {
+                operationName: "testOp",
+                context: origContext,
+                payload: { inner: { secret: "my-secret", url: "https://a.com/?api_key=leak999" } },
+                error: "failed with Basic dXNlcjpwYXNzMTIzNDU=",
+                result: { status: "failed", reason: "token=secret_xyz987654" },
+                target: { title: "doc?token=my_secret_tok" },
+            };
+            const redacted = OperationLog.redactSensitiveFields(entry);
+
+            expect(redacted.context.apiKey).toBe("***REDACTED***");
+            expect(redacted.context.nested.geminiKey).toBe("***REDACTED***");
+            expect(redacted.context.nested.authorization).toBe("***REDACTED***");
+            expect(redacted.payload.inner.secret).toBe("***REDACTED***");
+            expect(redacted.payload.inner.url).not.toContain("leak999");
+            expect(redacted.error).not.toContain("dXNlcjpwYXNzMTIzNDU=");
+            expect(redacted.result.reason).not.toContain("secret_xyz987654");
+            expect(redacted.target.title).not.toContain("my_secret_tok");
+            // 原始调用方对象不得被污染
+            expect(origContext.apiKey).toBe("ntn_123456789012345678901234");
+            expect(origContext.nested.geminiKey).toBe("AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456");
+
+            const broadcast = OperationLog.projectForBroadcast([entry]);
+            expect(broadcast[0].result.reason).not.toContain("secret_xyz987654");
+        });
+    });
 });

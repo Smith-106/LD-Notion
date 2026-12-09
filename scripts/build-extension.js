@@ -685,7 +685,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
             const finalUrl = response.url || url;
             if (finalUrl && (!isUrlAllowed(finalUrl) || (!initialIsLocal && isLocalUrl(finalUrl)))) {
-                throw new Error("Redirect domain not allowed: " + finalUrl);
+                throw new Error("Redirect domain not allowed: " + String(finalUrl).replace(/[?#].*$/, ""));
             }
             // 提取 response headers
             const respHeaders = [];

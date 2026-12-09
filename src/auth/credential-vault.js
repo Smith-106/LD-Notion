@@ -43,17 +43,18 @@ const CredentialVault = {
         }
         return out
             .replace(/ntn_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***")
-            // P4 收敛(c06): secret_ 为 Notion 旧版 manual Key 与 OAuth Client Secret 形态
-            // (validateManualApiKey 明确接受), 原清单遗漏 → 明文穿透脱敏
-            .replace(/secret_[A-Za-z0-9]{20,}/g, "***REDACTED***")
+            // P4 收敛(c06) & IMP-H09: secret_ 为 Notion 旧版 manual Key 与 OAuth Client Secret 形态
+            .replace(/secret_[A-Za-z0-9_\-]{8,}/g, "***REDACTED***")
             .replace(/sk-[A-Za-z0-9_\-]{20,}/g, "***REDACTED***")
+            .replace(/AIza[0-9A-Za-z_\-]{30,}/g, "***REDACTED***")
             .replace(/Bearer\s+[A-Za-z0-9._\-]{10,}/gi, "Bearer ***REDACTED***")
+            .replace(/Basic\s+[A-Za-z0-9+/=]{12,}/gi, "Basic ***REDACTED***")
             .replace(/github_pat_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***")
             .replace(/ghp_[A-Za-z0-9]{20,}/g, "***REDACTED***")
             .replace(/gho_[A-Za-z0-9]{20,}/g, "***REDACTED***")
             // P4 收敛(c06): 同族前缀 ghu_(user-to-server)/ghs_(server-to-server)/ghr_(refresh)
-            // 原清单遗漏 → 自由文本中的这类 token 明文落盘
-            .replace(/gh[usr]_[A-Za-z0-9]{20,}/g, "***REDACTED***");
+            .replace(/gh[usr]_[A-Za-z0-9]{20,}/g, "***REDACTED***")
+            .replace(/([?&](?:token|key|api_key|apikey|code|access_token|secret)=)[^&#\s]+/gi, "$1***REDACTED***");
     },
 
     hasVault: () => !!CredentialVault._getVaultPayloadRaw(),

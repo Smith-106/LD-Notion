@@ -671,7 +671,7 @@ const Exporter = {
                 // 下后续每个待传文件都注定 401, 继续批量只会重复无效请求并把"鉴权失效"伪装成
                 // "外链回退成功"; 上抛给批次循环的 isAuthTerminalError fail-fast(与 AUD-ARCH-11 同口径)
                 if (Exporter.isAuthTerminalError(e)) throw e;
-                console.warn("[LD-Notion] 文件上传失败:", url, e.message);
+                console.warn("[LD-Notion] 文件上传失败:", String(url || "").replace(/[?#].*$/, ""), e.message);
                 fileUrlCache.set(url, null);
             }
             uploaded++;
@@ -907,7 +907,7 @@ const Exporter = {
         // 双 worker 并发写 Notion。JS 单线程下检查与置位之间无交错点。
         SyncLock.isExporting = true;
         let lease = null;
-        let renewTimer = null;
+        let activeRenewTimer = null;
         let batchStarted = false;
         const results = { success: [], failed: [], skipped: [] };
         const remaining = [];
@@ -926,7 +926,7 @@ const Exporter = {
             // 持有期间每 30s 续约(< 180s TTL); 续约失配(被他 tab 抢占)置 leaseLost 中止批次,
             // 绝不双持有并发写(S1 owner 复核语义, 与 BookmarkAutoImporter CC-04 同构)
             let leaseLost = false;
-            renewTimer = setInterval(() => {
+            const renewTimer = setInterval(() => {
                 // dsf P1 共识: 续约抛错必须视为失租, 否则异常逃逸且 leaseLost 永不置位
                 let renewed;
                 try {
@@ -940,6 +940,7 @@ const Exporter = {
                     clearInterval(renewTimer);
                 }
             }, 30000);
+            activeRenewTimer = renewTimer;
             Exporter.currentIndex = startIndex;
             const concurrency = settings.concurrency || 1;
             const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
@@ -1061,8 +1062,8 @@ const Exporter = {
             if (batchStarted) {
                 try { DedupStore.endBatch("linuxdo"); } catch (e) { console.warn("[LD-Notion] DedupStore.endBatch 异常:", e); }
             }
-            if (renewTimer !== null) {
-                clearInterval(renewTimer);
+            if (activeRenewTimer !== null) {
+                clearInterval(activeRenewTimer);
             }
             if (lease) {
                 try { SyncLock.releaseLease(CONFIG.STORAGE_KEYS.AUTO_SYNC_LEASE, lease); } catch (e) { console.warn("[LD-Notion] releaseLease 异常:", e); }

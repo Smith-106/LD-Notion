@@ -756,7 +756,7 @@ const BookmarkExporter = {
                 BatchTrace.record(batchTrace, { key: bm.url, action: "create", status: "success" });
                 success++;
             } catch (e) {
-                console.warn(`[BookmarkExporter] 导出失败: ${bm.url}`, e);
+                console.warn(`[BookmarkExporter] 导出失败: ${String(bm.url || "").replace(/[?#].*$/, "")}`, e);
                 BookmarkExporter._auditExport("createDatabasePage", "failed",
                     { bookmarkUrl: bm.url, itemName: bm.title, reason: String(e?.message || e) });
                 BatchTrace.record(batchTrace, { key: bm.url, action: "create", status: "failed", reason: String(e?.message || e) });
