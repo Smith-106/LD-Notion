@@ -373,6 +373,7 @@ const SyncStateV2 = {
         if (!normalized?.time) return Array.isArray(items) ? items.slice() : [];
 
         const watermarkMs = Date.parse(normalized.time);
+        const idSet = new Set(normalized.ids);
         for (const item of (items || [])) {
             const itemTime = this.normalizeTime(getTime(item));
             if (!itemTime) { result.push(item); continue; }
@@ -381,13 +382,26 @@ const SyncStateV2 = {
             if (itemMs > watermarkMs) { result.push(item); continue; }
             if (itemMs < watermarkMs) break;
             const itemId = String(getId(item) || "");
-            if (!normalized.ids.includes(itemId)) result.push(item);
+            if (!idSet.has(itemId)) result.push(item);
         }
         return result;
     },
 
     filterItems(items = [], watermark, getTime, getId) {
-        return (items || []).filter((item) => this.isItemAfterWatermark(getTime(item), getId(item), watermark));
+        const list = Array.isArray(items) ? items : [];
+        const normalized = this.normalizeWatermark(watermark);
+        if (!normalized?.time) return list.slice();
+        const watermarkMs = Date.parse(normalized.time);
+        const idSet = new Set(normalized.ids);
+        return list.filter((item) => {
+            const itemTime = this.normalizeTime(getTime(item));
+            if (!itemTime) return true;
+            const itemMs = Date.parse(itemTime);
+            if (!Number.isFinite(itemMs)) return true;
+            if (itemMs > watermarkMs) return true;
+            if (itemMs < watermarkMs) return false;
+            return !idSet.has(String(getId(item) || ""));
+        });
     },
 
     isItemAfterWatermark(timeValue, idValue, watermark) {

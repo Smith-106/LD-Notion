@@ -176,4 +176,26 @@ describe("odyssey-improve Medium Performance fixes (IMP-M10..M14)", () => {
             }
         });
     });
+
+    describe("IMP-M13: SyncStateV2 hoisted watermark parsing & Set ID lookup", () => {
+        it("calls normalizeWatermark once per filterItems/filterOrderedItems call and filters boundary ties accurately", () => {
+            const { SyncStateV2 } = require("../src/storage/SyncState");
+            const normSpy = vi.spyOn(SyncStateV2, "normalizeWatermark");
+            const watermark = { time: "2026-01-02T00:00:00.000Z", ids: ["a", "b"] };
+            const items = [
+                { id: "c", time: "2026-01-03T00:00:00.000Z" },
+                { id: "d", time: "2026-01-02T00:00:00.000Z" },
+                { id: "a", time: "2026-01-02T00:00:00.000Z" },
+                { id: "old", time: "2026-01-01T00:00:00.000Z" },
+            ];
+            const filtered = SyncStateV2.filterItems(items, watermark, (x) => x.time, (x) => x.id);
+            expect(filtered.map((x) => x.id)).toEqual(["c", "d"]);
+            expect(normSpy).toHaveBeenCalledTimes(1);
+
+            normSpy.mockClear();
+            const ordered = SyncStateV2.filterOrderedItems(items, watermark, (x) => x.time, (x) => x.id);
+            expect(ordered.map((x) => x.id)).toEqual(["c", "d"]);
+            expect(normSpy).toHaveBeenCalledTimes(1);
+        });
+    });
 });
