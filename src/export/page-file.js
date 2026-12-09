@@ -154,13 +154,15 @@ const PageFileExporter = {
         const html = String(rawHtml || "");
         if (!html) return "";
 
+        // F-36: 补齐 <plaintext>/<xmp>/<noembed>/<noframes>/表单控件标签与 background/ping 属性拦截
         const BLOCKED_CONTAINER_TAGS = new Set([
             "script", "iframe", "object", "embed", "style", "form",
             "template", "noscript", "applet", "svg", "math",
+            "plaintext", "xmp", "noembed", "noframes", "textarea", "dialog", "select", "button", "option",
         ]);
-        const BLOCKED_VOID_TAGS = new Set(["base", "meta", "link"]);
+        const BLOCKED_VOID_TAGS = new Set(["base", "meta", "link", "input"]);
         const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "poster", "cite"]);
-        const BLOCKED_ATTRS = new Set(["srcdoc", "formaction", "style"]);
+        const BLOCKED_ATTRS = new Set(["srcdoc", "formaction", "style", "background", "ping", "dynsrc", "lowsrc"]);
 
         const decodeEntities = (str) => String(str || "")
             .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16) || 0))
@@ -211,6 +213,9 @@ const PageFileExporter = {
                                 if (!isSafeSrcsetValue(attr.value)) el.removeAttribute(attr.name);
                             }
                         }
+                        if (String(el.tagName || "").toLowerCase() === "a" && el.getAttribute && el.getAttribute("href")) {
+                            el.setAttribute("rel", "noopener noreferrer");
+                        }
                     });
                     return doc.body.innerHTML;
                 }
@@ -220,10 +225,11 @@ const PageFileExporter = {
         }
 
         // 2) 纯 JS O(N) 字符级 HTML5 标签/属性状态机消毒（支持引号内 `>` 与 `/` 属性分隔符）
-        const sanitizeAttrs = (rawAttrs) => {
+        const sanitizeAttrs = (rawAttrs, tagName = "") => {
             const len = rawAttrs.length;
             let pos = 0;
             let out = "";
+            let hasSafeHref = false;
             while (pos < len) {
                 // 跳过空白与 HTML5 允许的 `/` 分隔符
                 while (pos < len && (rawAttrs[pos] === "/" || /\s/.test(rawAttrs[pos]))) pos++;
@@ -257,8 +263,10 @@ const PageFileExporter = {
                 const lowerName = attrName.toLowerCase();
                 if (!/^[a-z][a-z0-9:_-]*$/.test(lowerName)) continue;
                 if (lowerName.startsWith("on") || BLOCKED_ATTRS.has(lowerName)) continue;
+                if (tagName === "a" && lowerName === "rel") continue;
                 if (URL_ATTRS.has(lowerName)) {
                     if (!hasValue || !isSafeUrlAttrValue(attrVal)) continue;
+                    if (lowerName === "href") hasSafeHref = true;
                 } else if (lowerName === "srcset") {
                     if (!hasValue || !isSafeSrcsetValue(attrVal)) continue;
                 }
@@ -267,6 +275,9 @@ const PageFileExporter = {
                 } else {
                     out += ` ${lowerName}`;
                 }
+            }
+            if (tagName === "a" && hasSafeHref) {
+                out += ' rel="noopener noreferrer"';
             }
             return out;
         };
@@ -347,7 +358,7 @@ const PageFileExporter = {
             if (isClosing) {
                 result += `</${lowerTag}>`;
             } else {
-                const cleanAttrs = sanitizeAttrs(isSelfClosing ? trimmedTail.slice(0, -1) : rawTail);
+                const cleanAttrs = sanitizeAttrs(isSelfClosing ? trimmedTail.slice(0, -1) : rawTail, lowerTag);
                 result += `<${lowerTag}${cleanAttrs}${isSelfClosing ? " /" : ""}>`;
             }
             i = gt + 1;
@@ -363,7 +374,8 @@ const PageFileExporter = {
             ? `<a href="${Utils.escapeHtml(rawUrl)}" rel="noopener noreferrer">${title}</a>`
             : `<span>${title}</span>`;
         const safeBody = PageFileExporter.sanitizeStandaloneHtml(bodyHtml || "");
-        return `<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline';">\n<title>${title}</title>\n</head>\n<body>\n<h1>${title}</h1>\n<p>来源：${sourceHtml}</p>\n<article>\n${safeBody}\n</article>\n</body>\n</html>\n`;
+        // F-36: 独立 HTML 存档已剥离 <style>/style 属性，移除冗余 style-src 'unsafe-inline'
+        return `<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:;">\n<title>${title}</title>\n</head>\n<body>\n<h1>${title}</h1>\n<p>来源：${sourceHtml}</p>\n<article>\n${safeBody}\n</article>\n</body>\n</html>\n`;
     },
 
     // JSON 载荷：meta + markdown（可再生，机器可读）

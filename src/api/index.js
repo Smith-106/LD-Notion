@@ -372,25 +372,20 @@ const NotionAPI = {
                 };
             }
 
+            // F-21: fail-closed —— OperationGuard 未注入或权限不足均拒绝修改数据库结构并审计
             const guard = options.guard
                 || (typeof NotionAPI._operationGuardAccessor === "function" ? NotionAPI._operationGuardAccessor() : null);
-            if (guard && typeof guard.canExecute === "function" && !guard.canExecute("updateDatabase")) {
-                const deniedReason = "权限不足：无法修改数据库结构（需 level≥1）";
+            const guardReady = !!(guard && typeof guard.canExecute === "function");
+            if (!guardReady || !guard.canExecute("updateDatabase")) {
+                const deniedReason = guardReady ? "权限不足：无法修改数据库结构（需 level≥1）" : "安全守卫未就绪：拒绝修改数据库结构";
                 if (typeof options.onDenied === "function") {
                     options.onDenied({ databaseId, changes: Object.keys(allChanges), reason: deniedReason });
-                } else if (typeof guard.auditDenied === "function") {
+                } else if (guard && typeof guard.auditDenied === "function") {
                     guard.auditDenied("updateDatabase", {
-                        databaseId,
-                        actor: options.actor || "user",
-                        source: options.source || "api",
-                        changes: Object.keys(allChanges),
+                        databaseId, actor: options.actor || "user", source: options.source || "api", changes: Object.keys(allChanges),
                     }, { phase: "precheck", reason: deniedReason });
                 }
-                return {
-                    success: false,
-                    message: deniedReason,
-                    error: deniedReason,
-                };
+                return { success: false, message: deniedReason, error: deniedReason };
             }
 
             await NotionAPI.request("PATCH", `/databases/${safeDbId}`, {
@@ -399,6 +394,10 @@ const NotionAPI = {
 
             if (typeof options.onSuccess === "function") {
                 options.onSuccess({ databaseId, added: addedKeys, renamed: renamedKeys });
+            } else if (guard && typeof guard.auditSuccess === "function") {
+                guard.auditSuccess("updateDatabase", {
+                    databaseId, actor: options.actor || "user", source: options.source || "api", added: addedKeys, renamed: renamedKeys,
+                });
             }
 
             let message = "";

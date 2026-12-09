@@ -9,9 +9,20 @@ const SiteDetector = {
         GENERIC: "generic",
     },
 
-    // 检测当前站点（精确匹配，防止域名仿冒）
+    // 检测当前站点（精确匹配 + HTTPS 协议校验，防止域名仿冒与明文 HTTP 降级，F-37）
     detect: () => {
-        const hostname = window.location.hostname;
+        const loc = window.location || {};
+        const hostname = String(loc.hostname || "").toLowerCase();
+        const protocol = String(loc.protocol || "").toLowerCase();
+        if (protocol && protocol !== "https:") return SiteDetector.SITES.GENERIC;
+        if (!protocol && typeof loc.href === "string" && /^([a-z][a-z0-9+.-]*:)/i.test(loc.href)) {
+            try {
+                const parsed = new URL(loc.href);
+                if (parsed.hostname.toLowerCase() === hostname && parsed.protocol !== "https:") {
+                    return SiteDetector.SITES.GENERIC;
+                }
+            } catch { /* ignore malformed href */ }
+        }
         if (hostname === "linux.do" || hostname.endsWith(".linux.do")) {
             return SiteDetector.SITES.LINUX_DO;
         }

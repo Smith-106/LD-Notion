@@ -406,9 +406,9 @@ const bindExport = (ctx) => {
                         let md = HTMLToMarkdown.buildFrontmatter(meta);
                         md += `> [!info] 帖子信息\n`;
                         md += `> - **原始链接**: ${Utils.mdLink(topic.title, topic.url)}\n`;
-                        md += `> - **楼主**: @${topic.opUsername || "未知"}\n`;
-                        md += `> - **分类**: ${meta.category || "无"}\n`;
-                        md += `> - **标签**: ${(topic.tags || []).join(", ") || "无"}\n`;
+                        md += `> - **楼主**: @${Utils.mdText(topic.opUsername || "未知")}\n`;
+                        md += `> - **分类**: ${Utils.mdText(meta.category || "无")}\n`;
+                        md += `> - **标签**: ${Utils.mdText((topic.tags || []).join(", ") || "无")}\n`;
                         md += `> - **导出时间**: ${new Date().toLocaleString("zh-CN")}\n\n`;
 
                         filteredPosts.forEach((post, idx) => {

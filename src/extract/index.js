@@ -9,11 +9,22 @@ const { LinuxDoAPI } = require("./LinuxDoAPI");
 
 const ZhihuAPI = {
     detectPage: () => {
-        const url = location.href;
-        if (/zhihu\.com\/question\/\d+\/answer\/\d+/.test(url)) return "answer";
-        if (/zhihu\.com\/question\/\d+/.test(url)) return "question";
-        if (/zhihu\.com\/p\/\d+/.test(url)) return "article";
-        if (/zhihu\.com\/column\/[^/]+\/p\/\d+/.test(url)) return "column_article";
+        // F-37: 严格解析 URL 并锚定 HTTPS + zhihu.com 主机名，阻止查询串/路径中嵌入 zhihu.com 伪造识别
+        let parsed;
+        try {
+            parsed = new URL(String(location.href || ""));
+        } catch {
+            return null;
+        }
+        const host = parsed.hostname.toLowerCase();
+        if (parsed.protocol !== "https:" || (host !== "zhihu.com" && !host.endsWith(".zhihu.com"))) {
+            return null;
+        }
+        const pathname = parsed.pathname;
+        if (/^\/question\/\d+\/answer\/\d+/.test(pathname)) return "answer";
+        if (/^\/question\/\d+/.test(pathname)) return "question";
+        if (/^\/p\/\d+/.test(pathname)) return "article";
+        if (/^\/column\/[^/]+\/p\/\d+/.test(pathname)) return "column_article";
         return null;
     },
 

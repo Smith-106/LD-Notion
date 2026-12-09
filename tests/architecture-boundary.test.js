@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 
 const { analyzeArchitecture, DEFAULT_FILE_LOC_LIMIT } = require("../scripts/arch-guard");
 
-describe("架构边界护栏 (ARCH-01 ~ ARCH-07)", () => {
+describe("架构边界护栏 (ARCH-01 ~ ARCH-09)", () => {
     it("POS-REAL: 真实代码库 0 违规且全量静态扫描在 1000ms 内完成", () => {
         const report = analyzeArchitecture();
         expect(report.violations).toEqual([]);
@@ -111,6 +111,44 @@ describe("架构边界护栏 (ARCH-01 ~ ARCH-07)", () => {
         expect(report.ok).toBe(false);
         const hits = report.violations.filter((v) => v.rule === "ARCH-07" && v.file === "src/workspace/__neg07__.js");
         expect(hits.length).toBe(3);
+    });
+
+    it("NEG-08 (ARCH-08): 拦截任意层新增全局 document.querySelector/getElementById 面板 ID 查询，放行局部 root 查询", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/ui/__neg08__.js": [
+                    "function bad() {",
+                    "  const a = document.querySelector('#ldb-chat-input');",
+                    "  const b = document.getElementById('gclip-submit');",
+                    "  return [a, b];",
+                    "}",
+                    "function ok(panel) { return panel.querySelector('#ldb-chat-input'); }",
+                    "module.exports = { bad, ok };",
+                ].join("\n"),
+            },
+        });
+        expect(report.ok).toBe(false);
+        const hits = report.violations.filter((v) => v.rule === "ARCH-08" && v.file === "src/ui/__neg08__.js");
+        expect(hits.length).toBe(2);
+    });
+
+    it("NEG-09 (ARCH-09): 拦截 Notion url 属性写入点使用弱 /^https?:\\/\\//i 绕过 UrlValidator", () => {
+        const report = analyzeArchitecture({
+            overlayFiles: {
+                "src/bridge/__neg09__.js": [
+                    "function badProps(item) {",
+                    "  return { '链接': { url: /^https?:\\/\\//i.test(item.url) ? item.url : null } };",
+                    "}",
+                    "function badSchema(prop, text, props) {",
+                    "  if (prop.type === 'url' && /^https?:\\/\\//i.test(text)) props.u = { url: text };",
+                    "}",
+                    "module.exports = { badProps, badSchema };",
+                ].join("\n"),
+            },
+        });
+        expect(report.ok).toBe(false);
+        const hits = report.violations.filter((v) => v.rule === "ARCH-09" && v.file === "src/bridge/__neg09__.js");
+        expect(hits.length).toBe(2);
     });
 
     it("POS-NOISE: 注释、正则字面量、方法简写 require(x){} 与对象属性名产生 0 误报", () => {

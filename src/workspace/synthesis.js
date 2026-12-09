@@ -5,6 +5,9 @@
 // 严格纯域模块：零 DOM、零直接外部层导入（外部 AI 能力统一经 aiPort 注入）。
 
 const defaultIsolateContent = (content) => String(content ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// F-28: 纯域内联 Markdown 元数据转义，阻断换行注入标题/列表及链接/HTML 注入
+const mdInline = (value) => String(value ?? "").replace(/[\r\n]+/g, " ").replace(/[\\`*_\[\]<>]/g, "\\$&");
+const mdInlineUrl = (value) => String(value ?? "").replace(/[\r\n\x00-\x1f\x7f]+/g, "").replace(/[<>[\]()]/g, (ch) => encodeURIComponent(ch));
 const defaultGetViewPct = (count, total) => (total > 0 ? Math.round((count / total) * 100) : 0);
 const defaultValidateExternalUrl = (raw) => {
     if (typeof raw !== "string" || !raw || /[\x00-\x1f\x7f]/.test(raw)) return false;
@@ -65,25 +68,25 @@ function buildWorkspaceInsightMarkdown(model, options = {}) {
     const scannedAt = new Date(model.scannedAt).toLocaleString("zh-CN", { hour12: false });
     const structuredPct = getViewPct(model.structuredPages, model.totalPages);
     const sourceLines = (model.sourceBreakdown || []).length > 0
-        ? model.sourceBreakdown.map((item) => `- ${item.label}：${item.count} 页（${item.pct}%）`)
+        ? model.sourceBreakdown.map((item) => `- ${mdInline(item.label)}：${item.count} 页（${item.pct}%）`)
         : ["- 暂无来源分布数据"];
     const categoryLines = (model.categoryBreakdown || []).length > 0
-        ? model.categoryBreakdown.slice(0, 8).map((item) => `- ${item.label}：${item.count} 页（${item.pct}%）`)
+        ? model.categoryBreakdown.slice(0, 8).map((item) => `- ${mdInline(item.label)}：${item.count} 页（${item.pct}%）`)
         : ["- 暂无分类统计"];
     const timelineLines = (model.timeline || []).length > 0
-        ? model.timeline.map((item) => `- ${item.label}：${item.count} 页`)
+        ? model.timeline.map((item) => `- ${mdInline(item.label)}：${item.count} 页`)
         : ["- 暂无时间线数据"];
     const relationshipLines = (model.relationships || []).length > 0
-        ? model.relationships.slice(0, 8).map((item) => `- ${item.label}：${item.count} 页（${item.pct}%）`)
+        ? model.relationships.slice(0, 8).map((item) => `- ${mdInline(item.label)}：${item.count} 页（${item.pct}%）`)
         : ["- 暂无来源关系数据"];
     const funnelLines = (model.funnel || []).length > 0
-        ? model.funnel.map((item) => `- ${item.label}：${item.count} 页（${item.pct}%）`)
+        ? model.funnel.map((item) => `- ${mdInline(item.label)}：${item.count} 页（${item.pct}%）`)
         : ["- 暂无漏斗数据"];
     const duplicateLines = (model.duplicateCandidates || []).length > 0
-        ? model.duplicateCandidates.map((item) => `- ${item.label}：${item.count} 页，来源 ${item.sources.join(" + ") || "未标记"}`)
+        ? model.duplicateCandidates.map((item) => `- ${mdInline(item.label)}：${item.count} 页，来源 ${mdInline(item.sources.join(" + ")) || "未标记"}`)
         : ["- 暂无同标题重复候选"];
     const connectionLines = (model.connectionCandidates || []).length > 0
-        ? model.connectionCandidates.map((item) => `- ${item.label}：${item.count} 页，原因：${item.reason}`)
+        ? model.connectionCandidates.map((item) => `- ${mdInline(item.label)}：${item.count} 页，原因：${mdInline(item.reason)}`)
         : ["- 暂无跨源关联候选"];
     const summaryBlock = String(aiSummary || "").trim() || buildFallbackSummary(model);
 
@@ -187,13 +190,13 @@ function buildWorkspaceCollaborationPackage(model, syncModel, options = {}) {
 
 function buildWorkspaceCollaborationPackageMarkdown(collabPackage) {
     const candidateLines = Array.isArray(collabPackage?.workspace?.connectionCandidates) && collabPackage.workspace.connectionCandidates.length > 0
-        ? collabPackage.workspace.connectionCandidates.map((item) => `- ${item.label}：${item.count} 条，原因 ${item.reason}`)
+        ? collabPackage.workspace.connectionCandidates.map((item) => `- ${mdInline(item.label)}：${item.count} 条，原因 ${mdInline(item.reason)}`)
         : ["- 暂无跨源关联候选"];
     const duplicateLines = Array.isArray(collabPackage?.workspace?.duplicateCandidates) && collabPackage.workspace.duplicateCandidates.length > 0
-        ? collabPackage.workspace.duplicateCandidates.map((item) => `- ${item.label}：${item.count} 条，来源 ${Array.isArray(item.sources) ? item.sources.join(" + ") : ""}`)
+        ? collabPackage.workspace.duplicateCandidates.map((item) => `- ${mdInline(item.label)}：${item.count} 条，来源 ${mdInline(Array.isArray(item.sources) ? item.sources.join(" + ") : "")}`)
         : ["- 暂无重复候选"];
     const syncLines = Array.isArray(collabPackage?.syncCenter?.sourceRows) && collabPackage.syncCenter.sourceRows.length > 0
-        ? collabPackage.syncCenter.sourceRows.map((row) => `- ${row.label}：${row.outcomeLabel}，最近成功 ${row.lastSuccessLabel}，基线 ${row.watermarkLabel}`)
+        ? collabPackage.syncCenter.sourceRows.map((row) => `- ${mdInline(row.label)}：${mdInline(row.outcomeLabel)}，最近成功 ${mdInline(row.lastSuccessLabel)}，基线 ${mdInline(row.watermarkLabel)}`)
         : ["- 暂无同步中心摘要"];
     const payload = JSON.stringify(collabPackage, null, 2);
 
@@ -333,28 +336,28 @@ function buildCandidateMarkdown(candidate, savedAt = Date.now(), aiDraft = null,
     const lines = [
         "# 统一候选条目",
         "",
-        `- 候选标签：${candidate?.label || "未命名候选"}`,
-        `- 原因：${candidate?.reason || "未标记"}`,
-        `- 来源组合：${sourceList.join(" + ") || "未标记"}`,
+        `- 候选标签：${mdInline(candidate?.label || "未命名候选")}`,
+        `- 原因：${mdInline(candidate?.reason || "未标记")}`,
+        `- 来源组合：${mdInline(sourceList.join(" + ") || "未标记")}`,
         `- 候选数量：${items.length}`,
         `- 导出时间：${exportedAt}`,
     ];
 
-    if (candidate?.url) lines.push(`- 候选链接：${candidate.url}`);
-    if (candidate?.key) lines.push(`- 候选键：${candidate.key}`);
+    if (candidate?.url) lines.push(`- 候选链接：${mdInlineUrl(candidate.url)}`);
+    if (candidate?.key) lines.push(`- 候选键：${mdInline(candidate.key)}`);
 
     lines.push("", "## 处理状态");
-    lines.push(`- 当前状态：${workflow.statusLabel}`);
-    lines.push(`- 建议动作：${workflow.actionLabel}`);
-    lines.push(`- 下一步：${workflow.nextStep}`);
-    lines.push(`- 合并理由：${workflow.mergeReason}`);
+    lines.push(`- 当前状态：${mdInline(workflow.statusLabel)}`);
+    lines.push(`- 建议动作：${mdInline(workflow.actionLabel)}`);
+    lines.push(`- 下一步：${mdInline(workflow.nextStep)}`);
+    lines.push(`- 合并理由：${mdInline(workflow.mergeReason)}`);
 
     if (aiDraft) {
         lines.push("", "## AI 整理建议");
-        if (aiDraft.canonicalTitle) lines.push(`- 统一标题：${aiDraft.canonicalTitle}`);
-        if (aiDraft.summary) lines.push(`- 摘要：${aiDraft.summary}`);
+        if (aiDraft.canonicalTitle) lines.push(`- 统一标题：${mdInline(aiDraft.canonicalTitle)}`);
+        if (aiDraft.summary) lines.push(`- 摘要：${mdInline(aiDraft.summary)}`);
         if (Array.isArray(aiDraft.tags) && aiDraft.tags.length > 0) {
-            lines.push(`- AI 标签：${aiDraft.tags.join(" / ")}`);
+            lines.push(`- AI 标签：${mdInline(aiDraft.tags.join(" / "))}`);
         }
     }
 
@@ -364,11 +367,11 @@ function buildCandidateMarkdown(candidate, savedAt = Date.now(), aiDraft = null,
     } else {
         items.forEach((item, index) => {
             lines.push(`### 条目 ${index + 1}`);
-            lines.push(`- 标题：${item?.title || "未命名页面"}`);
-            lines.push(`- 来源：${item?.source || "未标记"}`);
-            lines.push(`- 上级归属：${item?.parentLabel || "未标记"}`);
-            lines.push(`- 页面 ID：${item?.id || ""}`);
-            if (item?.url) lines.push(`- URL：${item.url}`);
+            lines.push(`- 标题：${mdInline(item?.title || "未命名页面")}`);
+            lines.push(`- 来源：${mdInline(item?.source || "未标记")}`);
+            lines.push(`- 上级归属：${mdInline(item?.parentLabel || "未标记")}`);
+            lines.push(`- 页面 ID：${mdInline(item?.id || "")}`);
+            if (item?.url) lines.push(`- URL：${mdInlineUrl(item.url)}`);
             lines.push("");
         });
     }

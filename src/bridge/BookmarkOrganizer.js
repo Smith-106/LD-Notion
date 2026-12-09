@@ -87,8 +87,11 @@ async function runQueue(items, worker, concurrency = DEAD_LINK_CONCURRENCY) {
     await Promise.all(runners);
 }
 
-function walkTree(nodes, path, out) {
-    for (const node of nodes || []) {
+// F-35: 书签树递归深度(32)与节点总量(20000)上限，防深层恶意书签树栈溢出/DoS
+function walkTree(nodes, path, out, depth = 0) {
+    if (!Array.isArray(nodes) || depth > 32 || out.length >= 20000) return out;
+    for (const node of nodes) {
+        if (!node || out.length >= 20000) break;
         // path 自包含(含自身标题): 文件夹节点 path = 祖先链 + 自身, 供顶层分类夹判定(depth===2)
         const selfPath = path ? path + "/" + (node.title || "") : (node.title || "");
         const entry = {
@@ -101,8 +104,8 @@ function walkTree(nodes, path, out) {
             isFolder: !node.url,
         };
         out.push(entry);
-        if (node.children) {
-            walkTree(node.children, selfPath, out);
+        if (node.children && depth < 32 && out.length < 20000) {
+            walkTree(node.children, selfPath, out, depth + 1);
         }
     }
     return out;

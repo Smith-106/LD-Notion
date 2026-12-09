@@ -81,15 +81,18 @@ const BookmarkAdapter = Object.assign(Object.create(SourceAdapter), {
         return items;
     },
 
-    _flattenTree(nodes, parentPath) {
+    _flattenTree(nodes, parentPath, _depth = 0, _state = null) {
         const result = [];
-        if (!Array.isArray(nodes)) return result;
+        const state = _state || { count: 0 };
+        if (!Array.isArray(nodes) || _depth > 32 || state.count >= 20000) return result;
         for (const node of nodes) {
+            if (!node || state.count >= 20000) break;
+            state.count++;
             if (node.url) {
                 result.push({ ...node, folderPath: parentPath || "" });
             }
-            if (node.children) {
-                result.push(...this._flattenTree(node.children, (parentPath ? parentPath + "/" : "") + (node.title || "")));
+            if (node.children && _depth < 32 && state.count < 20000) {
+                result.push(...this._flattenTree(node.children, (parentPath ? parentPath + "/" : "") + (node.title || ""), _depth + 1, state));
             }
         }
         return result;

@@ -614,14 +614,14 @@ module.exports = {
 
             let dbPageTruncated = false;
             const queryOneDb = async (dbId) => {
-                // P4 收敛(c04): 原先 page_size=limit 后客户端过滤 —— 关键词匹配页排在 limit
-                // 之后的库整批漏选且无提示；改为取单页上限并在库内仍有后续页时回报截断
+                // P4 收敛(c04): 取单页上限并在库内仍有后续页时回报截断
                 const body = { page_size: 100 };
                 if (filters.length > 0) {
                     body.filter = filters.length === 1 ? filters[0] : { and: filters };
                 }
                 try {
-                    const response = await NotionAPI.request("POST", `/databases/${dbId}/query`, body, settings.notionApiKey);
+                    const safeDbId = typeof NotionAPI._validatePathId === "function" ? NotionAPI._validatePathId(dbId, "databaseId") : dbId;
+                    const response = await NotionAPI.request("POST", `/databases/${safeDbId}/query`, body, settings.notionApiKey);
                     if (response.has_more) dbPageTruncated = true;
                     return response.results || [];
                 } catch (error) {

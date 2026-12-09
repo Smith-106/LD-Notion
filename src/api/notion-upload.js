@@ -174,6 +174,8 @@ function installUploadMethods(NotionAPI) {
          * @returns {Promise<Object>} 服务端响应
          */
         _sendFilePartOnce: async (uploadId, partBlob, partNumber, apiKey, filename) => {
+        // F-34: 路径段 ID 严格校验，阻止路径穿越或查询注入
+        const safeUploadId = NotionAPI._validatePathId(uploadId, "uploadId");
         // P4 收敛(c05): 分片请求同样属于 Notion API 调用 —— 绕过 _requestGate 会使
         // 「所有 Notion 请求共享 3 req/s 预算」的契约在多分片上传时失效
         if (NotionAPI._requestGate) {
@@ -196,7 +198,7 @@ function installUploadMethods(NotionAPI) {
 
                     GM_xmlhttpRequest({
                         method: 'POST',
-                        url: NotionAPI.Transport.buildUrl(`/file_uploads/${uploadId}/send`),
+                        url: NotionAPI.Transport.buildUrl(`/file_uploads/${safeUploadId}/send`),
                         headers: {
                             'Authorization': `Bearer ${NotionOAuth.resolveRequestToken(apiKey)}`,
                             'Notion-Version': CONFIG.API.NOTION_VERSION,
@@ -242,7 +244,8 @@ function installUploadMethods(NotionAPI) {
 
     // 完成多分片上传
         completeFileUpload: async (uploadId, apiKey) => {
-        return await NotionAPI.request("POST", `/file_uploads/${uploadId}/complete`, {}, apiKey);
+        const safeUploadId = NotionAPI._validatePathId(uploadId, "uploadId");
+        return await NotionAPI.request("POST", `/file_uploads/${safeUploadId}/complete`, {}, apiKey);
     },
 
     // 获取工作区文件大小限制
@@ -260,6 +263,14 @@ function installUploadMethods(NotionAPI) {
     // 上传文件内容到预签名 URL
         uploadFileContent: (uploadUrl, blob, contentType, filename) => {
         return new Promise((resolve, reject) => {
+            // F-34: 校验预签名上传目标为合法公网 HTTPS URL，阻断 SSRF / 非法协议
+            const rawUrl = String(uploadUrl || "").trim();
+            let parsedUpload = null;
+            try { parsedUpload = new URL(rawUrl); } catch { /* handled below */ }
+            if (!parsedUpload || parsedUpload.protocol !== "https:" || !UrlValidator.validatePageExternalUrl(rawUrl)) {
+                reject(createSecurityUrlError("安全策略拦截：非法上传目标地址"));
+                return;
+            }
             const reader = new FileReader();
             reader.onload = () => {
                 // P4 共识(qwen): onload 内构造请求头/编码抛错不会到达 reject —— Promise 永挂。
@@ -273,7 +284,8 @@ function installUploadMethods(NotionAPI) {
 
                     GM_xmlhttpRequest({
                         method: 'POST',
-                        url: uploadUrl,
+                        url: rawUrl,
+                        anonymous: true,
                         headers: {
                             // 预签名 URL 已包含授权信息，发送 API Key 会造成安全泄露
                             'Content-Type': `multipart/form-data; boundary=${boundary}`,

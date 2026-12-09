@@ -154,7 +154,7 @@ function lexJs(source) {
                 i++;
             }
             pushBlank(start, i);
-            tokens.push({ type: "regex", value: "", line: startLine });
+            tokens.push({ type: "regex", value: source.slice(start, i), line: startLine });
             continue;
         }
 
@@ -339,6 +339,7 @@ function lexJs(source) {
     return {
         codeText: codeChars.join(""),
         stringLiterals,
+        tokens,
         requires,
         lineCount: line,
     };

@@ -39,7 +39,9 @@ const GuardedWrite = {
         const active = GuardedWrite._activeContextStack.length > 0
             ? GuardedWrite._activeContextStack[GuardedWrite._activeContextStack.length - 1]
             : null;
-        const guardContext = active ? { ...active, ...context } : { ...context };
+        // F-21: 异步并发跨 actor 隔离 —— 显式声明了不同 actor（如 user/system 并发撞上 AI 调用栈）时不继承栈顶上下文
+        const canInheritActive = !!(active && (!context.actor || !active.actor || context.actor === active.actor));
+        const guardContext = canInheritActive ? { ...active, ...context } : { ...context };
         const apiKey = GuardedWrite._resolveGuardApiKey(settingsOrApiKey, guardContext.apiKey);
         if (apiKey) {
             guardContext.apiKey = apiKey;

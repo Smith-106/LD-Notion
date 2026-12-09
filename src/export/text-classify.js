@@ -61,4 +61,65 @@ const generateAICategory = async (bookmark, insight, settings) => {
     }
 };
 
-module.exports = { normalizeText, inferCategoryHeuristic, generateAICategory };
+// F-30: O(N) 线性 HTML 去标签扫描，彻底消除未闭合 <script>/<style> 上的多项式 ReDoS 回溯
+const stripHtmlLinear = (html, maxLen = 500) => {
+    const src = String(html || "").slice(0, 100000);
+    if (!src) return "";
+    const lower = src.toLowerCase();
+    const len = src.length;
+    let out = "";
+    let i = 0;
+    while (i < len) {
+        const lt = src.indexOf("<", i);
+        if (lt === -1) {
+            out += src.slice(i);
+            break;
+        }
+        if (lt > i) out += src.slice(i, lt);
+        // 跳过 <script...>...</script> 与 <style...>...</style>（未闭合则直接截断至末尾）
+        let skippedBlock = false;
+        for (const tag of ["script", "style"]) {
+            const prefix = `<${tag}`;
+            if (lower.startsWith(prefix, lt)) {
+                const nextCh = lower[lt + prefix.length] || "";
+                if (!nextCh || /[\s/>]/.test(nextCh)) {
+                    const closeTag = `</${tag}`;
+                    const closeIdx = lower.indexOf(closeTag, lt + prefix.length);
+                    if (closeIdx === -1) {
+                        i = len;
+                    } else {
+                        const closeEnd = src.indexOf(">", closeIdx + closeTag.length);
+                        i = closeEnd === -1 ? len : closeEnd + 1;
+                    }
+                    out += " ";
+                    skippedBlock = true;
+                    break;
+                }
+            }
+        }
+        if (skippedBlock) continue;
+        // 线性跳过普通标签 <...>（跳过引号内 >）
+        let quote = "";
+        let gt = -1;
+        for (let k = lt + 1; k < len; k++) {
+            const ch = src[k];
+            if (quote) {
+                if (ch === quote) quote = "";
+            } else if (ch === '"' || ch === "'") {
+                quote = ch;
+            } else if (ch === ">") {
+                gt = k;
+                break;
+            }
+        }
+        if (gt === -1) {
+            out += src.slice(lt);
+            break;
+        }
+        out += " ";
+        i = gt + 1;
+    }
+    return normalizeText(out, maxLen);
+};
+
+module.exports = { normalizeText, stripHtmlLinear, inferCategoryHeuristic, generateAICategory };

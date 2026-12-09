@@ -1,6 +1,6 @@
 "use strict";
 /**
- * scripts/arch-guard.js — 零依赖 O(N) 确定性架构边界静态护栏（ARCH-01 ~ ARCH-07）
+ * scripts/arch-guard.js — 零依赖 O(N) 确定性架构边界静态护栏（ARCH-01 ~ ARCH-09）
  *
  * 用法:
  *   node scripts/arch-guard.js         # 校验当前仓库，违规时退出码 1
@@ -97,6 +97,15 @@ const WORKSPACE_ALLOWED_CALLERS = Object.freeze(new Set(["ui", "coordination", "
 const NOTION_WRITE_METHOD_RX = /\bNotionAPI\s*\.\s*(createChildPage|createPageObject|createDatabasePage|createDatabase|createComment|updateDatabase|updatePage|updatePageMeta|updatePageMarkdown|updateBlock|appendBlocks|deleteBlock|archivePage|uploadFileToNotion|uploadFileContent)\b/g;
 const DOM_CALL_RX = /\bdocument\s*\.\s*(getElementById|querySelector|querySelectorAll|createElement|body|head|documentElement)\b/g;
 const PANEL_SELECTOR_RX = /#(?:ldb|gclip)-[a-zA-Z0-9_-]*/g;
+// ARCH-08 (DISC-SEC-03): 禁止新增文档级 document.querySelector/getElementById("#ldb-|#gclip-...")，
+// 仅保留既有 2 处历史 auth 棘轮（只降不升），防 Light DOM 节点遮蔽回归
+const GLOBAL_PANEL_ID_QUERY_RATCHET = Object.freeze({
+    "src/auth/index.js": 2,
+});
+const PANEL_ID_QUERY_ARG_RX = /(?:^|[\s,>+~])#(?:ldb|gclip)-[a-zA-Z0-9_-]*/;
+const PANEL_ID_GETBYID_ARG_RX = /^(?:ldb|gclip)-[a-zA-Z0-9_-]*/;
+// ARCH-09 (DISC-SEC-03): 禁止在 Notion `url` 属性写入口用弱 `/^https?:\/\//i` 代替 UrlValidator
+const WEAK_HTTP_SCHEME_REGEX_RX = /^\/\^https\?:\\\/\\\/(?:[^/]*)\/[a-z]*$/;
 
 function normalizeRelPath(p) {
     return String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
@@ -426,6 +435,74 @@ function analyzeArchitecture({ rootDir = PROJECT_ROOT, filesMap = null, overlayF
                 });
             }
         }
+
+        // ARCH-08 (DISC-SEC-03): 禁止新增文档级 document.querySelector/getElementById 查询面板 ID（#ldb-/#gclip-）
+        const tokens = lexed.tokens || [];
+        const globalPanelQueryHits = [];
+        for (let t = 0; t + 4 < tokens.length; t++) {
+            const t0 = tokens[t];
+            const t1 = tokens[t + 1];
+            const t2 = tokens[t + 2];
+            const t3 = tokens[t + 3];
+            const t4 = tokens[t + 4];
+            if (t0.type !== "ident" || t0.value !== "document") continue;
+            if (t1.type !== "punct" || t1.value !== ".") continue;
+            if (t2.type !== "ident" || !["querySelector", "querySelectorAll", "getElementById"].includes(t2.value)) continue;
+            if (t3.type !== "punct" || t3.value !== "(") continue;
+            if (t4.type !== "string" && t4.type !== "template-head") continue;
+            const matched = t2.value === "getElementById"
+                ? PANEL_ID_GETBYID_ARG_RX.test(t4.value)
+                : PANEL_ID_QUERY_ARG_RX.test(t4.value);
+            if (matched) {
+                globalPanelQueryHits.push({ line: t0.line, call: `document.${t2.value}("${t4.value}")` });
+            }
+        }
+        const globalPanelLimit = Object.prototype.hasOwnProperty.call(GLOBAL_PANEL_ID_QUERY_RATCHET, file)
+            ? GLOBAL_PANEL_ID_QUERY_RATCHET[file]
+            : 0;
+        if (globalPanelQueryHits.length > globalPanelLimit) {
+            for (const hit of globalPanelQueryHits.slice(globalPanelLimit)) {
+                violations.push({
+                    rule: "ARCH-08",
+                    file,
+                    line: hit.line,
+                    message: `禁止新增全局文档级面板 ID 查询 ${hit.call}（应绑定面板根节点 panel.querySelector，防 Light DOM 遮蔽）`,
+                });
+            }
+        }
+
+        // ARCH-09 (DISC-SEC-03): 禁止在 Notion `url` 属性写入点用弱 /^https?:\/\//i 替代 UrlValidator
+        for (let t = 0; t < tokens.length; t++) {
+            const tok = tokens[t];
+            if (tok.type !== "regex" || !WEAK_HTTP_SCHEME_REGEX_RX.test(tok.value)) continue;
+            const winStart = Math.max(0, t - 20);
+            const winEnd = Math.min(tokens.length - 1, t + 20);
+            let nearNotionUrlSink = false;
+            for (let k = winStart; k + 2 <= winEnd; k++) {
+                const a = tokens[k];
+                const b = tokens[k + 1];
+                const c = tokens[k + 2];
+                // 形态 A: `{ url: ... }` Notion 属性对象写入
+                if (a.type === "punct" && a.value === "{" && b.type === "ident" && b.value === "url" && c.type === "punct" && c.value === ":") {
+                    nearNotionUrlSink = true;
+                    break;
+                }
+                // 形态 B: `.type === "url"` Notion schema 属性判定
+                if (a.type === "ident" && a.value === "type" && b.type === "punct" && b.value === "="
+                    && k + 4 <= winEnd && tokens[k + 4].type === "string" && tokens[k + 4].value === "url") {
+                    nearNotionUrlSink = true;
+                    break;
+                }
+            }
+            if (nearNotionUrlSink) {
+                violations.push({
+                    rule: "ARCH-09",
+                    file,
+                    line: tok.line,
+                    message: `Notion url 属性写入点禁止使用弱正则 ${tok.value}，必须改用 UrlValidator.validatePageExternalUrl（或注入的 validateExternalUrl）`,
+                });
+            }
+        }
     }
 
     // ARCH-03: 跨层文件环检查（Tarjan SCC）
@@ -478,4 +555,5 @@ module.exports = {
     ALLOWED_LAYER_DEPS,
     PUBLIC_SEAM_WHITELIST,
     BUCKET_B_DOM_RATCHET,
+    GLOBAL_PANEL_ID_QUERY_RATCHET,
 };

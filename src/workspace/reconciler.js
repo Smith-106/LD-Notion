@@ -17,7 +17,10 @@ function normalizeWorkspaceUrl(rawUrl) {
         let pathname = parsed.pathname.replace(/\/+$/, "") || "/";
         const host = parsed.host.toLowerCase();
         if (host === "linux.do" || host.endsWith(".linux.do")) {
-            const match = pathname.match(/^\/t\/(?:[^/]+\/)?(\d+)(?:\/\d+)?$/i);
+            // F-29: 先匹配无 slug 形态 /t/{topicId}(/{floor})?，再匹配带 slug 形态 /t/{slug}/{topicId}(/{floor})?，
+            // 避免 /t/12345/67 被贪婪 slug 组吃掉 12345 而误将楼层号 67 识别为话题 ID。
+            const match = pathname.match(/^\/t\/(\d+)(?:\/\d+)?$/i)
+                || pathname.match(/^\/t\/[^/]+\/(\d+)(?:\/\d+)?$/i);
             if (match) pathname = `/t/${match[1]}`;
         }
         return `${parsed.protocol.toLowerCase()}//${host}${pathname}${parsed.search}`;

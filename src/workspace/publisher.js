@@ -204,14 +204,19 @@ async function publishConnectionCandidates(request, context, notionPort, aiPort)
 
     const targetTypes = notionPort.exportTargetTypes || DEFAULT_EXPORT_TARGET_TYPES;
     if (exportState.targetType === targetTypes.DATABASE) {
-        database = await notionPort.fetchDatabase(exportState.databaseId, apiKey);
-        titlePropertyName = findTitlePropertyName(database);
-        if (!titlePropertyName) {
-            throw new Error("当前目标数据库缺少标题属性，无法保存统一候选。");
+        // F-29: 建表/查库前检查 AbortSignal，面板销毁后不再发起远端 Schema 变更
+        if (!abortSignal?.aborted) {
+            database = await notionPort.fetchDatabase(exportState.databaseId, apiKey);
+            titlePropertyName = findTitlePropertyName(database);
+            if (!titlePropertyName) {
+                throw new Error("当前目标数据库缺少标题属性，无法保存统一候选。");
+            }
+            if (!abortSignal?.aborted) {
+                database = typeof hooks.ensureDatabaseSchema === "function"
+                    ? await hooks.ensureDatabaseSchema(exportState.databaseId, apiKey, database)
+                    : await ensureCandidateDatabaseSchema(exportState.databaseId, apiKey, database, notionPort, hooks);
+            }
         }
-        database = typeof hooks.ensureDatabaseSchema === "function"
-            ? await hooks.ensureDatabaseSchema(exportState.databaseId, apiKey, database)
-            : await ensureCandidateDatabaseSchema(exportState.databaseId, apiKey, database, notionPort, hooks);
     }
 
     const buildAIDraft = typeof hooks.buildAIDraft === "function"

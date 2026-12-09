@@ -118,10 +118,22 @@ const LinuxDoAPI = {
         throw lastErr || new Error("postJson failed");
     },
 
+    // F-37: 校验当前页面为 HTTPS linux.do 源，禁止在明文 HTTP 或非 linux.do 站点执行发帖/回复
+    _isSecureLinuxDoOrigin: () => {
+        const loc = window.location || {};
+        const host = String(loc.hostname || "").toLowerCase();
+        if (host !== "linux.do" && !host.endsWith(".linux.do")) return false;
+        const proto = String(loc.protocol || "").toLowerCase();
+        if (proto && proto !== "https:") return false;
+        const origin = String(loc.origin || "").toLowerCase();
+        if (origin && !origin.startsWith("https://")) return false;
+        return true;
+    },
+
     // 发布新话题：params 经 PageFileExporter.buildPublishParams 组装（纯函数已校验）。
-    // 仅在 linux.do 域名下执行（跨站调用被拒绝，防用户在任意站点误发）。
+    // 仅在 HTTPS linux.do 域名下执行（跨站/降级 HTTP 调用被拒绝，防用户在任意站点误发或明文传输）。
     createTopic: async (params = {}) => {
-        if (window.location.hostname !== "linux.do" && !window.location.hostname.endsWith(".linux.do")) {
+        if (!LinuxDoAPI._isSecureLinuxDoOrigin()) {
             throw new Error("发布话题仅可在 linux.do 站点执行");
         }
         const title = String(params.title || "").trim();
@@ -135,9 +147,9 @@ const LinuxDoAPI = {
     },
 
     // 回复既有话题：params 经 PageFileExporter.buildPublishParams(mode="reply") 组装。
-    // 仅在 linux.do 域名下执行。
+    // 仅在 HTTPS linux.do 域名下执行。
     replyToTopic: async (params = {}) => {
-        if (window.location.hostname !== "linux.do" && !window.location.hostname.endsWith(".linux.do")) {
+        if (!LinuxDoAPI._isSecureLinuxDoOrigin()) {
             throw new Error("回复话题仅可在 linux.do 站点执行");
         }
         const topicId = String(params.topic_id || "").trim();
@@ -306,8 +318,11 @@ const LinuxDoAPI = {
             views: mainData?.views || 0,
         };
 
-        // 尝试获取分类名称
-        const categoryBadge = document.querySelector(`.badge-category[data-category-id="${mainData.category_id}"]`);
+        // 尝试获取分类名称（F-37: 仅允许纯数字 category_id 拼入属性选择器，阻断 CSS 选择器注入）
+        const safeCategoryId = /^\d+$/.test(String(mainData?.category_id ?? "")) ? String(mainData.category_id) : "";
+        const categoryBadge = safeCategoryId
+            ? document.querySelector(`.badge-category[data-category-id="${safeCategoryId}"]`)
+            : null;
         if (categoryBadge) {
             topic.categoryName = categoryBadge.textContent.trim();
         }

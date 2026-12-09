@@ -29,7 +29,9 @@ describe("CredentialVault", () => {
             expect(CredentialVault.REDACT_IN_LOGS.has(CONFIG.STORAGE_KEYS.NOTION_OAUTH_REFRESH_TOKEN)).toBe(true);
             expect(CredentialVault.REDACT_IN_LOGS.has(CONFIG.STORAGE_KEYS.AI_API_KEY)).toBe(true);
             expect(CredentialVault.REDACT_IN_LOGS.has(CONFIG.STORAGE_KEYS.GITHUB_TOKEN)).toBe(true);
-            expect(CredentialVault.REDACT_IN_LOGS.size).toBe(8);
+            expect(CredentialVault.REDACT_IN_LOGS.has(CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT)).toBe(true);
+            expect(CredentialVault.REDACT_IN_LOGS.has(CONFIG.STORAGE_KEYS.NOTION_OAUTH_STATE)).toBe(true);
+            expect(CredentialVault.REDACT_IN_LOGS.size).toBe(10);
         });
     });
 

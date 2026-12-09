@@ -14,25 +14,25 @@ const { SyncStateV2 } = require("../storage/SyncState");
 const WHITELIST = Object.freeze({
     // 设置类(LWW)
     settings: {
-        // W: 无敏感信息
-        ldb_sync_interval_linuxdo: { scope: "shared", kind: "number" },
-        ldb_sync_interval_bookmarks: { scope: "shared", kind: "number" },
+        // W: 无敏感信息（F-22: 数值设置显式声明合法上下界，阻断远端畸形数值 DoS）
+        ldb_sync_interval_linuxdo: { scope: "shared", kind: "number", min: 1, max: 1440 },
+        ldb_sync_interval_bookmarks: { scope: "shared", kind: "number", min: 1, max: 1440 },
         ldb_cross_source_mode: { scope: "shared", kind: "string" },
         ldb_auto_import_enabled: { scope: "shared", kind: "boolean" },
-        ldb_auto_import_interval: { scope: "shared", kind: "number" },
+        ldb_auto_import_interval: { scope: "shared", kind: "number", min: 0, max: 1440 },
         ldb_bookmark_auto_import_enabled: { scope: "shared", kind: "boolean" },
-        ldb_bookmark_auto_import_interval: { scope: "shared", kind: "number" },
+        ldb_bookmark_auto_import_interval: { scope: "shared", kind: "number", min: 0, max: 1440 },
         ldb_linuxdo_import_dedup_mode: { scope: "shared", kind: "string" },
         ldb_bookmark_import_dedup_mode: { scope: "shared", kind: "string" },
         ldb_export_status_source: { scope: "shared", kind: "string" },
         ldb_ai_category_auto_dedup: { scope: "shared", kind: "boolean" },
         ldb_export_target_type: { scope: "shared", kind: "string" },
-        ldb_workspace_max_pages: { scope: "shared", kind: "number" },
-        ldb_agent_max_iterations: { scope: "shared", kind: "number" },
+        ldb_workspace_max_pages: { scope: "shared", kind: "number", min: 1, max: 2000 },
+        ldb_agent_max_iterations: { scope: "shared", kind: "number", min: 1, max: 30 },
         ldb_ai_service: { scope: "shared", kind: "string" },
         ldb_ai_model: { scope: "shared", kind: "string" },
         ldb_ai_categories: { scope: "shared", kind: "string" },
-        ldb_export_concurrency: { scope: "shared", kind: "number" },
+        ldb_export_concurrency: { scope: "shared", kind: "number", min: 1, max: 10 },
         ldb_theme_preference: { scope: "shared", kind: "string" },
         // W(p): 个性化, shared 剔除
         ldb_agent_persona_name: { scope: "personal", kind: "string" },
@@ -274,7 +274,7 @@ const SyncSerializer = {
             if (mode === "shared" && def.scope === "personal") continue;
             const value = raw?.settings?.[key];
             if (value === undefined || value === null) continue;
-            const clean = SyncSerializer._coerceSetting(value, def.kind);
+            const clean = SyncSerializer._coerceSetting(value, def.kind, def);
             if (clean === undefined) {
                 if (def.kind === "string" && String(value ?? "").length > SyncSerializer.MAX_STRING_LENGTH) {
                     // 2/3 共识(dsf+glm): 超长设置项被静默丢弃 → 该键永不同步且难以排查
@@ -306,11 +306,14 @@ const SyncSerializer = {
         return payload;
     },
 
-    _coerceSetting(value, kind) {
+    _coerceSetting(value, kind, def = null) {
         switch (kind) {
             case "number": {
                 const n = Number(value);
-                return Number.isFinite(n) ? n : undefined;
+                if (!Number.isFinite(n)) return undefined;
+                if (def && typeof def.min === "number" && n < def.min) return undefined;
+                if (def && typeof def.max === "number" && n > def.max) return undefined;
+                return n;
             }
             case "boolean":
                 return value === true || value === false ? value : undefined;

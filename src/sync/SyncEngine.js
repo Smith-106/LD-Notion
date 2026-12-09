@@ -687,13 +687,17 @@ const SyncEngine = {
                 // P4 收敛(c11): buildPayload 在 shared 模式剔除 personal 键 —— 应用侧必须对称,
                 // 否则 shared 设备会被 personal 设备推送的个人设置(persona/AI 模板)覆盖
                 if (def.scope === "personal" && SyncConfig.getMode() === "shared") continue;
-                // 全盘审计修复(find 9): 此前闸门用 canExecute("updatePage")(level 1), 与
-                // confirmLevel=2 声明不符 → 标准权限设备可被远端改写数据库配置。现按声明级别校验。
-                if (def.confirmLevel && OperationGuard.getLevel() < def.confirmLevel) {
-                    permissionSkipped++;
-                    continue;
+                // F-22: 高价值键(confirmLevel>=2)除权限等级外，还必须经显式确认回调批准，防共享库静默劫持目标库
+                if (def.confirmLevel) {
+                    const hasLevel = OperationGuard.getLevel() >= def.confirmLevel;
+                    const confirmed = typeof deps.confirmHighRiskSetting === "function"
+                        && deps.confirmHighRiskSetting(key, entry.value) === true;
+                    if (!hasLevel || !confirmed) {
+                        permissionSkipped++;
+                        continue;
+                    }
                 }
-                const coerce = SyncSerializer._coerceSetting(entry.value, def.kind);
+                const coerce = SyncSerializer._coerceSetting(entry.value, def.kind, def);
                 if (coerce === undefined) continue;
                 Storage.set(key, coerce);
                 settingsApplied++;
@@ -746,10 +750,15 @@ const SyncEngine = {
             const apiKey = SyncEngine._getApiKey();
             const databaseId = SyncConfig.getDatabaseId();
             if (databaseId) {
-                // dsf P2 共识: deletePage 走 PATCH /pages/<id>(数据库 id 必 400)且失败被吞后
-                // 仍清空本地 databaseId → 用户以为已清空而介质残留。改为归档数据库并向上抛错,
-                // 仅在成功后清本地引用。
-                await NotionAPI.request("PATCH", `/databases/${databaseId}`, { archived: true }, apiKey);
+                // F-34: 校验 databaseId 为安全路径段，阻断路径穿越或查询参数注入
+                const safeDbId = typeof NotionAPI._validatePathId === "function"
+                    ? NotionAPI._validatePathId(databaseId, "databaseId")
+                    : (() => {
+                        const s = String(databaseId).trim();
+                        if (!/^[A-Za-z0-9_-]{1,128}$/.test(s)) throw new Error("非法 Notion databaseId");
+                        return s;
+                    })();
+                await NotionAPI.request("PATCH", `/databases/${safeDbId}`, { archived: true }, apiKey);
             }
             SyncConfig.setDatabaseId("");
             SyncConfig.setLastOutcome("reset");

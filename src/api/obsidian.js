@@ -255,8 +255,15 @@ const HTMLToMarkdown = {
                     // wave16 共识(qwen): 仅看行首反引号会把内联 code 误判为围栏 ——
                     // <code>``a``</code> 转出 "``` ``a`` ```"(单行), 被当作代码块拆行;
                     // 真围栏必有换行分隔的闭合行
+                    // F-30: O(N) 围栏代码块判定，避免多行 [\s\S]* 正则回溯
                     const childTag = DomSpec.tagOf(child);
-                    if (/^\s*`{3,}[^\n]*\n[\s\S]*\n\s*`{3,}\s*$/.test(md)) {
+                    const trimmedMd = String(md || "").trim();
+                    const firstNl = trimmedMd.indexOf("\n");
+                    const lastNl = trimmedMd.lastIndexOf("\n");
+                    const isFencedBlock = firstNl > 0 && lastNl >= firstNl
+                        && /^`{3,}/.test(trimmedMd.slice(0, firstNl))
+                        && /^`{3,}$/.test(trimmedMd.slice(lastNl + 1).trim());
+                    if (isFencedBlock) {
                         flushBuf();
                         pushText(md.replace(/^\n+|\n+$/g, ""));
                     } else if (DomSpec.TEXT_BOUNDARY_TAGS.has(childTag)) {

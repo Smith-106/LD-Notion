@@ -26,6 +26,9 @@ const CredentialVault = {
         CONFIG.STORAGE_KEYS.NOTION_API_KEY,
         CONFIG.STORAGE_KEYS.NOTION_OAUTH_CLIENT_SECRET,
         CONFIG.STORAGE_KEYS.NOTION_OAUTH_REFRESH_TOKEN,
+        // F-20: 补齐遗漏的保险箱密文载荷与活跃 OAuth state 存储键
+        CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT,
+        CONFIG.STORAGE_KEYS.NOTION_OAUTH_STATE,
     ])),
     _sessionCache: Object.create(null),
     _sessionPassphrase: "",
@@ -43,18 +46,26 @@ const CredentialVault = {
         }
         return out
             .replace(/ntn_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***")
+            // F-20: Notion OAuth refresh token 形态
+            .replace(/nrt_[A-Za-z0-9_\-]{12,}/g, "***REDACTED***")
             // P4 收敛(c06) & IMP-H09: secret_ 为 Notion 旧版 manual Key 与 OAuth Client Secret 形态
             .replace(/secret_[A-Za-z0-9_\-]{8,}/g, "***REDACTED***")
             .replace(/sk-[A-Za-z0-9_\-]{20,}/g, "***REDACTED***")
             .replace(/AIza[0-9A-Za-z_\-]{30,}/g, "***REDACTED***")
-            .replace(/Bearer\s+[A-Za-z0-9._\-]{10,}/gi, "Bearer ***REDACTED***")
+            // F-20: 扩展 Bearer 覆盖完整 Base64/JWT 字符集 + x-api-key / x-goog-api-key 头
+            .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{10,}/gi, "Bearer ***REDACTED***")
             .replace(/Basic\s+[A-Za-z0-9+/=]{12,}/gi, "Basic ***REDACTED***")
+            .replace(/(x-(?:goog-)?api-key\s*[:=]\s*["']?)[^\s,"';&]+/gi, "$1***REDACTED***")
             .replace(/github_pat_[A-Za-z0-9_\-]{20,}/g, "***REDACTED***")
             .replace(/ghp_[A-Za-z0-9]{20,}/g, "***REDACTED***")
             .replace(/gho_[A-Za-z0-9]{20,}/g, "***REDACTED***")
             // P4 收敛(c06): 同族前缀 ghu_(user-to-server)/ghs_(server-to-server)/ghr_(refresh)
             .replace(/gh[usr]_[A-Za-z0-9]{20,}/g, "***REDACTED***")
-            .replace(/([?&](?:token|key|api_key|apikey|code|access_token|secret)=)[^&#\s]+/gi, "$1***REDACTED***");
+            // F-20: URL 查询参数、Hash 片段、内嵌认证凭据及 JSON 凭证键值脱敏
+            .replace(/([?&](?:token|key|api_key|apikey|code|access_token|refresh_token|client_secret|state|secret|X-Amz-Signature|X-Amz-Security-Token|X-Amz-Credential)=)[^&#\s]+/gi, "$1***REDACTED***")
+            .replace(/(#(?:access_token|token|id_token|code|state)=)[^&#\s]+/gi, "$1***REDACTED***")
+            .replace(/("(?:access_token|refresh_token|client_secret|api_key|apiKey|obsKey|obsApiKey|notionApiKey|aiApiKey)"\s*:\s*")[^"]+(")/gi, "$1***REDACTED***$2")
+            .replace(/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, "$1***REDACTED***@");
     },
 
     hasVault: () => !!CredentialVault._getVaultPayloadRaw(),
@@ -427,7 +438,8 @@ const CredentialVault = {
         const encoder = new TextEncoder();
         const saltBytes = CredentialVault._randomBytes(16);
         const ivBytes = CredentialVault._randomBytes(12);
-        const key = await CredentialVault._deriveKey(CredentialVault._sessionPassphrase, saltBytes);
+        const iterations = 600000;
+        const key = await CredentialVault._deriveKey(CredentialVault._sessionPassphrase, saltBytes, iterations);
         const encryptedBuffer = await crypto.subtle.encrypt(
             { name: "AES-GCM", iv: ivBytes },
             key,
@@ -436,6 +448,7 @@ const CredentialVault = {
         Storage.setRaw(CONFIG.STORAGE_KEYS.CREDENTIAL_VAULT, JSON.stringify({
             version: CredentialVault.VERSION,
             keys: Object.keys(CredentialVault._serializeSessionCache()),
+            iterations,
             salt: CredentialVault._bytesToBase64(saltBytes),
             iv: CredentialVault._bytesToBase64(ivBytes),
             ciphertext: CredentialVault._bytesToBase64(new Uint8Array(encryptedBuffer)),
@@ -451,7 +464,12 @@ const CredentialVault = {
         const saltBytes = CredentialVault._base64ToBytes(payload.salt);
         const ivBytes = CredentialVault._base64ToBytes(payload.iv);
         const cipherBytes = CredentialVault._base64ToBytes(payload.ciphertext);
-        const key = await CredentialVault._deriveKey(passphrase, saltBytes);
+        // F-34: 强制校验 salt >= 16B、IV === 12B 及 PBKDF2 迭代下限
+        const iterations = Number(payload.iterations) || 200000;
+        if (saltBytes.length < 16 || ivBytes.length !== 12 || !Number.isInteger(iterations) || iterations < 100000 || iterations > 2000000) {
+            throw new Error("凭证保险箱加密参数异常，拒绝解密。");
+        }
+        const key = await CredentialVault._deriveKey(passphrase, saltBytes, iterations);
         try {
             const decryptedBuffer = await crypto.subtle.decrypt(
                 { name: "AES-GCM", iv: ivBytes },
@@ -464,7 +482,7 @@ const CredentialVault = {
         }
     },
 
-    _deriveKey: async (passphrase, saltBytes) => {
+    _deriveKey: async (passphrase, saltBytes, iterations = 600000) => {
         const encoder = new TextEncoder();
         const baseKey = await crypto.subtle.importKey(
             "raw",
@@ -477,7 +495,7 @@ const CredentialVault = {
             {
                 name: "PBKDF2",
                 salt: saltBytes,
-                iterations: 200000,
+                iterations,
                 hash: "SHA-256",
             },
             baseKey,

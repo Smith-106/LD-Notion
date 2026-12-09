@@ -156,6 +156,11 @@ const OperationGuard = {
         return OperationGuard.DANGEROUS_OPERATIONS.includes(operation);
     },
 
+    // F-21: 供非 execute 写路径（如 _ensureDatabaseProperties）补齐成功审计
+    auditSuccess: (operation, context = {}) => {
+        OperationLog.add({ audit_event: OperationLog.inferAuditEvent(operation, "success"), actor: OperationGuard._inferActor(context), source: OperationGuard._inferSource(context), operationName: operation, status: "success", context });
+    },
+
     // 执行受保护的操作
     execute: async (operation, executor, context = {}) => {
         const actor = OperationGuard._inferActor(context);
@@ -517,7 +522,8 @@ const OperationLog = {
                 ? CredentialVault.redactText(value)
                 : String(value)
         );
-        const sensitiveKeyRe = /api[_-]?key|token|secret|passphrase|password|authorization|cookie/i;
+        // F-20: 覆盖驼峰敏感键（obsKey/obsApiKey/obsUrl/aiBaseUrl 等）并深脱敏 result/target
+        const sensitiveKeyRe = /api[_-]?key|obs(?:api)?key|obs[_-]?key|obs[_-]?url|ai[_-]?base[_-]?url|token|secret|passphrase|password|authorization|cookie|oauth[_-]?state/i;
         const redactValue = (val, depth = 0, seen = new WeakSet()) => {
             if (typeof val === "string") return redactString(val);
             if (!val || typeof val !== "object") return val;
@@ -546,16 +552,10 @@ const OperationLog = {
             redacted.error = redactString(entry.error);
         }
         if (entry.result && typeof entry.result === "object") {
-            redacted.result = { ...entry.result };
-            if (typeof redacted.result.reason === "string" && redacted.result.reason) {
-                redacted.result.reason = redactString(redacted.result.reason);
-            }
+            redacted.result = redactValue(entry.result);
         }
         if (entry.target && typeof entry.target === "object") {
-            redacted.target = { ...entry.target };
-            if (typeof redacted.target.title === "string" && redacted.target.title) {
-                redacted.target.title = redactString(redacted.target.title);
-            }
+            redacted.target = redactValue(entry.target);
         }
         return redacted;
     },
@@ -1091,6 +1091,7 @@ const UndoManager = {
 
         // 绑定撤销按钮（通过事件总线通知 UI，消除 security→ui 循环依赖）
         toast.querySelector("#ldb-undo-action").onclick = async (e) => {
+            if (e && e.isTrusted === false) return;
             const btn = e?.currentTarget || toast.querySelector("#ldb-undo-action");
             // P4 收敛(c10 2/3 共识 dsf+glm): execute 先摘 pendingUndo 再 await ——
             // 在途重入会因 pendingUndo=null 返回 false 并误报「撤销失败」

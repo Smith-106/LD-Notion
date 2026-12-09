@@ -7,7 +7,7 @@ const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI, DOMToNotion, HTMLToMarkdown, ObsidianAPI, SiteDetector, EMOJI_MAP } = require("../api");
 const { OperationGuard, UndoManager, OperationLog } = require("../security");
 const { UrlValidator } = require("../security/UrlValidator");
-const { normalizeText, inferCategoryHeuristic, generateAICategory } = require("./text-classify");
+const { normalizeText, stripHtmlLinear, inferCategoryHeuristic, generateAICategory } = require("./text-classify");
 const { ZhihuAPI, GenericExtractor } = require("../extract");
 const { GuardedWrite } = require("../security/guarded-write");
 const { SyncLock } = require("../sync-lock");
@@ -43,14 +43,8 @@ const GenericExporter = {
         return raw;
     },
 
-    stripHtml: (html) => normalizeText(
-        String(html || "")
-            .replace(/<script[\s\S]*?<\/script>/gi, " ")
-            .replace(/<style[\s\S]*?<\/style>/gi, " ")
-            .replace(/<[^>]+>/g, " ")
-            .replace(/\s+/g, " "),
-        500
-    ),
+    // F-30: 委托线性状态机 stripHtmlLinear，消除未闭合 <script>/<style> 多项式 ReDoS
+    stripHtml: (html) => stripHtmlLinear(html, 500),
 
     extractSummaryText: (meta = {}) => {
         const chunks = [

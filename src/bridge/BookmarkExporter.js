@@ -28,8 +28,8 @@ const BookmarkExporter = {
             const { OperationLog } = require("../security");
             OperationLog.add({
                 audit_event: OperationLog.inferAuditEvent(operation, status),
-                actor: "user",
-                source: "bookmark-export",
+                actor: context.actor || "user",
+                source: context.source || "bookmark-export",
                 operationName: operation,
                 status,
                 context,
@@ -39,10 +39,14 @@ const BookmarkExporter = {
         }
     },
 
-    // 展平书签树为列表，记录文件夹路径
-    flattenTree: (nodes, parentPath = "") => {
+    // 展平书签树为列表，记录文件夹路径（F-35: 限制最大深度 32 与节点总数 20000，防恶意深层树栈溢出/DoS）
+    flattenTree: (nodes, parentPath = "", _depth = 0, _state = null) => {
         const result = [];
+        const state = _state || { count: 0 };
+        if (!Array.isArray(nodes) || _depth > 32 || state.count >= 20000) return result;
         for (const node of nodes) {
+            if (!node || state.count >= 20000) break;
+            state.count++;
             const currentPath = parentPath ? `${parentPath} / ${node.title}` : node.title;
             if (node.url) {
                 // 书签项
@@ -58,8 +62,8 @@ const BookmarkExporter = {
                     id: node.id,
                 });
             }
-            if (node.children) {
-                result.push(...BookmarkExporter.flattenTree(node.children, currentPath));
+            if (node.children && _depth < 32 && state.count < 20000) {
+                result.push(...BookmarkExporter.flattenTree(node.children, currentPath, _depth + 1, state));
             }
         }
         return result;
