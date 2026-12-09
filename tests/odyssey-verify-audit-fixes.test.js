@@ -130,10 +130,11 @@ describe("S_VERIFY 独立 Diff 复核 5 项回归/残留修复验证", () => {
             expect(sendSpy).not.toHaveBeenCalled();
             expect(input.value).toBe("");
 
-            // 可信点击使用闭包内静态白名单命令而非被篡改的 data-cmd
+            // 可信点击使用闭包内静态白名单命令直传 sendMessage（F-10: 不经 DOM textarea 中转）
             fakeChips[0].onclick({ isTrusted: true });
             expect(sendSpy).toHaveBeenCalledTimes(1);
-            expect(input.value).toBe("帮助");
+            expect(sendSpy).toHaveBeenCalledWith("帮助");
+            expect(input.value).toBe("");
             expect(AIWelcomeUI.getInputPlaceholder()).toContain("输入指令");
         } finally {
             ChatState.messages = origMessages;

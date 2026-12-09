@@ -23,15 +23,30 @@ const AIService = {
         aiModel: Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, ""),
         aiBaseUrl: Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, ""),
     }),
-    // 标准化 + 安全校验 baseUrl，返回 null 表示非法（调用方应 reject）
+    // 标准化 + 安全校验 baseUrl，返回规范化 URL（F-18 消除解析差分）
     // versionPath: "v1" 或 "v1beta"
     _normalizeBaseUrl: (baseUrl, versionPath) => {
-        const normalizedBase = baseUrl ? baseUrl.replace(/\/$/, "").replace(new RegExp(`/${versionPath}$`), "") : "";
+        const normalizedBase = baseUrl ? String(baseUrl).trim().replace(/\/+$/, "").replace(new RegExp(`/${versionPath}$`), "") : "";
         if (!normalizedBase) return "";
         if (!UrlValidator.validateAiBaseUrl(normalizedBase)) {
             throw new Error(`AI baseUrl 安全校验失败：${normalizedBase} 不在白名单或非 HTTPS`);
         }
-        return normalizedBase;
+        const parsed = new URL(normalizedBase);
+        const cleanPath = parsed.pathname.replace(/\/+$/, "").replace(new RegExp(`/${versionPath}$`), "");
+        return `${parsed.origin}${cleanPath}`;
+    },
+
+    // 校验响应 finalUrl 保持同源且通过 AI URL 校验（F-18：防 302 跨域泄露 AI Key）
+    _assertSafeAiFinalUrl: (response, expectedUrl) => {
+        const finalUrl = response && (response.finalUrl || response.responseURL || "");
+        if (!finalUrl) return true;
+        try {
+            const expectedOrigin = new URL(expectedUrl).origin;
+            const actualOrigin = new URL(String(finalUrl)).origin;
+            return actualOrigin === expectedOrigin;
+        } catch {
+            return false;
+        }
     },
 
     // P4 收敛(c03): model 拼入 URL 路径 —— 含 / ? # 等字符会篡改路径/查询
@@ -265,9 +280,17 @@ const AIService = {
             GM_xmlhttpRequest({
                 method: "POST",
                 url: url,
+                anonymous: true,
                 headers: headers,
                 data: JSON.stringify(body),
                 onload: (response) => {
+                    if (!AIService._assertSafeAiFinalUrl(response, url)) {
+                        const err = new Error(`${errorPrefix}错误: 检测到跨源重定向，已拒绝响应`);
+                        err.status = 403;
+                        err.statusCode = 403;
+                        reject(err);
+                        return;
+                    }
                     const status = Number(response?.status || 0);
                     let result = null;
                     let parseErr = null;
@@ -467,11 +490,12 @@ const AIService = {
         return AIService.PROVIDERS[service]?.models || [];
     },
 
-    // 模型缓存指纹: 端点 + 密钥单向哈希(禁止明文子串), 变更即失效
+    // 模型缓存指纹: 端点与密钥均使用单向哈希（F-20：禁止在缓存落盘明文自定义反代 URL）
     getModelsCacheFingerprint: () => {
         const baseUrl = String(Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, "") || "");
+        const baseHash = baseUrl ? Utils.apiKeyHash(baseUrl) : "";
         const keyHash = Utils.apiKeyHash(String(Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, "") || ""));
-        return `${baseUrl}|${keyHash}`;
+        return `${baseHash}|${keyHash}`;
     },
 
     persistFetchedModels: (service, models) => {
@@ -517,10 +541,15 @@ const AIService = {
             GM_xmlhttpRequest({
                 method: "GET",
                 url: url,
+                anonymous: true,
                 headers: {
                     "Authorization": `Bearer ${apiKey}`,
                 },
                 onload: (response) => {
+                    if (!AIService._assertSafeAiFinalUrl(response, url)) {
+                        reject(new Error("获取模型失败: 检测到跨源重定向，已拒绝"));
+                        return;
+                    }
                     try {
                         const result = JSON.parse(response.responseText);
                         if (response.status >= 200 && response.status < 300) {
@@ -566,11 +595,16 @@ const AIService = {
             GM_xmlhttpRequest({
                 method: "GET",
                 url: url,
+                anonymous: true,
                 headers: {
                     "Content-Type": "application/json",
                     "x-goog-api-key": apiKey,
                 },
                 onload: (response) => {
+                    if (!AIService._assertSafeAiFinalUrl(response, url)) {
+                        reject(new Error("获取模型失败: 检测到跨源重定向，已拒绝"));
+                        return;
+                    }
                     try {
                         const result = JSON.parse(response.responseText);
                         if (response.status >= 200 && response.status < 300) {

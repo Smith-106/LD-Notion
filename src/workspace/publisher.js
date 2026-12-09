@@ -244,7 +244,9 @@ async function publishConnectionCandidates(request, context, notionPort, aiPort)
                     markdown,
                     database,
                     titlePropertyName,
-                    buildProperties: (db, titleProp) => buildDatabaseProperties(db, titleProp, candidate, candidateTitle, aiDraft),
+                    buildProperties: (db, titleProp) => buildDatabaseProperties(
+                        db, titleProp, candidate, candidateTitle, aiDraft, undefined, notionPort?.validateExternalUrl
+                    ),
                 },
                 exportState,
                 apiKey,

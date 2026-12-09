@@ -206,7 +206,8 @@ const DomSpec = {
         const scheme = (value.match(/^([a-z][a-z0-9+.-]*):/i) || [])[1];
         if (scheme && !/^https?$/i.test(scheme)) return "";
         const abs = scheme ? value : Utils.absoluteUrl(value);
-        if (!abs || !UrlValidator.validatePageExternalUrl(abs)) return "";
+        // F-18: 拒绝 authority 段含反斜杠的解析差分 URL（保留路径段反斜杠交由 mdUrl 百分号编码）
+        if (!abs || /^https?:\/\/[^/?#]*\\/i.test(abs) || !UrlValidator.validatePageExternalUrl(abs)) return "";
         // wave18 共识(qwen): 超长 URL 会使整页导入 400(见 MAX_URL_LENGTH); URL 截断即失效,
         // 故整体判空 —— 链接退化为纯文本、文件/媒体块降级为可见标记, 用户可见内容不丢。
         if (abs.length > MAX_URL_LENGTH) {

@@ -46,6 +46,7 @@ function gmProbe(url, method, timeoutMs = DEAD_LINK_TIMEOUT_MS) {
         GM_xmlhttpRequest({
             method,
             url,
+            anonymous: true,
             headers: { "User-Agent": "LD-Notion-Bookmark-Organizer/1.0" },
             timeout: timeoutMs,
             onload: (response) => {

@@ -75,13 +75,15 @@ function buildWorkspaceArtifact(kind, input = {}) {
             result.schemaDefinition = synthesis.getCandidateSchemaDefinition();
         }
         if (include.has("properties")) {
+            const ports = input.ports?.notion ? input.ports : createDefaultWorkspacePorts();
             result.properties = synthesis.buildCandidateDatabaseProperties(
                 input.database,
                 input.titlePropertyName,
                 input.candidate,
                 input.candidateTitle || result.title,
                 input.aiDraft || null,
-                reuseWorkflow
+                reuseWorkflow,
+                ports?.notion?.validateExternalUrl
             );
         }
         return result;

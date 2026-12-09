@@ -343,11 +343,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     fetch(url, fetchOptions)
         .then(async (response) => {
             if (!response || response.type === "opaqueredirect" || response.status === 0) {
-                throw new Error("Redirect blocked by security policy");
+                throw new Error("Redirect blocked (opaqueredirect)");
             }
             const finalUrl = response.url || url;
             if (finalUrl && (!isUrlAllowed(finalUrl) || (!initialIsLocal && isLocalUrl(finalUrl)))) {
-                throw new Error("Redirect blocked by security policy");
+                throw new Error("Redirect domain not allowed");
             }
             // 提取 response headers
             const respHeaders = [];

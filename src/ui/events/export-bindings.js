@@ -39,6 +39,7 @@ const downloadVerifiedImageBlob = async (url) => {
         GM_xmlhttpRequest({
             method: "GET",
             url,
+            anonymous: true,
             responseType: "blob",
             timeout: 30000,
             onload: (r) => {

@@ -10,6 +10,7 @@ const { Storage, SyncState, DedupStore } = require("../storage");
 const { NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI } = require("../api");
 const { LinuxDoAPI } = require("../extract");
+const { UrlValidator } = require("../security/UrlValidator");
 const aiModule = require("../ai");
 const { AIAssistant, AIService, AISchema } = aiModule;
 
@@ -47,6 +48,7 @@ function createProductionNotionPort() {
         ),
         textToBlocks: (markdown) => AIAssistant._textToBlocks(markdown),
         extractNotionId: (rawId) => Utils.extractNotionId(rawId) || String(rawId || "").replace(/-/g, ""),
+        validateExternalUrl: (url) => UrlValidator.validatePageExternalUrl(url),
         exportTargetTypes: CONFIG.EXPORT_TARGET_TYPES,
         noNotionKeyMessage: MSG.NO_NOTION_KEY,
     };

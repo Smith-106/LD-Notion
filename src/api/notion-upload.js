@@ -61,6 +61,7 @@ const _downloadExternalBlob = (fileUrl) => {
         GM_xmlhttpRequest({
             method: "GET",
             url: fileUrl,
+            anonymous: true,
             responseType: "blob",
             timeout: 60000,
             onload: (r) => {

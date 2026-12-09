@@ -14,20 +14,18 @@ const ObsidianAPI = {
         .map(seg => encodeURIComponent(seg))
         .join("/"),
 
-    testConnection: async (apiUrl, apiKey) => {
+    _requestLocal: async (apiUrl, reqOpts, okStatuses) => {
         if (!UrlValidator.validateObsidianUrl(apiUrl)) {
             return { ok: false, error: "Obsidian API URL 安全校验失败：仅允许本地地址 (127.0.0.1/localhost)" };
         }
+        const origin = new URL(apiUrl).origin;
         let resp;
         try {
-            // P4 共识(3/3): onerror/ontimeout 的 reject 逃逸出 async 方法, 破坏 {ok,error} 契约
             resp = await new Promise((resolve, reject) => {
                 GM_xmlhttpRequest({
-                    method: "GET",
-                    url: `${apiUrl}/vault/`,
-                    headers: { Authorization: `Bearer ${apiKey}` },
-                    responseType: "json",
-                    timeout: 10000,
+                    ...reqOpts,
+                    url: `${origin}${reqOpts.path}`,
+                    anonymous: true,
                     onload: (r) => resolve(r),
                     onerror: (e) => reject(e),
                     onabort: () => reject(new Error("Obsidian API 请求已取消")),
@@ -37,9 +35,27 @@ const ObsidianAPI = {
         } catch (error) {
             return { ok: false, error: `Obsidian API 请求失败: ${Utils.formatRequestError(error)}` };
         }
-        if (resp.status === 200 || resp.status === 204) return { ok: true };
+        const finalUrl = resp && (resp.finalUrl || resp.responseURL || "");
+        if (finalUrl) {
+            try {
+                if (new URL(String(finalUrl)).origin !== origin) {
+                    return { ok: false, error: "Obsidian API 响应重定向至非预期源，已拒绝" };
+                }
+            } catch {
+                return { ok: false, error: "Obsidian API 响应重定向至非预期源，已拒绝" };
+            }
+        }
+        if (okStatuses.includes(resp.status)) return { ok: true };
         return { ok: false, error: `HTTP ${resp.status}: ${resp.statusText}` };
     },
+
+    testConnection: async (apiUrl, apiKey) => ObsidianAPI._requestLocal(apiUrl, {
+        method: "GET",
+        path: "/vault/",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        responseType: "json",
+        timeout: 10000,
+    }, [200, 204]),
 
     writeNote: async (apiUrl, apiKey, path, content) => {
         if (!UrlValidator.validateObsidianUrl(apiUrl)) {
@@ -47,31 +63,13 @@ const ObsidianAPI = {
         }
         const safePath = ObsidianAPI._safeVaultPath(path);
         if (!safePath) return { ok: false, error: "无效的笔记路径" };
-        let resp;
-        try {
-            resp = await new Promise((resolve, reject) => {
-                GM_xmlhttpRequest({
-                    method: "PUT",
-                    url: `${apiUrl}/vault/${safePath}`,
-                    headers: {
-                        Authorization: `Bearer ${apiKey}`,
-                        "Content-Type": "text/markdown",
-                    },
-                    data: content,
-                    timeout: 30000,
-                    onload: (r) => resolve(r),
-                    onerror: (e) => reject(e),
-                    onabort: () => reject(new Error("Obsidian API 请求已取消")),
-                    ontimeout: () => reject(new Error("Obsidian API 请求超时")),
-                });
-            });
-        } catch (error) {
-            return { ok: false, error: `Obsidian API 请求失败: ${Utils.formatRequestError(error)}` };
-        }
-        if (resp.status === 200 || resp.status === 204 || resp.status === 201) {
-            return { ok: true };
-        }
-        return { ok: false, error: `HTTP ${resp.status}: ${resp.statusText}` };
+        return ObsidianAPI._requestLocal(apiUrl, {
+            method: "PUT",
+            path: `/vault/${safePath}`,
+            headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "text/markdown" },
+            data: content,
+            timeout: 30000,
+        }, [200, 201, 204]);
     },
 
     writeImage: async (apiUrl, apiKey, path, blob, contentType) => {
@@ -80,31 +78,13 @@ const ObsidianAPI = {
         }
         const safePath = ObsidianAPI._safeVaultPath(path);
         if (!safePath) return { ok: false, error: "无效的图片路径" };
-        let resp;
-        try {
-            resp = await new Promise((resolve, reject) => {
-                GM_xmlhttpRequest({
-                    method: "PUT",
-                    url: `${apiUrl}/vault/${safePath}`,
-                    headers: {
-                        Authorization: `Bearer ${apiKey}`,
-                        "Content-Type": contentType || "application/octet-stream",
-                    },
-                    data: blob,
-                    timeout: 60000,
-                    onload: (r) => resolve(r),
-                    onerror: (e) => reject(e),
-                    onabort: () => reject(new Error("Obsidian API 请求已取消")),
-                    ontimeout: () => reject(new Error("Obsidian API 请求超时")),
-                });
-            });
-        } catch (error) {
-            return { ok: false, error: `Obsidian API 请求失败: ${Utils.formatRequestError(error)}` };
-        }
-        if (resp.status === 200 || resp.status === 204 || resp.status === 201) {
-            return { ok: true };
-        }
-        return { ok: false, error: `HTTP ${resp.status}: ${resp.statusText}` };
+        return ObsidianAPI._requestLocal(apiUrl, {
+            method: "PUT",
+            path: `/vault/${safePath}`,
+            headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": contentType || "application/octet-stream" },
+            data: blob,
+            timeout: 60000,
+        }, [200, 201, 204]);
     },
 };
 

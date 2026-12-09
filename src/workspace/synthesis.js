@@ -6,6 +6,22 @@
 
 const defaultIsolateContent = (content) => String(content ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const defaultGetViewPct = (count, total) => (total > 0 ? Math.round((count / total) * 100) : 0);
+const defaultValidateExternalUrl = (raw) => {
+    if (typeof raw !== "string" || !raw || /[\x00-\x1f\x7f]/.test(raw)) return false;
+    let u;
+    try { u = new URL(raw); } catch { return false; }
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return false;
+    const h = u.hostname.replace(/\.+$/, "").toLowerCase();
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h === "metadata.google.internal" || h === "metadata.goog" || h === "instance-data") return false;
+    if (h.startsWith("[")) return false;
+    if (!h.includes(".")) return false;
+    const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (m) {
+        const [a, b] = [Number(m[1]), Number(m[2])];
+        if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) return false;
+    }
+    return true;
+};
 
 function defaultBuildFallbackSummary(model) {
     const lines = [];
@@ -388,9 +404,10 @@ function getCandidateSchemaDefinition() {
     };
 }
 
-function buildCandidateDatabaseProperties(database, titlePropertyName, candidate, candidateTitle, aiDraft = null, buildWorkflowFn = buildCandidateWorkflow) {
+function buildCandidateDatabaseProperties(database, titlePropertyName, candidate, candidateTitle, aiDraft = null, buildWorkflowFn = buildCandidateWorkflow, validateUrlFn = defaultValidateExternalUrl) {
     const databaseProperties = database?.properties || {};
     const workflow = buildWorkflowFn(candidate, aiDraft);
+    const isSafeUrl = typeof validateUrlFn === "function" ? validateUrlFn : defaultValidateExternalUrl;
     const properties = {
         [titlePropertyName]: {
             title: [{ text: { content: String(candidateTitle || "统一候选").slice(0, 2000) } }],
@@ -412,7 +429,7 @@ function buildCandidateDatabaseProperties(database, titlePropertyName, candidate
             }
             return;
         }
-        if (property.type === "url" && /^https?:\/\//i.test(text)) {
+        if (property.type === "url" && isSafeUrl(text)) {
             properties[propertyName] = { url: text };
         }
     };

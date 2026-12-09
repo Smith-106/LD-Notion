@@ -267,16 +267,22 @@ handleCopy: async (params, settings, explanation) => {
 },
 
 handleCompound: async (intentResult, settings) => {
-    const { steps, explanation } = intentResult;
+    const rawSteps = Array.isArray(intentResult?.steps) ? intentResult.steps : [];
+    const explanation = intentResult?.explanation || "";
 
-    if (!steps || steps.length === 0) {
+    if (rawSteps.length === 0) {
         return "❌ 组合指令解析失败：未识别到有效的执行步骤。";
     }
+    // F-27: 防御性截断并校验所有步骤结构，禁止嵌套 compound/agent_task 与非对象元素崩溃
+    const steps = rawSteps.slice(0, 20);
+    const getStepLabel = (s) => (s && typeof s === "object" && typeof s.explanation === "string" && s.explanation.trim())
+        ? s.explanation
+        : (s && typeof s === "object" && typeof s.intent === "string" ? s.intent : "无效步骤");
 
     // 展示执行计划
     let planMsg = `🔗 **组合指令** — ${explanation}\n\n📋 执行计划：\n`;
     steps.forEach((step, i) => {
-        planMsg += `${i + 1}. ${step.explanation}\n`;
+        planMsg += `${i + 1}. ${getStepLabel(step)}\n`;
     });
     state().updateLastMessage(planMsg, "processing");
 
@@ -285,16 +291,37 @@ handleCompound: async (intentResult, settings) => {
 
     for (let i = 0; i < steps.length; i++) {
         const rawStep = steps[i];
-        const step = rawStep && typeof rawStep === "object" && (intentResult._fromLLM || intentResult.requireConfirm)
+        if (!rawStep || typeof rawStep !== "object" || Array.isArray(rawStep) || typeof rawStep.intent !== "string" || !rawStep.intent.trim()) {
+            results.push({
+                stepIndex: i + 1,
+                explanation: getStepLabel(rawStep),
+                success: false,
+                result: AI()._normalizeExecutionResult("❌ 无效的组合指令步骤（缺少 intent）", { status: "error", name: "invalid" }),
+            });
+            aborted = true;
+            break;
+        }
+        if (rawStep.intent === "compound" || rawStep.intent === "agent_task") {
+            results.push({
+                stepIndex: i + 1,
+                explanation: getStepLabel(rawStep),
+                success: false,
+                result: AI()._normalizeExecutionResult(`❌ 禁止在组合指令中嵌套 ${rawStep.intent}`, { status: "error", name: rawStep.intent }),
+            });
+            aborted = true;
+            break;
+        }
+        const step = (intentResult._fromLLM || intentResult.requireConfirm)
             ? {
                 ...rawStep,
                 _fromLLM: Boolean(rawStep._fromLLM || intentResult._fromLLM),
                 requireConfirm: Boolean(rawStep.requireConfirm || intentResult.requireConfirm),
             }
             : rawStep;
+        const stepLabel = getStepLabel(step);
 
         state().updateLastMessage(
-            `${planMsg}\n⏳ 步骤 ${i + 1}/${steps.length}: ${step.explanation}`,
+            `${planMsg}\n⏳ 步骤 ${i + 1}/${steps.length}: ${stepLabel}`,
             "processing"
         );
 
@@ -303,16 +330,16 @@ handleCompound: async (intentResult, settings) => {
             const normalizedStepResult = AI()._normalizeExecutionResult(stepResult);
 
             if (AI()._isErrorResult(normalizedStepResult)) {
-                results.push({ stepIndex: i + 1, explanation: step.explanation, success: false, result: normalizedStepResult });
+                results.push({ stepIndex: i + 1, explanation: stepLabel, success: false, result: normalizedStepResult });
                 aborted = true;
                 break;
             }
 
-            results.push({ stepIndex: i + 1, explanation: step.explanation, success: true, result: normalizedStepResult });
+            results.push({ stepIndex: i + 1, explanation: stepLabel, success: true, result: normalizedStepResult });
         } catch (error) {
             results.push({
                 stepIndex: i + 1,
-                explanation: step.explanation,
+                explanation: stepLabel,
                 success: false,
                 result: AI()._normalizeExecutionResult(`❌ ${error.message}`, { status: "error", name: step.intent })
             });
@@ -332,7 +359,7 @@ handleCompound: async (intentResult, settings) => {
         if (skipped.length > 0) {
             report += `\n⏭️ 已跳过：\n`;
             skipped.forEach((step, i) => {
-                report += `${results.length + i + 1}. ${step.explanation}\n`;
+                report += `${results.length + i + 1}. ${getStepLabel(step)}\n`;
             });
         }
     }

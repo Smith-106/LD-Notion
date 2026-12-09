@@ -138,21 +138,17 @@ const OperationGuard = {
         "sync.medium.reset": 3,    // 重置远程同步库(跨设备不可逆)
     },
 
-    // 危险操作列表（需要额外确认）
-    // 注:deleteBlock 已从登记移除(F-UI-20)——NotionAPI.deleteBlock 无任何调用方
-    // (AI 工具表无 delete_block,UI 无按钮),保留登记会误导「块级删除可经本工具触发」。
-    DANGEROUS_OPERATIONS: ["deletePage", "sync.medium.reset"],
+    // 危险操作列表（需要额外确认；F-11: replacePageMarkdown 整页覆写纳入危险操作）
+    DANGEROUS_OPERATIONS: ["deletePage", "replacePageMarkdown", "sync.medium.reset"],
 
-    // 检查是否有权限执行操作
+    // 检查是否有权限执行操作（F-21: hasOwnProperty 隔离原型链属性）
     canExecute: (operation) => {
         const currentLevel = OperationGuard.getLevel();
-        const requiredLevel = OperationGuard.OPERATION_LEVELS[operation];
-        if (requiredLevel === undefined) {
-            // 安全原则: 未定义的操作默认拒绝
+        if (!Object.prototype.hasOwnProperty.call(OperationGuard.OPERATION_LEVELS, operation)) {
             console.warn(`[LD-Notion] OperationGuard: 操作 "${operation}" 未定义权限级别，默认拒绝`);
             return false;
         }
-        return currentLevel >= requiredLevel;
+        return currentLevel >= OperationGuard.OPERATION_LEVELS[operation];
     },
 
     // 检查是否为危险操作
@@ -164,7 +160,9 @@ const OperationGuard = {
     execute: async (operation, executor, context = {}) => {
         const actor = OperationGuard._inferActor(context);
         const source = OperationGuard._inferSource(context);
-        const requiredLevelForOp = OperationGuard.OPERATION_LEVELS[operation];
+        const requiredLevelForOp = Object.prototype.hasOwnProperty.call(OperationGuard.OPERATION_LEVELS, operation)
+            ? OperationGuard.OPERATION_LEVELS[operation]
+            : undefined;
         const startedAt = Date.now();
 
         // 检查权限

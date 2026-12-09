@@ -1067,6 +1067,7 @@ compound 格式（仅当 intent 为 compound 时使用）：
         generate_pages: "agentTask",
         bookmark_import: "createDatabasePage",
         template_output: "appendBlocks",
+        agent_task: "agentTask",
     }),
 
     _executeGuardedIntentAction: async (guardOperation, intentName, intentResult, runAction) => {

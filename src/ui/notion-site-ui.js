@@ -720,6 +720,7 @@ const NotionSiteUI = {
         };
         panel.querySelector("#ldb-notion-ai-service").value = Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService);
         panel.querySelector("#ldb-notion-ai-api-key").value = "";
+        // P4 收敛(c16): AI 密钥输入框 touched 初始为 false
         panel.querySelector("#ldb-notion-ai-api-key").dataset.touched = "false";
         panel.querySelector("#ldb-notion-ai-api-key").oninput = (e) => {
             if (e && e.isTrusted === false) return;
