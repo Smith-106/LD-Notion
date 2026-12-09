@@ -64,13 +64,17 @@ const ChatState = {
         return ChatState.messages[ChatState.messages.length - 1];
     },
 
-    // 更新最后一条消息（增量 DOM 更新，避免全量重渲染）（PERF-006）
+    // 更新最后一条消息（增量 DOM 更新，避免全量重渲染）（PERF-006 + IMP-M10）
     updateLastMessage: (content, status) => {
         if (ChatState.messages.length === 0) return;
         const lastMsg = ChatState.messages[ChatState.messages.length - 1];
+        const prevStatus = lastMsg.status;
         if (content !== undefined) lastMsg.content = content;
         if (status !== undefined) lastMsg.status = status;
-        ChatState.save();
+        // IMP-M10: processing -> processing 进度心跳不重复全量序列化 50 条历史到 GM 存储
+        if (!(prevStatus === "processing" && lastMsg.status === "processing")) {
+            ChatState.save();
+        }
         // 快速路径：经事件总线通知 UI 仅更新最后一个气泡的 DOM，断开 ai -> ui 循环依赖
         emit("chat:state-changed", { mode: "patch" });
     },

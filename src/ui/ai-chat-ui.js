@@ -86,8 +86,13 @@ const ChatUI = {
         const content = lastMsg.status === "processing"
             ? '思考中<span class="ldb-typing-dots"><span></span><span></span><span></span></span>'
             : ChatUI.safeMarkdown(AIAssistant()._resultToText(lastMsg.content));
+        const nextClassName = `ldb-chat-bubble ${lastMsg.role === "user" ? "user" : "assistant"} ${statusClass}`.trim();
 
-        lastBubble.className = `ldb-chat-bubble ${lastMsg.role === "user" ? "user" : "assistant"} ${statusClass}`.trim();
+        // IMP-M10: 连续 processing 更新若气泡类与内容未变化，跳过 innerHTML 重写与 scrollHeight 强制回流
+        if (lastBubble.className === nextClassName && lastBubble.innerHTML === content) {
+            return true;
+        }
+        lastBubble.className = nextClassName;
         lastBubble.innerHTML = content;
         container.scrollTop = container.scrollHeight;
         return true;
