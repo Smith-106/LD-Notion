@@ -216,7 +216,9 @@ module.exports = {
                     "标签": { name: "标签", type: "multi_select" },
                     "AI分类": { name: "AI分类", type: "select" }
                 };
-                const config = fieldConfig[filter_field] || { name: filter_field, type: "rich_text" };
+                const config = Object.prototype.hasOwnProperty.call(fieldConfig, filter_field)
+                    ? fieldConfig[filter_field]
+                    : { name: filter_field, type: "rich_text" };
                 if (config.type === "select") {
                     filter = { property: config.name, select: { equals: filter_value } };
                 } else if (config.type === "multi_select") {
@@ -310,11 +312,12 @@ module.exports = {
             const total = allPages.length;
             const showCount = Math.min(safeLimit, total);
 
-            // 统计分类
-            const categoryCount = {};
+            // 统计分类（IMP-M03: null 原型对象防 constructor/__proto__/toString 原型链碰撞）
+            const categoryCount = Object.create(null);
             allPages.forEach(page => {
-                const cat = page.properties["AI分类"]?.select?.name ||
+                const rawCat = page.properties["AI分类"]?.select?.name ||
                            page.properties["分类"]?.rich_text?.[0]?.plain_text || "未分类";
+                const cat = (rawCat === "__proto__" || rawCat === "constructor" || rawCat === "prototype") ? "未分类" : rawCat;
                 categoryCount[cat] = (categoryCount[cat] || 0) + 1;
             });
             const bullets = allPages.slice(0, showCount).map((page, i) => {
@@ -721,12 +724,16 @@ module.exports = {
                 }
             }
 
-            // 按来源统计
-            const sourceStats = {};
-            const categoryStats = {};
+            // 按来源统计（IMP-M03: null 原型对象 + 保留键过滤防原型链污染/NaN）
+            const sourceStats = Object.create(null);
+            const categoryStats = Object.create(null);
+            const sanitizeStatKey = (val, fallback) => {
+                const s = String(val || "").trim();
+                return (!s || s === "__proto__" || s === "constructor" || s === "prototype") ? fallback : s;
+            };
             for (const page of allPages) {
-                const src = page.properties?.["来源"]?.rich_text?.[0]?.text?.content || "未标记";
-                const cat = page.properties?.["分类"]?.rich_text?.[0]?.text?.content || "未分类";
+                const src = sanitizeStatKey(page.properties?.["来源"]?.rich_text?.[0]?.text?.content, "未标记");
+                const cat = sanitizeStatKey(page.properties?.["分类"]?.rich_text?.[0]?.text?.content, "未分类");
                 sourceStats[src] = (sourceStats[src] || 0) + 1;
                 categoryStats[cat] = (categoryStats[cat] || 0) + 1;
             }
