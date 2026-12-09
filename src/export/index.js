@@ -6,6 +6,7 @@ const { Storage, SyncState, DedupStore } = require("../storage");
 const { CredentialVault, NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI, DOMToNotion, HTMLToMarkdown, ObsidianAPI, SiteDetector, EMOJI_MAP } = require("../api");
 const { OperationGuard, UndoManager, OperationLog } = require("../security");
+const { UrlValidator } = require("../security/UrlValidator");
 const { normalizeText, inferCategoryHeuristic, generateAICategory } = require("./text-classify");
 const { ZhihuAPI, GenericExtractor } = require("../extract");
 const { GuardedWrite } = require("../security/guarded-write");
@@ -674,7 +675,8 @@ const Exporter = {
                 // "外链回退成功"; 上抛给批次循环的 isAuthTerminalError fail-fast(与 AUD-ARCH-11 同口径)
                 if (Exporter.isAuthTerminalError(e)) throw e;
                 console.warn("[LD-Notion] 文件上传失败:", String(url || "").replace(/[?#].*$/, ""), e.message);
-                fileUrlCache.set(url, null);
+                // IMP-M01: 标记安全拦截（含 302 重定向 SSRF），回退阶段严禁降级写入 external.url
+                fileUrlCache.set(url, e?.code === "SECURITY_URL_REJECTED" ? { blocked: true } : null);
             }
             uploaded++;
             if (onProgress) onProgress(uploaded, uniqueUrls.length);
@@ -719,6 +721,13 @@ const Exporter = {
                         }
                         block.type = blockKey;
                         block._uploaded = true;
+                    } else if (uploadResult?.blocked || !UrlValidator.validatePageExternalUrl(String(block._originalUrl || "").trim())) {
+                        // IMP-M01: SSRF/安全校验拦截的资源降级为纯文本占位段落，不把危险 URL 写入 external.url
+                        ["image", "file", "video", "audio"].forEach((k) => delete block[k]);
+                        block.type = "paragraph";
+                        block.paragraph = {
+                            rich_text: [{ type: "text", text: { content: "[外部资源已拦截：URL 未通过安全校验]" } }],
+                        };
                     } else {
                         // 上传失败，回退到外链
                         const fallbackKey = block._fileType || "image";

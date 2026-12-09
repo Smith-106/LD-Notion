@@ -46,10 +46,16 @@ const buildMultipartPayload = ({ boundaryPrefix, filename, contentType, arrayBuf
     return { boundary, buffer: body.buffer };
 };
 
-// IMP-H21: 共享外链安全下载器（主路径与回退路径同口径校验初始 URL、重定向 finalUrl 与 2xx 非空响应）
+// IMP-H21 & IMP-M01: 共享外链安全下载器（主路径与回退路径同口径校验初始 URL、重定向 finalUrl 与 2xx 非空响应）
+const createSecurityUrlError = () => {
+    const err = new Error("不支持的文件 URL（仅允许 http(s) 公网地址）");
+    err.code = "SECURITY_URL_REJECTED";
+    return err;
+};
+
 const _downloadExternalBlob = (fileUrl) => {
     if (!UrlValidator.validatePageExternalUrl(String(fileUrl || "").trim())) {
-        return Promise.reject(new Error("不支持的文件 URL（仅允许 http(s) 公网地址）"));
+        return Promise.reject(createSecurityUrlError());
     }
     return new Promise((resolve, reject) => {
         GM_xmlhttpRequest({
@@ -61,7 +67,7 @@ const _downloadExternalBlob = (fileUrl) => {
                 // wave6/wave8 共识: 初始 URL 与重定向 finalUrl 均需过边界校验，防 302 型 SSRF
                 const finalUrl = r.finalUrl || r.responseURL || "";
                 if (finalUrl && !UrlValidator.validatePageExternalUrl(String(finalUrl))) {
-                    reject(new Error("不支持的文件 URL（仅允许 http(s) 公网地址）"));
+                    reject(createSecurityUrlError());
                     return;
                 }
                 // P4 共识(qwen): 2xx 但 response 为空时直接 resolve 会让下游 blob.type 抛错
@@ -293,7 +299,7 @@ function installUploadMethods(NotionAPI) {
         // P4 收敛(c05b2-glm): “下载→上传”是 SSRF / 内网内容外带的边界 —— 本函数是唯一出口,
         // 不依赖调用方过滤: 仅 http(s) 公网地址可下载(拒内网/169.254/file:/data: 等)
         if (!UrlValidator.validatePageExternalUrl(String(fileUrl || "").trim())) {
-            throw new Error("不支持的文件 URL（仅允许 http(s) 公网地址）");
+            throw createSecurityUrlError();
         }
         const urlObj = new URL(fileUrl);
         let ext = (urlObj.pathname.split(".").pop() || "").split("?")[0].toLowerCase();
