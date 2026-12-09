@@ -20,6 +20,7 @@ const SyncEngine = {
     _timer: null,
     _pushTimer: null,
     _running: false,
+    _applyingRemote: false,
 
     /**
      * 初始化(仅 flag on 且 SyncConfig.isEnabled() 时由 main.js 调用)
@@ -28,8 +29,9 @@ const SyncEngine = {
     init(deps) {
         SyncEngine._deps = deps;
         const { on } = require("../coordination/event-bus");
-        // 本地状态变更 → 防抖 push
-        on("storage:state-committed", (e) => {
+        // 本地状态变更 → 防抖 push（远端回写应用期间抑制回声推送）
+        on("storage:state-committed", () => {
+            if (SyncEngine._applyingRemote) return;
             SyncEngine._schedulePush();
         });
     },
@@ -37,6 +39,7 @@ const SyncEngine = {
     // P4 收敛(c11 2/3): 防抖 push 遇 _running 会被 busy 短路丢弃 —— 该次已提交状态不再投影。
     // 重排最多 3 次; 仍繁忙则告警并等下一次状态提交(避免永久定时器循环)。
     _schedulePush(delay = SyncConstants.DEBOUNCE_MS, attempt = 0) {
+        if (SyncEngine._applyingRemote) return;
         if (SyncEngine._pushTimer) clearTimeout(SyncEngine._pushTimer);
         SyncEngine._pushTimer = setTimeout(async () => {
             SyncEngine._pushTimer = null;
@@ -570,7 +573,6 @@ const SyncEngine = {
 
             // 本地 payload
             const localPayload = await SyncEngine._buildLocalPayload();
-            const merged = SyncPayload.merge(localPayload, mergedRemote);
             const winners = SyncPayload.diffWinners(localPayload, mergedRemote);
 
             // applyRemote(仅胜出项, 绝不全量覆盖)
@@ -595,43 +597,63 @@ const SyncEngine = {
         const State = SyncStateV2 || deps.SyncStateV2;
         const Dedup = DedupStore || deps.DedupStore;
 
-        // ① dedup 胜出项 → 写回对应源集合(取 max, 保留本地已有)
-        for (const entry of winners.dedupEntries || []) {
-            // v3.14.6 (DC-008): 传远端 ts 保留 TTL 起点(此前默认 now 使远端条目标记"新鲜")
-            Dedup.markSeen(entry.source, entry.key, entry.ts);
-        }
-
-        // ② watermark 胜出项(epoch 校验在 validateRemote 已做; 应用时再防一次)
-        for (const { source, watermark } of winners.watermarkWinners || []) {
-            // P4 收敛(c11): 远端行可携带任意 source —— 非白名单源不得写入本地状态
-            if (!SyncSerializer.WHITELIST.watermarkSources.includes(source)) continue;
-            const local = State.getSourceState(source);
-            const localEpoch = Number(local.epoch) || 0;
-            const remoteEpoch = Number(watermark.epoch) || 0;
-            if (remoteEpoch > localEpoch + SyncConstants.MAX_EPOCH_LEAD) continue;
-            State.updateSourceState(source, {
-                watermark: { time: watermark.time, ids: watermark.ids || [] },
-                epoch: Math.max(localEpoch, remoteEpoch),
-                lastOutcome: "success",
-            });
-        }
-
-        // ③ settings 胜出项(高价值键 L2 确认, H-4: 首次应用需 confirmLevel)
-        const { Storage, OperationGuard } = deps;
-        for (const { key, entry } of winners.settingsWinners || []) {
-            const def = SyncSerializer.WHITELIST.settings[key];
-            if (!def) continue;
-            // P4 收敛(c11): buildPayload 在 shared 模式剔除 personal 键 —— 应用侧必须对称,
-            // 否则 shared 设备会被 personal 设备推送的个人设置(persona/AI 模板)覆盖
-            if (def.scope === "personal" && SyncConfig.getMode() === "shared") continue;
-            // 全盘审计修复(find 9): 此前闸门用 canExecute("updatePage")(level 1), 与
-            // confirmLevel=2 声明不符 → 标准权限设备可被远端改写数据库配置。现按声明级别校验。
-            if (def.confirmLevel && OperationGuard.getLevel() < def.confirmLevel) {
-                continue; // 权限不足不应用高价值键(记审计由调用方)
+        SyncEngine._applyingRemote = true;
+        try {
+            // ① dedup 胜出项 → 按源分批写回（beginBatch/endBatch 消除 O(N^2) 逐条序列化）
+            const dedupBySource = new Map();
+            for (const entry of winners.dedupEntries || []) {
+                const src = entry?.source;
+                if (!src) continue;
+                if (!dedupBySource.has(src)) dedupBySource.set(src, []);
+                dedupBySource.get(src).push(entry);
             }
-            const coerce = SyncSerializer._coerceSetting(entry.value, def.kind);
-            if (coerce === undefined) continue;
-            Storage.set(key, coerce);
+            const hasBatchApi = typeof Dedup.beginBatch === "function" && typeof Dedup.endBatch === "function";
+            for (const [src, entries] of dedupBySource.entries()) {
+                if (hasBatchApi) Dedup.beginBatch(src);
+                try {
+                    for (const entry of entries) {
+                        // v3.14.6 (DC-008): 传远端 ts 保留 TTL 起点(此前默认 now 使远端条目标记"新鲜")
+                        Dedup.markSeen(entry.source, entry.key, entry.ts);
+                    }
+                } finally {
+                    if (hasBatchApi) Dedup.endBatch(src);
+                }
+            }
+
+            // ② watermark 胜出项(epoch 校验在 validateRemote 已做; 应用时再防一次)
+            for (const { source, watermark } of winners.watermarkWinners || []) {
+                // P4 收敛(c11): 远端行可携带任意 source —— 非白名单源不得写入本地状态
+                if (!SyncSerializer.WHITELIST.watermarkSources.includes(source)) continue;
+                const local = State.getSourceState(source);
+                const localEpoch = Number(local.epoch) || 0;
+                const remoteEpoch = Number(watermark.epoch) || 0;
+                if (remoteEpoch > localEpoch + SyncConstants.MAX_EPOCH_LEAD) continue;
+                State.updateSourceState(source, {
+                    watermark: { time: watermark.time, ids: watermark.ids || [] },
+                    epoch: Math.max(localEpoch, remoteEpoch),
+                    lastOutcome: "success",
+                });
+            }
+
+            // ③ settings 胜出项(高价值键 L2 确认, H-4: 首次应用需 confirmLevel)
+            const { Storage, OperationGuard } = deps;
+            for (const { key, entry } of winners.settingsWinners || []) {
+                const def = SyncSerializer.WHITELIST.settings[key];
+                if (!def) continue;
+                // P4 收敛(c11): buildPayload 在 shared 模式剔除 personal 键 —— 应用侧必须对称,
+                // 否则 shared 设备会被 personal 设备推送的个人设置(persona/AI 模板)覆盖
+                if (def.scope === "personal" && SyncConfig.getMode() === "shared") continue;
+                // 全盘审计修复(find 9): 此前闸门用 canExecute("updatePage")(level 1), 与
+                // confirmLevel=2 声明不符 → 标准权限设备可被远端改写数据库配置。现按声明级别校验。
+                if (def.confirmLevel && OperationGuard.getLevel() < def.confirmLevel) {
+                    continue; // 权限不足不应用高价值键(记审计由调用方)
+                }
+                const coerce = SyncSerializer._coerceSetting(entry.value, def.kind);
+                if (coerce === undefined) continue;
+                Storage.set(key, coerce);
+            }
+        } finally {
+            SyncEngine._applyingRemote = false;
         }
 
         // TTL 淘汰已由 DedupStore._saveSet 统一落盘(单点/批末双路径, 全盘审计修复:

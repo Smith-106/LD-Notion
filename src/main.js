@@ -10,13 +10,13 @@ const { Utils } = require("./utils");
 const { Storage, SyncState } = require("./storage");
 const { CredentialVault, TargetState, NotionOAuth } = require("./auth");
 const { SiteDetector, InstallHelper, EMOJI_MAP, NOTION_LANGUAGES, normalizeLanguage, DOMToNotion, NotionTransport, NotionAPI, ObsidianAPI, HTMLToMarkdown } = require("./api");
-const { AIService, ChatState, QUICK_INTENT_PATTERNS, QUICK_INTENT_RULES, AI_AGENT_TOOLS, AIHandlers, AIAssistant, AIWelcomeUI, ChatUI, AIClassifier } = require("./ai");
+const { AIService, ChatState, QUICK_INTENT_PATTERNS, QUICK_INTENT_RULES, AI_AGENT_TOOLS, AIHandlers, AIAssistant, AIClassifier } = require("./ai");
 const { OperationGuard, OperationLog, ConfirmationDialog, UndoManager } = require("./security");
 const { ZhihuAPI, GenericExtractor, WorkspaceService } = require("./extract");
 const { GenericExporter, LinuxDoAPI, Exporter } = require("./export");
 const { AutoImporter, UpdateChecker } = require("./import");
 const { BookmarkBridge, BookmarkExporter, BookmarkAutoImporter } = require("./bridge");
-const { StyleManager, DesignSystem, PanelResize, NotionSiteUI, UI_CSS, UIEvents, UI, GenericUI } = require("./ui");
+const { StyleManager, DesignSystem, PanelResize, NotionSiteUI, UI_CSS, UIEvents, UI, GenericUI, AIWelcomeUI, ChatUI } = require("./ui");
 const { UICommandService } = require("./coordination");
 // 多端同步(F-SYNC-11): 编译期 flag 默认 off → require 惰性(打包体积零新增? 否,
 // esbuild 仍会打进去; 但 flag off 时 init 不执行 = 零网络/零定时器/零 DOM)。
@@ -151,9 +151,10 @@ function main() {
         if (notice?.message) {
             if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.showStatus === "function") {
                 NotionSiteUI.showStatus(notice.message, notice.type || "info");
-            } else if (currentSite === SiteDetector.SITES.GENERIC && typeof GenericUI.showStatus === "function") {
+            } else if ((currentSite === SiteDetector.SITES.ZHIHU || currentSite === SiteDetector.SITES.GENERIC)
+                && typeof GenericUI.showStatus === "function") {
                 GenericUI.showStatus(notice.message, notice.type || "info");
-            } else if (typeof UI.showStatus === "function") {
+            } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.showStatus === "function") {
                 UI.showStatus(notice.message, notice.type || "info");
             }
         }
@@ -163,7 +164,10 @@ function main() {
         if (postAuthTarget) {
             if (currentSite === SiteDetector.SITES.NOTION && typeof NotionSiteUI.applyPostAuthTarget === "function") {
                 NotionSiteUI.applyPostAuthTarget(postAuthTarget);
-            } else if (typeof UI.applyPostAuthTarget === "function") {
+            } else if ((currentSite === SiteDetector.SITES.ZHIHU || currentSite === SiteDetector.SITES.GENERIC)
+                && typeof GenericUI.applyPostAuthTarget === "function") {
+                GenericUI.applyPostAuthTarget(postAuthTarget);
+            } else if (currentSite === SiteDetector.SITES.LINUX_DO && typeof UI.applyPostAuthTarget === "function") {
                 UI.applyPostAuthTarget(postAuthTarget);
             }
         }

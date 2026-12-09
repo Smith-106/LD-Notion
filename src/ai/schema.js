@@ -116,16 +116,90 @@ const AISchema = {
     },
 
     // 规范化 _normalizeNotionProperties 的对象值：仅允许 ALLOWED_OBJECT_VALUE_TYPES 顶层键，
-    // 拒 relation/people/files/created_by/created_time/last_edited_time 等系统/关联字段。
+    // 拒 relation/people/files/created_by/created_time/last_edited_time 等系统/关联字段，
+    // 并深层清洗 rich_text/title（移除 mention/equation 及非法 link/href URL）与标量类型。
     // 返回清洗后的对象或 null（应跳过）。
     sanitizeObjectValue: (value) => {
         if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+        const sanitizeRichTextArray = (items, maxLen) => {
+            if (!Array.isArray(items)) return null;
+            const out = [];
+            for (const item of items) {
+                if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+                if (item.mention || item.equation) continue;
+                if (item.type !== undefined && item.type !== "text") continue;
+                if (typeof item.text === "string" && item.type === undefined && item.href === undefined) {
+                    out.push({ text: item.text.slice(0, maxLen) });
+                    continue;
+                }
+                const rawText = item.text && typeof item.text === "object" ? item.text : null;
+                if (!rawText || typeof rawText.content !== "string") continue;
+                const cleanText = { content: rawText.content.slice(0, maxLen) };
+                if (rawText.link && typeof rawText.link === "object" && typeof rawText.link.url === "string") {
+                    const candidateUrl = rawText.link.url.trim();
+                    if (UrlValidator.validatePageExternalUrl(candidateUrl)) {
+                        cleanText.link = { url: candidateUrl.slice(0, AISchema.MAX_RICH_TEXT) };
+                    }
+                }
+                const cleanItem = { type: "text", text: cleanText };
+                if (typeof item.href === "string") {
+                    const candidateHref = item.href.trim();
+                    if (UrlValidator.validatePageExternalUrl(candidateHref)) {
+                        cleanItem.href = candidateHref.slice(0, AISchema.MAX_RICH_TEXT);
+                    }
+                }
+                if (item.annotations && typeof item.annotations === "object" && !Array.isArray(item.annotations)) {
+                    const cleanAnn = {};
+                    for (const flag of ["bold", "italic", "strikethrough", "underline", "code"]) {
+                        if (typeof item.annotations[flag] === "boolean") cleanAnn[flag] = item.annotations[flag];
+                    }
+                    if (typeof item.annotations.color === "string" && item.annotations.color.length <= 32) {
+                        cleanAnn.color = item.annotations.color;
+                    }
+                    if (Object.keys(cleanAnn).length > 0) cleanItem.annotations = cleanAnn;
+                }
+                out.push(cleanItem);
+            }
+            return out.length > 0 ? out : null;
+        };
+
         const cleaned = {};
         let hasValid = false;
         for (const key of Object.keys(value)) {
-            if (AISchema.ALLOWED_OBJECT_VALUE_TYPES.has(key)) {
-                cleaned[key] = value[key];
-                hasValid = true;
+            if (!AISchema.ALLOWED_OBJECT_VALUE_TYPES.has(key)) continue;
+            const raw = value[key];
+            if (key === "rich_text" || key === "title") {
+                const sanitized = sanitizeRichTextArray(raw, key === "title" ? AISchema.MAX_TITLE : AISchema.MAX_RICH_TEXT);
+                if (sanitized) { cleaned[key] = sanitized; hasValid = true; }
+            } else if (key === "number") {
+                if (typeof raw === "number" && isFinite(raw) && Math.abs(raw) <= AISchema.MAX_NUMBER) {
+                    cleaned[key] = raw; hasValid = true;
+                }
+            } else if (key === "checkbox") {
+                if (typeof raw === "boolean") { cleaned[key] = raw; hasValid = true; }
+            } else if (key === "select" || key === "status") {
+                if (raw && typeof raw === "object" && typeof raw.name === "string" && raw.name.trim()) {
+                    cleaned[key] = { name: raw.name.trim().slice(0, AISchema.MAX_SELECT_NAME) };
+                    hasValid = true;
+                }
+            } else if (key === "multi_select") {
+                if (Array.isArray(raw)) {
+                    const opts = raw
+                        .filter((o) => o && typeof o === "object" && typeof o.name === "string" && o.name.trim())
+                        .map((o) => ({ name: o.name.trim().slice(0, AISchema.MAX_SELECT_NAME) }));
+                    if (opts.length > 0) { cleaned[key] = opts; hasValid = true; }
+                }
+            } else if (key === "date") {
+                if (raw && typeof raw === "object" && typeof raw.start === "string" && AISchema.ISO_DATE_RE.test(raw.start.trim())) {
+                    const d = { start: raw.start.trim() };
+                    if (typeof raw.end === "string" && AISchema.ISO_DATE_RE.test(raw.end.trim())) d.end = raw.end.trim();
+                    cleaned[key] = d; hasValid = true;
+                }
+            } else if (key === "url" || key === "email" || key === "phone_number") {
+                const validated = AISchema.validatePropertyValue(raw, key);
+                if (validated !== null && validated !== "") {
+                    cleaned[key] = validated; hasValid = true;
+                }
             }
         }
         return hasValid ? cleaned : null;

@@ -46,11 +46,14 @@ const SyncLedger = {
 
         // 创建同步库(level 2, DANGEROUS 无, execute 收口)
         return OperationGuard.execute("sync.medium.provision", async () => {
-            const db = await NotionAPI.createDatabase(parentPageId, {
-                title: [{ type: "text", text: { content: "LD-Notion 多端同步" } }],
-                properties: SyncLedger._buildSchema(),
-            }, apiKey);
-            return { databaseId: String(db?.id || ""), created: true };        }, { ...context, actor: "system", source: "sync-ledger" });
+            const db = await NotionAPI.createDatabase(
+                parentPageId,
+                SYNC_DB_TITLE,
+                SyncLedger._buildSchema(),
+                apiKey
+            );
+            return { databaseId: String(db?.id || ""), created: true };
+        }, { ...context, actor: "system", source: "sync-ledger" });
     },
 
     _buildSchema() {

@@ -26,7 +26,6 @@ const WHITELIST = Object.freeze({
         ldb_bookmark_import_dedup_mode: { scope: "shared", kind: "string" },
         ldb_export_status_source: { scope: "shared", kind: "string" },
         ldb_ai_category_auto_dedup: { scope: "shared", kind: "boolean" },
-        ldb_bookmark_source: { scope: "shared", kind: "string" },
         ldb_export_target_type: { scope: "shared", kind: "string" },
         ldb_workspace_max_pages: { scope: "shared", kind: "number" },
         ldb_agent_max_iterations: { scope: "shared", kind: "number" },
@@ -138,8 +137,22 @@ const BLACKLIST = Object.freeze([
     "ldb_sync_passphrase_set",
     // (v3.15 RSS 移除: ldb_rss_feed_urls 历史值不再同步, 存量仍被硬黑名单拦截)
     "ldb_rss_feed_urls",
-    // v3.17 GitHub 收藏源已移除: ldb_github_username 历史值不再同步, 存量仍被硬黑名单拦截
+    // v3.17 GitHub 收藏源已移除: 历史键不再同步, 存量统一由硬黑名单拦截
     "ldb_github_username",
+    "ldb_github_oauth_client_id",
+    "ldb_github_exported_repos",
+    "ldb_github_exported_gists",
+    "ldb_github_import_types",
+    "ldb_github_auto_import_enabled",
+    "ldb_github_auto_import_interval",
+    "ldb_sync_interval_github",
+    "ldb_bookmark_source",
+    // 设备本地租约 / 追踪 / 账本 / 撤销栈（严禁跨设备同步）
+    "ldb_notion_oauth_refresh_lease",
+    "ldb_auto_sync_lease",
+    "ldb_batch_trace_log",
+    "ldb_bookmark_exported",
+    "ldb_bookmark_organize_undo",
     "ldb_obs_dir",
     "ldb_obs_img_mode",
     "ldb_obs_img_dir",

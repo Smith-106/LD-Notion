@@ -93,6 +93,13 @@ function main() {
     }
     pass("sync/ 已按编译期开关剪枝 (no SyncSerializer decl)");
 
+    // REV-M28: 检查打包产物中是否存在未解析的 __require("...") 运行时外部依赖调用（纯浏览器 IIFE 必炸）
+    const leakedRequires = distContent.match(/\b__require\s*\(\s*["'][^"']+["']\s*\)/g);
+    if (leakedRequires && leakedRequires.length > 0) {
+        fail(`发现未打包的外部 __require(...) 调用: ${Array.from(new Set(leakedRequires)).join(", ")}`);
+    }
+    pass("无未解析的外部 __require(\"...\") 调用");
+
     if (!negative) {
         if (sha256(rootBuf) !== sha256(distBuf)) {
             fail("root userscript !== dist (checksum mismatch)");

@@ -10,6 +10,7 @@
 // 仅 Chrome 扩展桥接模式可用(userscript 无浏览器书签写权限)。
 
 const { OperationGuard, OperationLog } = require("../security");
+const { UrlValidator } = require("../security/UrlValidator");
 const { Storage } = require("../storage");
 const { Utils } = require("../utils");
 
@@ -36,6 +37,10 @@ const UNDO_MAX_ENTRIES = 5000;    // 撤销记录 FIFO 上限(AGENTS.md: 持久�
 // —— GM 请求 Promise 封装(失效链接探测; HEAD 优先, 网络层错误降级 GET 重试一次) ——
 function gmProbe(url, method, timeoutMs = DEAD_LINK_TIMEOUT_MS) {
     return new Promise((resolve) => {
+        if (!UrlValidator.validatePageExternalUrl(url)) {
+            resolve({ ok: true, skipped: true, reason: "private-or-non-http" });
+            return;
+        }
         if (typeof GM_xmlhttpRequest === "undefined") {
             resolve({ ok: false, unreachable: true, error: "no-gm" });
             return;
@@ -45,7 +50,14 @@ function gmProbe(url, method, timeoutMs = DEAD_LINK_TIMEOUT_MS) {
             url,
             headers: { "User-Agent": "LD-Notion-Bookmark-Organizer/1.0" },
             timeout: timeoutMs,
-            onload: (response) => resolve({ ok: response.status > 0 && response.status < 400, status: response.status }),
+            onload: (response) => {
+                const finalUrl = response.finalUrl || response.responseURL || "";
+                if (finalUrl && !UrlValidator.validatePageExternalUrl(finalUrl)) {
+                    resolve({ ok: true, skipped: true, reason: "unsafe-redirect" });
+                    return;
+                }
+                resolve({ ok: response.status > 0 && response.status < 400, status: response.status });
+            },
             onerror: () => resolve({ ok: false, unreachable: true }),
             ontimeout: () => resolve({ ok: false, unreachable: true, error: "timeout" }),
         });
@@ -274,12 +286,17 @@ const BookmarkOrganizer = {
 
     // —— 执行(Guard 闸门 + 审计 + 撤销记录持久化; UI 层负责执行前确认) ——
     execute: async (plan) => {
+        const moveCount = Array.isArray(plan?.undoRecords) ? plan.undoRecords.length : 0;
         if (!OperationGuard.canExecute("bookmarks.organize")) {
             OperationLog.add({
+                audit_event: "guard.denied",
                 operation: "bookmarks.organize",
                 phase: "execute",
                 allowed: false,
-                detail: { reason: "permission-denied", moves: (plan.undoRecords || []).length },
+                status: "denied",
+                error: "permission-denied",
+                result: { status: "denied", reason: "permission-denied" },
+                detail: { reason: "permission-denied", moves: moveCount },
             });
             throw new Error("权限不足: 书签整理需要「高级」权限（设置 → 安全 → 权限等级 ≥ 2）");
         }
@@ -316,20 +333,46 @@ const BookmarkOrganizer = {
             throw new Error("没有可撤销的整理记录");
         }
         if (!OperationGuard.canExecute("bookmarks.organize")) {
+            OperationLog.add({
+                audit_event: "guard.denied",
+                operation: "bookmarks.organize",
+                phase: "undo",
+                allowed: false,
+                status: "denied",
+                error: "permission-denied",
+                result: { status: "denied", reason: "permission-denied" },
+                detail: { reason: "permission-denied", undo: true, moves: records.length },
+            });
             throw new Error("权限不足: 书签整理需要「高级」权限（设置 → 安全 → 权限等级 ≥ 2）");
         }
-        const operations = records.map((r) => ({ action: "move", id: r.id, parentId: r.fromParentId, reason: "undo" }));
+        // LIFO 逆序回滚：先撤回最近一次移动，保证多次整理同一书签时正确还原最终状态
+        const lifoRecords = records.slice().reverse();
+        const operations = lifoRecords.map((r) => ({ action: "move", id: r.id, parentId: r.fromParentId, reason: "undo" }));
         const BookmarkBridge = getBridge();
         const results = await BookmarkBridge.organizeBookmarks(operations, { timeoutMs: 60000 });
-        const movedCount = (results || []).filter((r) => r && r.action === "move" && r.ok).length;
-        Storage.set(CONFIG_KEY_UNDO, []);
+        const resultsArr = Array.isArray(results) ? results : [];
+        let movedCount = 0;
+        let failedCount = 0;
+        const remainingLifo = [];
+        for (let i = 0; i < lifoRecords.length; i++) {
+            const r = resultsArr[i];
+            if (r && r.action === "move" && r.ok) {
+                movedCount++;
+            } else {
+                failedCount++;
+                remainingLifo.push(lifoRecords[i]);
+            }
+        }
+        // 仅清除成功撤销的条目；失败条目按原时间正序保留供用户重试
+        Storage.set(CONFIG_KEY_UNDO, remainingLifo.reverse());
         OperationLog.add({
             operation: "bookmarks.organize",
             phase: "execute",
             allowed: true,
-            detail: { undo: true, moved: movedCount },
+            status: failedCount > 0 ? "partial" : "success",
+            detail: { undo: true, moved: movedCount, failed: failedCount },
         });
-        return { movedCount };
+        return { movedCount, failedCount };
     },
 
     getUndoCount: () => {

@@ -3,7 +3,7 @@
 const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage, DedupStore } = require("../storage");
-const { ChatUI } = require("../ai");
+const { ChatUI } = require("./ai-chat-ui");
 
 // 因这些函数内部引用了 UI 自身方法与状态（如 UI.refs、UI.selectedBookmarks、
 // UI.renderBookmarkList 等），需在运行时获取 UI 引用。采用惰性 require 模式避免循环依赖。
@@ -323,11 +323,13 @@ const BookmarkList = {
             if (inLedger && !inSnapshot) ledgerOnly.push({ key: bookmarkKey, title });
             else if (!inLedger && inSnapshot) snapshotOnly.push({ key: bookmarkKey, title });
         }
+        const isTruncated = typeof snap?.truncated === "boolean"
+            ? snap.truncated
+            : (maxPages > 0 && ((Array.isArray(snap?.pages) ? snap.pages.length : urlCount) >= maxPages * 100));
         return {
             ledgerOnly, snapshotOnly,
             hasSnapshot: true,
-            snapshotStale: maxPages > 0 && urlCount > 0 && urlCount < ledgerOnly.length + snapshotOnly.length + 1
-                ? false : (maxPages > 0 && urlCount === maxPages),
+            snapshotStale: isTruncated,
             reason: "ok",
         };
     },

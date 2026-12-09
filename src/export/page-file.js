@@ -51,7 +51,7 @@ const PageFileExporter = {
         if (safeMeta.author) md += `> - **作者**: ${Utils.mdText(safeMeta.author)}\n`;
         md += `> - **导出时间**: ${new Date().toLocaleString("zh-CN")}\n\n`;
         if (bodyHtml) md += `${HTMLToMarkdown.convert(bodyHtml)}\n`;
-        return { meta: safeMeta, markdown: md };
+        return { meta: safeMeta, markdown: md, bodyHtml: String(bodyHtml || "") };
     },
 
     // 知乎内容对象（ZhihuAPI.extractContent 形态）→ markdown（与 generic-ui Obsidian 分支同构）
@@ -66,16 +66,26 @@ const PageFileExporter = {
         };
         let md = HTMLToMarkdown.buildFrontmatter(safeMeta);
         md += `> [!info] 页面信息\n> - **来源**: 知乎\n> - **链接**: ${Utils.mdLink(title, safeMeta.url)}\n> - **作者**: ${Utils.mdText(content.author || "未知")}\n> - **导出时间**: ${new Date().toLocaleString("zh-CN")}\n\n`;
-        if (content.detail && content.type === "question") md += `${HTMLToMarkdown.convert(content.detail)}\n\n`;
-        if (content.html) md += `${HTMLToMarkdown.convert(content.html)}\n\n`;
+        const htmlParts = [];
+        if (content.detail && content.type === "question") {
+            md += `${HTMLToMarkdown.convert(content.detail)}\n\n`;
+            htmlParts.push(`<section class="zhihu-question-detail">${content.detail}</section>`);
+        }
+        if (content.html) {
+            md += `${HTMLToMarkdown.convert(content.html)}\n\n`;
+            htmlParts.push(`<section class="zhihu-content">${content.html}</section>`);
+        }
         if (Array.isArray(content.answers)) {
             content.answers.forEach((ans, i) => {
                 md += `> [!note]+ #${i + 1} ${Utils.mdText(ans.author || "匿名")} · 👍 ${ans.voteCount || 0}\n`;
                 const lines = HTMLToMarkdown.convert(ans.html || "").trim().split("\n");
                 md += lines.map((l) => `> ${l}`).join("\n") + "\n\n";
+                htmlParts.push(
+                    `<section class="zhihu-answer"><h2>#${i + 1} ${Utils.escapeHtml(ans.author || "匿名")} · 👍 ${Number(ans.voteCount) || 0}</h2>${ans.html || ""}</section>`
+                );
             });
         }
-        return { meta: safeMeta, markdown: md };
+        return { meta: safeMeta, markdown: md, bodyHtml: htmlParts.join("\n") };
     },
 
     // linux.do 话题（fetchAllPosts 形态）→ markdown（与 Obsidian 批量导出同构）
@@ -98,11 +108,16 @@ const PageFileExporter = {
         md += `> - **分类**: ${Utils.mdText(safeMeta.category || "无")}\n`;
         md += `> - **标签**: ${Utils.mdText((safeMeta.tags || []).join(", ") || "无")}\n`;
         md += `> - **导出时间**: ${new Date().toLocaleString("zh-CN")}\n\n`;
+        const htmlParts = [];
         posts.forEach((post, idx) => {
             const isOp = post.username === topic.opUsername;
             md += HTMLToMarkdown.buildPostCallout(post, idx, isOp);
+            const floor = post.post_number || (idx + 1);
+            htmlParts.push(
+                `<section class="linuxdo-post"><h2>#${floor} @${Utils.escapeHtml(post.username || "匿名")}${isOp ? "（楼主）" : ""}</h2>${post.cooked || ""}</section>`
+            );
         });
-        return { meta: safeMeta, markdown: md };
+        return { meta: safeMeta, markdown: md, bodyHtml: htmlParts.join("\n") };
     },
 
     // —— 当前页面统一装配（来源路由与 GenericExporter.exportCurrentPage 同口径） ——
@@ -202,9 +217,10 @@ const PageFileExporter = {
         const { meta = {}, markdown = "" } = built;
         const base = PageFileExporter.sanitizeFileName(meta.title, "page");
         if (format === "html") {
+            const resolvedBodyHtml = bodyHtml || built.bodyHtml || "";
             return {
                 filename: `${base}.html`,
-                content: PageFileExporter.buildStandaloneHtml(meta, bodyHtml),
+                content: PageFileExporter.buildStandaloneHtml(meta, resolvedBodyHtml),
                 mime: "text/html;charset=utf-8",
             };
         }

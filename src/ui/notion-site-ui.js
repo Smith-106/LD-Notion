@@ -14,7 +14,8 @@ const { Exporter, LinuxDoAPI, GenericExporter } = require("../export");
 const { AutoImporter, UpdateChecker } = require("../import");
 const { BookmarkBridge } = require("../bridge");
 const { StyleManager } = require("./style-manager");
-const { AIAssistant, AIService, AIWelcomeUI, ChatState, ChatUI } = require("../ai");
+const { AIAssistant, AIService, ChatState } = require("../ai");
+const { AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
 const { UI_CSS } = require("./styles");
@@ -694,7 +695,10 @@ const NotionSiteUI = {
         // 拖拽面板
         NotionSiteUI.makeDraggable(panel, panel.querySelector(".ldb-notion-header"));
 
-        NotionOAuth.attachControls({
+        if (typeof NotionSiteUI._oauthControlsDispose === "function") {
+            NotionSiteUI._oauthControlsDispose();
+        }
+        NotionSiteUI._oauthControlsDispose = NotionOAuth.attachControls({
             root: panel,
             selectors: {
                 clientIdInput: "#ldb-notion-oauth-client-id",
@@ -1186,6 +1190,10 @@ const NotionSiteUI = {
     destroy: () => {
         // P4 收敛(c16): 标记已销毁 —— 排队的 idle 回调不得在销毁后重建面板
         NotionSiteUI._destroyed = true;
+        if (typeof NotionSiteUI._oauthControlsDispose === "function") {
+            NotionSiteUI._oauthControlsDispose();
+            NotionSiteUI._oauthControlsDispose = null;
+        }
         // Odyssey UI N: 浮钮改用 setPointerCapture,btn.remove() 自动清理,无需 document.removeEventListener
         NotionSiteUI._abortController?.abort();
         NotionSiteUI._abortController = null;

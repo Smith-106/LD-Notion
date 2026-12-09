@@ -596,15 +596,25 @@ const NotionAPI = {
         const urls = new Set();
         if (!apiKey || !databaseId) return urls;
         const norm = (u) => String(u || "").trim().replace(/\/+$/, "");
+        const seenCursors = new Set();
+        const MAX_PAGES = 100;
         let cursor = null;
+        let pageCount = 0;
         do {
             const response = await NotionAPI.queryDatabase(databaseId, undefined, null, cursor, apiKey, 100);
             for (const page of (response?.results || [])) {
                 const u = page?.properties?.["链接"]?.url || "";
                 if (u) urls.add(norm(u));
             }
-            cursor = response?.has_more ? response.next_cursor : null;
-        } while (cursor);
+            pageCount++;
+            const nextCursor = response?.has_more ? response.next_cursor : null;
+            if (!nextCursor || seenCursors.has(nextCursor)) {
+                cursor = null;
+            } else {
+                seenCursors.add(nextCursor);
+                cursor = nextCursor;
+            }
+        } while (cursor && pageCount < MAX_PAGES);
         return urls;
     },
 

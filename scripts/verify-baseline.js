@@ -1,8 +1,11 @@
 const { spawnSync } = require("child_process");
-const isWin = process.platform === "win32";
-const npmCmd = isWin ? "npm.cmd" : "npm";
+const path = require("path");
+const vitestEntry = path.resolve(__dirname, "..", "node_modules", "vitest", "vitest.mjs");
 const steps = [
-  [npmCmd, ["test"], { shell: isWin }],
+  [process.execPath, [vitestEntry, "run"], {}],
+  [process.execPath, ["tests/utils.test.js"], {}],
+  [process.execPath, ["tests/logic-modules.test.js"], {}],
+  [process.execPath, ["tests/notion-oauth.test.js"], {}],
   [process.execPath, ["--check", "LinuxDo-Bookmarks-to-Notion.user.js"], {}],
   [process.execPath, ["scripts/validate-userscript-ui.js"], {}],
   [process.execPath, ["tests/scan-dangling-refs.js"], {}]

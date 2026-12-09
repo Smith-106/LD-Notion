@@ -362,7 +362,7 @@ AutoImporter.run = async () => {
 
         const statePatch = {
             lastAttemptAt: attemptAt,
-            lastOutcome: autoImportAborted ? "aborted" : (failed > 0 ? "partial" : "success"),
+            lastOutcome: autoImportAborted ? "error" : (failed > 0 ? "partial" : "success"),
             lastError: autoImportAborted ? "认证失败，已中止本次自动导入（请检查 Notion API Key / OAuth 授权）" : "",
             lastStats: {
                 scanned: bookmarks.length,

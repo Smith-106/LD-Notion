@@ -87,27 +87,37 @@ const UrlValidator = {
         // WHATWG URL 对 IPv4-mapped IPv6 归一化为十六进制(如 ::ffff:7f00:1),
         // 且保留 localhost 尾点(localhost.)——两者均可能绕过字面匹配(安全审计 hy3 HIGH)。
         const normalized = String(hostname).replace(/\.$/, "").toLowerCase();
-        if (UrlValidator.LOCAL_HOSTS.has(normalized)) return true;
-        // 127.x/8(此前仅 LOCAL_HOSTS 的 localhost/127.0.0.1 字面量)、0.0.0.0、
-        // 10.x / 172.16-31.x / 192.168.x / 169.254.x(全盘审计 find 21 补漏网段)
+        if (UrlValidator.LOCAL_HOSTS.has(normalized) || normalized.endsWith(".localhost")) return true;
+        // 127.x/8、0.0.0.0/8、10.x/8、100.64.0.0/10(CGNAT)、172.16-31.x、192.168.x、169.254.x、224.0.0.0/4+(组播/保留)
         const m = normalized.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
         if (m) {
             const [a, b] = [parseInt(m[1], 10), parseInt(m[2], 10)];
-            if (a === 127 || (a === 0 && b === 0)) return true;
+            if (a === 127 || a === 0) return true;
             if (a === 10) return true;
+            if (a === 100 && b >= 64 && b <= 127) return true;
             if (a === 172 && b >= 16 && b <= 31) return true;
             if (a === 192 && b === 168) return true;
             if (a === 169 && b === 254) return true;
+            if (a >= 224) return true;
         }
-        // IPv6 私有段/回环(new URL 可规范化的形式)
+        // IPv6 私有段/回环/NAT64/组播(new URL 可规范化的形式)
         if (normalized.startsWith("[")) {
             const bare = normalized.replace(/^\[|\]$/g, "");
-            if (bare === "::1" || bare === "::" || /^fe[89ab][0-9a-f]{0,2}(:|$)/.test(bare) || bare.startsWith("fc") || bare.startsWith("fd") || bare.startsWith("::ffff:127.")) return true;
-            // IPv4-mapped 私有段 ::ffff:a.b.c.d
-            const v4m = bare.match(/^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+            if (
+                bare === "::1"
+                || bare === "::"
+                || /^fe[89ab][0-9a-f]{0,2}(:|$)/.test(bare)
+                || /^ff[0-9a-f]{0,2}:/.test(bare)
+                || /^64:ff9b:/.test(bare)
+                || bare.startsWith("fc")
+                || bare.startsWith("fd")
+                || bare.startsWith("::ffff:127.")
+            ) return true;
+            // IPv4-mapped / IPv4-translated 私有段 ::ffff:a.b.c.d / ::ffff:0:a.b.c.d
+            const v4m = bare.match(/^::ffff:(?:0:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
             if (v4m) return UrlValidator._isPrivateHost(v4m.slice(1).join("."));
-            // IPv4-mapped 十六进制形态(WHATWG 规范化输出): ::ffff:7f00:1 / ::ffff:a9fe:a9fe
-            const v4mHex = bare.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+            // IPv4-mapped / IPv4-translated 十六进制形态: ::ffff:7f00:1 / ::ffff:0:a9fe:a9fe
+            const v4mHex = bare.match(/^::ffff:(?:0:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
             if (v4mHex) {
                 const hi = parseInt(v4mHex[1], 16);
                 const lo = parseInt(v4mHex[2], 16);

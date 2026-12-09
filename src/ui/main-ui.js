@@ -11,7 +11,8 @@ const { ZhihuAPI, GenericExtractor, WorkspaceService } = require("../extract");
 const { Exporter, LinuxDoAPI, GenericExporter } = require("../export");
 const { AutoImporter, UpdateChecker } = require("../import");
 const { BookmarkBridge, BookmarkAutoImporter } = require("../bridge");
-const { AIAssistant, AIService, AIWelcomeUI, ChatUI, getAISettings } = require("../ai");
+const { AIAssistant, AIService, getAISettings } = require("../ai");
+const { AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
 const { StyleManager } = require("./style-manager");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
@@ -1292,7 +1293,7 @@ const UI = {
     },
 
     maybePromptBookmarkExtensionInstall: () => {
-        const isUserscriptMode = typeof GM_info !== "undefined" && !!GM_info.scriptHandler;
+        const isUserscriptMode = Utils.isUserscriptMode();
         if (!isUserscriptMode) return;
         if (BookmarkBridge.isExtensionAvailable()) return;
         if (Storage.get(CONFIG.STORAGE_KEYS.EXT_INSTALL_PROMPT_SHOWN, false)) return;
@@ -1372,6 +1373,10 @@ const UI = {
     },
 
     destroy: () => {
+        if (typeof UI._oauthControlsDispose === "function") {
+            UI._oauthControlsDispose();
+            UI._oauthControlsDispose = null;
+        }
         UI._abortController?.abort();
         UI._abortController = null;
         // P4 收敛(c15): oplog:changed 防抖定时器已排队时 destroy 仍会触发一次渲染
@@ -1417,5 +1422,26 @@ const UI = {
 Object.assign(UI, require("./workspace-visual").WorkspaceVisual);
 Object.assign(UI, require("./bookmark-list").BookmarkList);
 Object.assign(UI, require("./workspace-insight").WorkspaceInsight);
+
+// 向 AI 层注册主面板表单设置提供者（避免 src/ai/index.js 反向 require("../ui")）
+if (typeof AIAssistant.registerDefaultSettingsProvider === "function") {
+    AIAssistant.registerDefaultSettingsProvider(() => {
+        const panel = UI.panel;
+        const refs = UI.refs || {};
+        const exportState = TargetState.getExportState();
+        return {
+            notionApiKey: NotionOAuth.getAccessToken((refs.apiKeyInput || panel?.querySelector("#ldb-api-key"))?.value.trim()),
+            notionDatabaseId: (refs.databaseIdInput || panel?.querySelector("#ldb-database-id"))?.value.trim() || exportState.databaseId,
+            aiApiKey: (refs.aiApiKeyInput || panel?.querySelector("#ldb-ai-api-key"))?.value.trim() || Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, ""),
+            aiService: (refs.aiServiceSelect || panel?.querySelector("#ldb-ai-service"))?.value || Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService),
+            aiModel: (refs.aiModelSelect || panel?.querySelector("#ldb-ai-model"))?.value || Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, ""),
+            aiBaseUrl: (refs.aiBaseUrlInput || panel?.querySelector("#ldb-ai-base-url"))?.value.trim() || Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, ""),
+            categories: Utils.parseAICategories(
+                (refs.aiCategoriesInput || panel?.querySelector("#ldb-ai-categories"))?.value.trim()
+                    || Storage.get(CONFIG.STORAGE_KEYS.AI_CATEGORIES, CONFIG.DEFAULTS.aiCategories)
+            ),
+        };
+    });
+}
 
 module.exports = { UI };

@@ -171,15 +171,18 @@ function verifyGmApis(bundleSource) {
     console.log(`  [PASS] 全部 ${REQUIRED_GM_APIS.length} 个 GM_api 函数存在于 bundle 中`);
 }
 
-function verifyStorageKeyLiterals(bundleSource, originalSource) {
-    const originalKeys = extractStorageKeyValues(originalSource);
+function verifyStorageKeyLiterals(bundleSource) {
+    // 以源码权威真源 src/config/index.js 的 CONFIG.STORAGE_KEYS 为基准，
+    // 消除此前从打包产物自我正则提取导致的新增键漏检与同源循环校验（REV-M28）。
+    const { CONFIG } = require(path.join(PROJECT_ROOT, "src", "config"));
+    const authoritativeKeys = Array.from(new Set(Object.values(CONFIG.STORAGE_KEYS || {})));
 
-    if (originalKeys.length === 0) {
-        throw new Error("无法从原始脚本提取 STORAGE_KEYS 值，正则可能需要修正");
+    if (authoritativeKeys.length === 0) {
+        throw new Error("无法从 src/config 提取 CONFIG.STORAGE_KEYS 真源值");
     }
 
     const missing = [];
-    for (const keyValue of originalKeys) {
+    for (const keyValue of authoritativeKeys) {
         // 作为字符串字面量搜索（含引号）
         if (!bundleSource.includes(`"${keyValue}"`) && !bundleSource.includes(`'${keyValue}'`)) {
             missing.push(keyValue);
@@ -189,7 +192,7 @@ function verifyStorageKeyLiterals(bundleSource, originalSource) {
     if (missing.length > 0) {
         throw new Error(`Bundle 缺少 STORAGE_KEYS 字符串字面量: ${missing.join(", ")}`);
     }
-    console.log(`  [PASS] 全部 ${originalKeys.length} 个 STORAGE_KEYS 值作为字符串字面量存在于 bundle 中`);
+    console.log(`  [PASS] 全部 ${authoritativeKeys.length} 个源码权威 STORAGE_KEYS 值作为字符串字面量存在于 bundle 中`);
 }
 
 function verifyBuildMarkers(bundleSource) {
@@ -272,7 +275,7 @@ function main() {
     verifyGmApis(bundleSource);
 
     console.log("\n3. 验证 STORAGE_KEYS 字符串字面量...");
-    verifyStorageKeyLiterals(bundleSource, originalSource);
+    verifyStorageKeyLiterals(bundleSource);
 
     console.log("\n4. 验证 BUILD 锚点标记...");
     verifyBuildMarkers(bundleSource);

@@ -70,43 +70,34 @@ const MANIFEST_SHARED_DEFAULTS = Object.freeze({
     }),
 });
 
+const BASE_HOST_PERMISSIONS = Object.freeze([
+    "https://api.notion.com/*",
+    "https://linux.do/*",
+    "https://*.linux.do/*",
+    "https://*.amazonaws.com/*",
+    "https://s3.amazonaws.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.github.com/*",
+    "https://zhihu.com/*",
+    "https://*.zhihu.com/*",
+    // v3.17: GitHub 收藏源已移除,github.com host 权限删除(Device Flow 下线);
+    // api.github.com 保留, 仅供 UpdateChecker 自身更新检查。
+    // Obsidian Local REST API(全盘审计修复): background 白名单允许 localhost/127.0.0.1
+    // 但 manifest 缺 host_permissions → MV3 SW fetch 无授权, Obsidian 导出失败
+    "http://127.0.0.1/*",
+    "https://127.0.0.1/*",
+    "http://localhost/*",
+    "https://localhost/*",
+]);
+
 const MANIFEST_PROFILE_PRESETS = Object.freeze({
     default: Object.freeze({
-        hostPermissions: Object.freeze([
-            "https://api.notion.com/*",
-            "https://linux.do/*",
-            "https://*.amazonaws.com/*",
-            "https://s3.amazonaws.com/*",
-            "https://api.openai.com/*",
-            "https://api.anthropic.com/*",
-            "https://generativelanguage.googleapis.com/*",
-            "https://api.github.com/*",
-            // v3.17: GitHub 收藏源已移除,github.com host 权限删除(Device Flow 下线);
-            // api.github.com 保留, 仅供 UpdateChecker 自身更新检查。
-            // Obsidian Local REST API(全盘审计修复): background 白名单允许 localhost/127.0.0.1
-            // 但 manifest 缺 host_permissions → MV3 SW fetch 无授权, Obsidian 导出失败
-            "http://127.0.0.1/*",
-            "https://127.0.0.1/*",
-            "http://localhost/*",
-            "https://localhost/*",
-        ]),
+        hostPermissions: BASE_HOST_PERMISSIONS,
     }),
     bounded_hosts: Object.freeze({
-        hostPermissions: Object.freeze([
-            "https://api.notion.com/*",
-            "https://linux.do/*",
-            "https://*.amazonaws.com/*",
-            "https://s3.amazonaws.com/*",
-            "https://api.openai.com/*",
-            "https://api.anthropic.com/*",
-            "https://generativelanguage.googleapis.com/*",
-            "https://api.github.com/*",
-            // v3.17: GitHub 收藏源已移除,github.com host 权限删除(见 default profile 同注释)。
-            "http://127.0.0.1/*",
-            "https://127.0.0.1/*",
-            "http://localhost/*",
-            "https://localhost/*",
-        ]),
+        hostPermissions: BASE_HOST_PERMISSIONS,
     }),
 });
 
@@ -935,7 +926,7 @@ function buildManifest({ version, profile } = {}) {
                 matches: [...MANIFEST_SHARED_DEFAULTS.contentScriptMatches],
                 exclude_matches: [...MANIFEST_SHARED_DEFAULTS.contentScriptExcludeMatches],
                 js: ["content.js"],
-                run_at: "document_idle"
+                run_at: "document_start"
             }
         ],
         icons: { ...MANIFEST_SHARED_DEFAULTS.icons }
@@ -949,12 +940,12 @@ function buildGmShim(scriptVersion = "") {
  * 由 build-extension.js 自动生成
  */
 
-// GM_info 垫片(全盘审计修复): UpdateChecker.getCurrentVersion 依赖 GM_info.script.version,
-// 此前缺失 → 扩展形态每次更新检查都误报"发现新版本(当前 3.4.5)"
+// GM_info 垫片(全盘审计修复 + REV-M26): UpdateChecker.getCurrentVersion 依赖 GM_info.script.version,
+// Utils.isUserscriptMode 依赖顶层 GM_info.scriptHandler === "chrome-extension"
 const GM_info = {
+    scriptHandler: "chrome-extension",
     script: {
         version: ${JSON.stringify(scriptVersion || "0.0.0")},
-        scriptHandler: "chrome-extension",
     },
     platform: { name: "chrome" },
 };
@@ -966,12 +957,63 @@ const _gmStorage = {};
 let _gmStorageReady = false;
 const _pendingWrites = {};
 let _writeFlushScheduled = false;
+const _localWriteEchoes = Object.create(null);
+const _LOCAL_ECHO_TTL_MS = 2000;
+
+function _recordLocalEcho(key, hasValue, value) {
+    if (!_localWriteEchoes[key]) _localWriteEchoes[key] = [];
+    _localWriteEchoes[key].push({
+        hasValue,
+        value,
+        expiresAt: Date.now() + _LOCAL_ECHO_TTL_MS,
+    });
+}
+
+function _consumeLocalEcho(key, change) {
+    const queue = _localWriteEchoes[key];
+    if (!queue || !queue.length) return false;
+    const now = Date.now();
+    while (queue.length && queue[0].expiresAt < now) {
+        queue.shift();
+    }
+    if (!queue.length) {
+        delete _localWriteEchoes[key];
+        return false;
+    }
+    const hasNew = !!(change && typeof change.newValue !== "undefined");
+    const newVal = hasNew ? change.newValue : undefined;
+    for (let i = 0; i < queue.length; i++) {
+        const entry = queue[i];
+        let same = false;
+        if (entry.hasValue === hasNew) {
+            if (!hasNew || entry.value === newVal) {
+                same = true;
+            } else if (typeof entry.value === "object" && entry.value !== null && typeof newVal === "object" && newVal !== null) {
+                try {
+                    same = JSON.stringify(entry.value) === JSON.stringify(newVal);
+                } catch (_) {
+                    same = false;
+                }
+            }
+        }
+        if (same) {
+            queue.splice(i, 1);
+            if (!queue.length) delete _localWriteEchoes[key];
+            return true;
+        }
+    }
+    return false;
+}
 
 function _flushPendingWrites() {
     _writeFlushScheduled = false;
     const batch = { ..._pendingWrites };
     for (const k of Object.keys(_pendingWrites)) delete _pendingWrites[k];
-    if (Object.keys(batch).length > 0) {
+    const keys = Object.keys(batch);
+    if (keys.length > 0) {
+        for (const k of keys) {
+            _recordLocalEcho(k, true, batch[k]);
+        }
         chrome.storage.local.set(batch);
     }
 }
@@ -1007,6 +1049,7 @@ function GM_setValue(key, value) {
 function GM_deleteValue(key) {
     delete _gmStorage[key];
     delete _pendingWrites[key];
+    _recordLocalEcho(key, false, undefined);
     chrome.storage.local.remove(key);
 }
 
@@ -1029,12 +1072,15 @@ if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged)
             } else {
                 delete _gmStorage[key];
             }
+            const isLocalEcho = _consumeLocalEcho(key, change);
+            const remote = !isLocalEcho;
             const cbs = _gmValueChangeListeners[key];
             if (!cbs || !cbs.length) continue;
             for (const cb of cbs) {
                 try {
-                    // v3.14.6 (AUD-ARCH-04): 参数序对齐 TM —— (key, oldValue, newValue, remote)
-                    cb(key, change && change.oldValue, change && typeof change.newValue !== "undefined" ? change.newValue : undefined, false);
+                    // v3.14.6 (AUD-ARCH-04) & REV-M02: 参数序对齐 TM —— (key, oldValue, newValue, remote)
+                    // 本页写入回声 remote=false，其他 tab/popup 写入 remote=true
+                    cb(key, change && change.oldValue, change && typeof change.newValue !== "undefined" ? change.newValue : undefined, remote);
                 } catch (_) { /* 回调失败不影响存储 */ }
             }
         }
@@ -1196,11 +1242,23 @@ function _extBookmarkRpc(action, payload) {
     });
 }
 
-if (_isTrustedBookmarkBridgeOrigin() && typeof document !== "undefined" && document.head && !document.querySelector('meta[name="ld-notion-ext"]')) {
+function _injectBookmarkBridgeMarker() {
+    if (!_isTrustedBookmarkBridgeOrigin() || typeof document === "undefined") return;
+    if (typeof document.querySelector === "function" && document.querySelector('meta[name="ld-notion-ext"]')) return;
+    const mount = document.head || document.documentElement;
+    if (!mount || typeof mount.appendChild !== "function") return;
     const marker = document.createElement("meta");
     marker.name = "ld-notion-ext";
     marker.content = "ready";
-    document.head.appendChild(marker);
+    mount.appendChild(marker);
+}
+
+if (_isTrustedBookmarkBridgeOrigin() && typeof document !== "undefined") {
+    if (document.head || document.documentElement) {
+        _injectBookmarkBridgeMarker();
+    } else if (typeof document.addEventListener === "function") {
+        document.addEventListener("DOMContentLoaded", _injectBookmarkBridgeMarker, { once: true });
+    }
 }
 
 function dispatchBookmarkBridgeResponse(detail) {
@@ -1288,6 +1346,15 @@ function buildContentScript({ gmShim, patchedBody } = {}) {
 
 ${gmShim}
 
+// 在 document_start 阶段异步初始化 Storage 之前先同步快照当前 URL，
+// 防止 Notion SPA 在 await _gmInitStorage() 完成前用 history.replaceState 清掉 ?code&state
+try {
+    const _ldNotionInitialHref = typeof location !== "undefined" ? String(location.href || "") : "";
+    if (_ldNotionInitialHref && typeof globalThis !== "undefined") {
+        globalThis.__LD_NOTION_INITIAL_HREF__ = _ldNotionInitialHref;
+    }
+} catch (_) { /* 忽略快照异常 */ }
+
 // 等待 Storage 初始化完成后再执行主逻辑
 (async function () {
     await _gmInitStorage();
@@ -1331,16 +1398,10 @@ function buildExtension({ src, outDir, source, manifestProfile } = {}) {
     console.log("ℹ️  书签 API 已通过 BookmarkBridge 补丁 + manifest permissions 直接获取");
 
     ["icon48.png", "icon128.png"].forEach((iconName) => {
-        const srcIcon = path.resolve(__dirname, "..", "chrome-extension", iconName);
-        if (fs.existsSync(srcIcon)) {
-            fs.copyFileSync(srcIcon, path.join(paths.outDir, iconName));
-            console.log(`📋 复制图标: ${iconName}`);
-        } else {
-            const size = parseInt(iconName.match(/\d+/)[0], 10);
-            const png = generateIcon(size);
-            fs.writeFileSync(path.join(paths.outDir, iconName), png);
-            console.log(`🎨 生成图标: ${iconName} (${png.length} bytes)`);
-        }
+        const size = parseInt(iconName.match(/\d+/)[0], 10);
+        const png = generateIcon(size);
+        fs.writeFileSync(path.join(paths.outDir, iconName), png);
+        console.log(`🎨 生成图标: ${iconName} (${png.length} bytes)`);
     });
 
     const contentSize = Buffer.byteLength(contentScript, "utf8");

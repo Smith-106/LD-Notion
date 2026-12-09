@@ -6,10 +6,11 @@ const { Storage, SyncState, DedupStore } = require("../storage");
 const { NotionOAuth, TargetState } = require("../auth");
 const { NotionAPI } = require("../api");
 const { ConfirmationDialog } = require("../security");
-const { WorkspaceService } = require("../extract");
+const { WorkspaceService, LinuxDoAPI } = require("../extract");
 const { AutoImporter } = require("../import");
 const { BookmarkAutoImporter } = require("../bridge");
-const { AIAssistant, AIService, ChatUI, getAISettings } = require("../ai");
+const { AIAssistant, AIService, getAISettings } = require("../ai");
+const { ChatUI } = require("./ai-chat-ui");
 const { AISchema } = require("../ai/schema");
 
 // 工作区洞察/同步中心/可视化渲染相关方法，引用 UI 自身方法与状态（如 UI.refs、
@@ -806,7 +807,7 @@ const WorkspaceInsight = {
         // v3.17: GitHub 收藏源已移除,恒按 LinuxDo 项 topic_id 构造无 slug 规范 URL。
         const urlToBookmark = new Map();
         bookmarks.forEach((bookmark) => {
-            const topicId = String(bookmark?.topic_id || bookmark?.bookmarkable_id || "");
+            const topicId = String(LinuxDoAPI.resolveTopicId(bookmark) || "");
             const rawUrl = topicId ? `https://linux.do/t/${topicId}` : "";
             const url = UI().normalizeWorkspaceInsightUrl(rawUrl || "");
             if (url && !urlToBookmark.has(url)) urlToBookmark.set(url, bookmark);
@@ -836,7 +837,7 @@ const WorkspaceInsight = {
             if (!bookmark) return;
 
             if (strictMode) {
-                const topicId = String(bookmark?.topic_id || bookmark?.bookmarkable_id || "");
+                const topicId = String(LinuxDoAPI.resolveTopicId(bookmark) || "");
                 if (!topicId) return;
                 if (Storage.isTopicExported(topicId)) return;
                 Storage.markTopicExported(topicId);
@@ -904,16 +905,19 @@ const WorkspaceInsight = {
             if (isStale()) return;
             UI().setWorkspaceVisualStatus("数据库已就绪，正在分析页面属性...", "");
 
+            let progressHasMore = false;
             const pageObjects = await WorkspaceService.fetchWorkspacePageObjects(apiKey, {
                 maxPages,
                 phase: "workspace_visual_pages",
                 onProgress: (progress) => {
                     if (isStale()) return;
+                    progressHasMore = Boolean(progress?.hasMore);
                     UI().setWorkspaceVisualStatus(`正在分析页面属性... 已扫描 ${progress.loaded} 个页面`, "");
                 },
             });
 
             if (isStale()) return;
+            const pagesTruncated = Boolean(pageObjects?._truncated) || progressHasMore;
             const databasesMap = new Map(databases.map((d) => [d.id, d]));
             const pages = [];
             const records = [];
@@ -941,17 +945,18 @@ const WorkspaceInsight = {
                 records,
                 scannedAt: Date.now(),
                 maxPages,
+                truncated: pagesTruncated,
             };
+            const model = UI().buildWorkspaceVisualizationModel(UI().workspaceVisualSnapshot);
             UI().workspaceInsightSummary = "";
-            UI().workspaceInsightMarkdown = UI().buildWorkspaceInsightMarkdown(UI().buildWorkspaceVisualizationModel(UI().workspaceVisualSnapshot), "");
+            UI().workspaceInsightMarkdown = UI().buildWorkspaceInsightMarkdown(model, "");
             UI().workspaceInsightUpdatedAt = Date.now();
-            UI().renderWorkspaceVisualSummary();
+            UI().renderWorkspaceVisualSummary(model);
             // v3.14.16: Notion 导出状态依据依赖快照——刷新后重算 UI 徽标/待导出计数
             if (typeof UI().recomputeExportStatusFromNotion === "function") {
                 try { UI().recomputeExportStatusFromNotion(); } catch { /* ignore */ }
             }
 
-            const model = UI().buildWorkspaceVisualizationModel();
             UI().setWorkspaceVisualStatus(
                 reconciled > 0
                     ? `已扫描 ${model.totalPages} 个页面，覆盖 ${model.totalDatabases} 个数据库；并在工作区中识别到 ${reconciled} 项已导出的内容，已同步更新导出状态。`
@@ -974,11 +979,11 @@ const WorkspaceInsight = {
         }
     },
 
-    renderWorkspaceVisualSummary: () => {
+    renderWorkspaceVisualSummary: (precomputedModel = null) => {
         const container = UI().refs?.viewWorkspaceSummary;
         if (!container) return;
 
-        const model = UI().buildWorkspaceVisualizationModel();
+        const model = precomputedModel || UI().buildWorkspaceVisualizationModel();
         if (!model.scannedAt) {
             container.innerHTML = `
                 <div class="ldb-view-empty">

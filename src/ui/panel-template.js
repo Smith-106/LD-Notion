@@ -5,7 +5,7 @@
 // 依赖: Utils.escapeHtml (插值净化, 与 AGENTS.md innerHTML 规范一致) + AIWelcomeUI (欢迎块/占位符)。
 
 const { Utils } = require("../utils");
-const { AIWelcomeUI } = require("../ai");
+const { AIWelcomeUI } = require("./ai-chat-ui");
 
 /**
  * 渲染主面板 HTML (personaName 注入 AI 欢迎区)。

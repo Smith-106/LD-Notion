@@ -29,6 +29,25 @@ describe("SyncSerializer 黑名单硬拒(H-1)", () => {
         expect(SyncSerializer.BLACKLIST).toContain("ldb_rss_feed_urls");
     });
 
+    it("CONFIG.STORAGE_KEYS 全量互斥分区（WHITELIST XOR BLACKLIST = 100%，REV-M29）", () => {
+        const { CONFIG } = require("../src/config");
+        const allKeys = Array.from(new Set(Object.values(CONFIG.STORAGE_KEYS)));
+        const whiteSet = new Set(Object.keys(SyncSerializer.WHITELIST.settings));
+        const blackSet = new Set(SyncSerializer.BLACKLIST);
+
+        // 零重叠
+        const overlap = [...whiteSet].filter((k) => blackSet.has(k));
+        expect(overlap).toEqual([]);
+
+        // 每个 STORAGE_KEY 都必须显式归入白名单或黑名单之一（不允许静默落空）
+        const unpartitioned = allKeys.filter((k) => !whiteSet.has(k) && !blackSet.has(k));
+        expect(unpartitioned).toEqual([]);
+
+        // ldb_bookmark_source 为废弃兼容键，须位于黑名单而非白名单
+        expect(blackSet.has(CONFIG.STORAGE_KEYS.BOOKMARK_SOURCE)).toBe(true);
+        expect(whiteSet.has(CONFIG.STORAGE_KEYS.BOOKMARK_SOURCE)).toBe(false);
+    });
+
     it("assertNoBlacklisted 拦截黑名单键 payload", () => {
         const payload = {
             schemaVersion: 1,

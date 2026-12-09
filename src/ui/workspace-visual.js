@@ -164,7 +164,9 @@ const WorkspaceVisual = {
         const properties = page?.properties || {};
         const propertyNames = Object.keys(properties);
         const parentDatabaseId = String(page?.parent?.database_id || "").replace(/-/g, "");
-        const parentDatabaseTitle = databases.find((db) => db.id === parentDatabaseId)?.title || "";
+        const parentDatabaseTitle = databases instanceof Map
+            ? (databases.get(parentDatabaseId)?.title || "")
+            : (Array.isArray(databases) ? (databases.find((db) => db.id === parentDatabaseId)?.title || "") : "");
         const pageTitle = Utils.getPageTitle(page);
         const hintText = [explicitSource, explicitTypeRaw, parentDatabaseTitle, pageTitle].join(" ").toLowerCase();
         const hasProp = (...names) => names.some((name) => propertyNames.includes(name));
@@ -257,7 +259,7 @@ const WorkspaceVisual = {
         const summary = UI().mapWorkspacePageSummary(page);
         const dateInfo = UI().getWorkspaceVisualDate(page);
         const category = UI().getWorkspaceVisualCategory(page);
-        const sourceInfo = UI().inferWorkspaceVisualSource(page, Array.from(databasesMap.values()));
+        const sourceInfo = UI().inferWorkspaceVisualSource(page, databasesMap);
         const sourceUrl = UI().getWorkspaceVisualSourceUrl(page);
         const hasSource = sourceInfo.source && sourceInfo.source !== "未标记";
         const hasDate = !!dateInfo;

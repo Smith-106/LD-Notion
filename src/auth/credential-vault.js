@@ -145,12 +145,20 @@ const CredentialVault = {
         input.placeholder = CredentialVault.getFieldPlaceholder(key, emptyPlaceholder);
     },
 
-    registerSyncHandler: (handler) => {
-        if (typeof handler !== "function") return;
+    registerSyncHandler: (handler, root = null) => {
+        if (typeof handler !== "function") return () => {};
+        if (root) handler._root = root;
         CredentialVault._syncHandlers.push(handler);
+        return () => {
+            const idx = CredentialVault._syncHandlers.indexOf(handler);
+            if (idx >= 0) CredentialVault._syncHandlers.splice(idx, 1);
+        };
     },
 
     syncRegisteredControls: () => {
+        CredentialVault._syncHandlers = CredentialVault._syncHandlers.filter(
+            (handler) => !(handler && handler._root && handler._root.isConnected === false)
+        );
         CredentialVault._syncHandlers.forEach((handler) => {
             try {
                 handler();
@@ -214,8 +222,9 @@ const CredentialVault = {
             sync();
         });
 
-        CredentialVault.registerSyncHandler(sync);
+        const disposeVault = CredentialVault.registerSyncHandler(sync, root);
         sync();
+        return disposeVault;
     },
 
     promptUnlock: async () => {

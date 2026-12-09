@@ -222,15 +222,28 @@ const WorkspaceService = {
     _inflightRequests: new Map(),
 
     _requestSearchItems: async (apiKey, objectType, maxPages = 0, onProgress = null, phase = "") => {
-        let results = [];
+        const results = [];
+        const seenCursors = new Set();
+        const hardMaxPages = maxPages > 0 ? maxPages : 200;
         let cursor = undefined;
         let pageCount = 0;
+        let truncated = false;
         do {
             const response = await NotionAPI.search("", { property: "object", value: objectType }, apiKey, cursor);
             const batch = response.results || [];
-            results = results.concat(batch);
-            cursor = response.has_more ? response.next_cursor : undefined;
+            if (batch.length > 0) results.push(...batch);
+            const nextCursor = response.has_more ? response.next_cursor : undefined;
+            if (nextCursor && seenCursors.has(nextCursor)) {
+                truncated = true;
+                cursor = undefined;
+            } else {
+                cursor = nextCursor;
+                if (cursor) seenCursors.add(cursor);
+            }
             pageCount++;
+            if (cursor && pageCount >= hardMaxPages) {
+                truncated = true;
+            }
             if (onProgress) {
                 onProgress({
                     phase,
@@ -239,7 +252,12 @@ const WorkspaceService = {
                     pageCount,
                 });
             }
-        } while (cursor && (maxPages === 0 || pageCount < maxPages));
+        } while (cursor && pageCount < hardMaxPages);
+        Object.defineProperty(results, "_truncated", {
+            value: truncated,
+            enumerable: false,
+            configurable: true,
+        });
         return results;
     },
 

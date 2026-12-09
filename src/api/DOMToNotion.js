@@ -1063,16 +1063,24 @@ const DOMToNotion = {
             }
         };
         // 容器(非块级元素且后代含块级/媒体)继续透明下钻 —— 保持内层块级结构不被拍平
+        // WeakMap 记忆化 + 短路遍历，消除深层 DOM 树 O(D*N) 重复子树扫描
+        const hasBlockMemo = new WeakMap();
         const hasBlockOrMedia = (node) => {
+            if (!node) return false;
+            if (hasBlockMemo.has(node)) return hasBlockMemo.get(node);
             let found = false;
-            const scan = (n) => {
-                DomSpec.eachChildOrdered(n, (child) => {
-                    if (found || !child || child.nodeType !== Node.ELEMENT_NODE) return;
-                    if (DomSpec.isBlockNode(child) || DomSpec.mediaKind(child)) { found = true; return; }
-                    scan(child);
-                });
-            };
-            scan(node);
+            const children = node.childNodes;
+            if (children && children.length) {
+                for (let i = 0; i < children.length; i++) {
+                    const child = children[i];
+                    if (!child || child.nodeType !== Node.ELEMENT_NODE) continue;
+                    if (DomSpec.isBlockNode(child) || DomSpec.mediaKind(child) || hasBlockOrMedia(child)) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            hasBlockMemo.set(node, found);
             return found;
         };
         const walkNode = (node) => {

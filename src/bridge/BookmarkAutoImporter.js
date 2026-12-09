@@ -152,13 +152,23 @@ const BookmarkAutoImporter = {
             ],
         };
         const pages = [];
+        const seenCursors = new Set();
+        const MAX_TRACKED_PAGES = 100;
         let cursor = null;
+        let pageCount = 0;
         try {
             do {
                 const response = await NotionAPI.queryDatabase(databaseId, filter, null, cursor, apiKey);
                 pages.push(...(response?.results || []));
-                cursor = response?.has_more ? response.next_cursor : null;
-            } while (cursor);
+                pageCount++;
+                const nextCursor = response?.has_more ? response.next_cursor : null;
+                if (!nextCursor || seenCursors.has(nextCursor)) {
+                    cursor = null;
+                } else {
+                    seenCursors.add(nextCursor);
+                    cursor = nextCursor;
+                }
+            } while (cursor && pageCount < MAX_TRACKED_PAGES);
         } catch (error) {
             // 20260914: 手建库缺「来源/来源类型」属性时 Notion 查询 400(validation_error) ——
             // 返回空索引自举: 首轮导出经 Exporter 自动补建 schema, 后续轮次过滤恢复;
@@ -232,7 +242,12 @@ const BookmarkAutoImporter = {
         const owner = String(pageMeta?.bookmarkId || "").trim();
         if (!owner || owner === String(bookmark.id || "").trim()) return false;
         const url = String(bookmark.url || "").trim();
-        return currentBookmarks.some((b) => String(b.id || "").trim() === owner && String(b.url || "").trim() === url);
+        if (currentBookmarks instanceof Map) {
+            const ownerBookmark = currentBookmarks.get(owner);
+            return Boolean(ownerBookmark && String(ownerBookmark.url || "").trim() === url);
+        }
+        return Array.isArray(currentBookmarks)
+            && currentBookmarks.some((b) => String(b.id || "").trim() === owner && String(b.url || "").trim() === url);
     },
 
     needsUpdate: (bookmark, snapshotEntry, pageMeta) => {
@@ -535,7 +550,7 @@ BookmarkAutoImporter.run = async () => {
                     SyncCoordinator.markItemSeen("bookmark", `bookmark:${bookmarkId}`);
                     created++;
                     successfulIds.add(bookmarkId);
-                } else if (!BookmarkAutoImporter.isSharedWithLiveBookmark(bookmark, pageMeta, currentBookmarks)
+                } else if (!BookmarkAutoImporter.isSharedWithLiveBookmark(bookmark, pageMeta, currentMap)
                     && BookmarkAutoImporter.needsUpdate(bookmark, snapshotEntry, pageMeta)) {
                     BookmarkAutoImporter.updateStatus(`📧 正在更新书签 (${itemIndex + 1}/${currentBookmarks.length}): ${bookmark.title}`);
                     auditOp = "updatePage";

@@ -8,5 +8,6 @@ const { UI_CSS } = require("./styles");
 const { UIEvents } = require("./events");
 const { UI } = require("./main-ui");
 const { GenericUI } = require("./generic-ui");
+const { AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
 
-module.exports = { StyleManager, DesignSystem, PanelResize, NotionSiteUI, UI_CSS, UIEvents, UI, GenericUI };
+module.exports = { StyleManager, DesignSystem, PanelResize, NotionSiteUI, UI_CSS, UIEvents, UI, GenericUI, AIWelcomeUI, ChatUI };

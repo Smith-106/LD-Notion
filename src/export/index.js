@@ -8,7 +8,7 @@ const { NotionAPI, DOMToNotion, HTMLToMarkdown, ObsidianAPI, SiteDetector, EMOJI
 const { OperationGuard, UndoManager, OperationLog } = require("../security");
 const { BookmarkExporter } = require("../bridge");
 const { ZhihuAPI, GenericExtractor } = require("../extract");
-const { AIAssistant } = require("../ai");
+const { GuardedWrite } = require("../security/guarded-write");
 const { SyncLock } = require("../sync-lock");
 
 const GenericExporter = {
@@ -407,7 +407,7 @@ const GenericExporter = {
 
         let page;
         if (settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.PAGE) {
-            page = await AIAssistant._executeGuardedPageWrite("createDatabasePage",
+            page = await GuardedWrite._executeGuardedPageWrite("createDatabasePage",
                 { id: settings.parentPageId, name: meta.title },
                 () => NotionAPI.createChildPage(
                     settings.parentPageId,
@@ -420,7 +420,7 @@ const GenericExporter = {
             );
         } else {
             const properties = GenericExporter.buildProperties(meta);
-            page = await AIAssistant._executeGuardedDatabaseWrite("createDatabasePage",
+            page = await GuardedWrite._executeGuardedDatabaseWrite("createDatabasePage",
                 settings.databaseId,
                 () => NotionAPI.createDatabasePage(
                     settings.databaseId,
@@ -720,9 +720,13 @@ const Exporter = {
                     } else {
                         // 上传失败，回退到外链
                         const fallbackKey = block._fileType || "image";
-                        const ext = (block._originalUrl.split(".").pop() || "").toLowerCase();
-                        const category = getFileCategory(ext);
-                        const fallbackBlockKey = category === "video" ? "video" : category === "audio" ? "audio" : fallbackKey === "file" ? "file" : "image";
+                        const cleanPath = String(block._originalUrl || "").split(/[?#]/)[0];
+                        const lastSeg = cleanPath.split("/").pop() || "";
+                        const ext = lastSeg.includes(".") ? lastSeg.split(".").pop().toLowerCase() : "";
+                        const category = ext ? getFileCategory(ext) : "";
+                        const fallbackBlockKey = (fallbackKey === "video" || fallbackKey === "audio")
+                            ? fallbackKey
+                            : (category === "video" ? "video" : category === "audio" ? "audio" : (fallbackKey === "file" ? "file" : "image"));
                         block[fallbackBlockKey] = {
                             type: "external",
                             external: { url: block._originalUrl },
@@ -813,7 +817,7 @@ const Exporter = {
         // 根据导出目标类型创建页面
         if (settings.exportTargetType === CONFIG.EXPORT_TARGET_TYPES.PAGE) {
             // 创建为子页面
-            page = await AIAssistant._executeGuardedPageWrite("createDatabasePage",
+            page = await GuardedWrite._executeGuardedPageWrite("createDatabasePage",
                 { id: settings.parentPageId, name: topic.title },
                 () => NotionAPI.createChildPage(
                     settings.parentPageId,
@@ -827,7 +831,7 @@ const Exporter = {
         } else {
             // 创建为数据库条目（默认行为）
             const properties = Exporter.buildProperties(topic, bookmark);
-            page = await AIAssistant._executeGuardedDatabaseWrite("createDatabasePage",
+            page = await GuardedWrite._executeGuardedDatabaseWrite("createDatabasePage",
                 settings.databaseId,
                 () => NotionAPI.createDatabasePage(
                     settings.databaseId,

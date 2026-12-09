@@ -218,11 +218,21 @@ const SyncScheduler = {
                 ? SOURCE_RUNNERS[sourceType]
                 : undefined;
             if (typeof runner === "function") {
-                await runner();
+                const runnerRes = await runner();
                 if (epoch !== (this._epochs.get(sourceType) || 0)) return; // 已停止: 丢弃
-                // qwen P1 共识: 成功后取消已排定的重试定时器, 否则稍后仍会触发一次多余同步
-                this._cancelRetry(sourceType);
-                this._retryCounts.set(sourceType, 0);
+                const hasRunnerError = Boolean(
+                    runnerRes && (
+                        runnerRes.error
+                        || (Array.isArray(runnerRes.errors) && runnerRes.errors.length > 0)
+                    )
+                );
+                if (hasRunnerError) {
+                    this._scheduleRetry(sourceType);
+                } else {
+                    // qwen P1 共识: 成功后取消已排定的重试定时器, 否则稍后仍会触发一次多余同步
+                    this._cancelRetry(sourceType);
+                    this._retryCounts.set(sourceType, 0);
+                }
                 return;
             }
             const result = await SyncCoordinator.sync(sourceType);

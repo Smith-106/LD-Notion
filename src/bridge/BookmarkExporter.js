@@ -4,7 +4,7 @@ const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage } = require("../storage");
 const { NotionAPI } = require("../api");
-const { AIService } = require("../ai");
+const { AIService } = require("../ai/ai-service");
 // ISS-20260723-010 W8 (SEC-009): generateAISummary 改用 AISchema.parseAIJson 统一接缝，
 // 不再手工 jsonMatch + JSON.parse（arch-013 第 8 消费点收敛）。schema.js 纯函数无循环依赖。
 const { AISchema } = require("../ai/schema");
@@ -217,6 +217,11 @@ const BookmarkExporter = {
                     "Accept": "text/html,application/xhtml+xml",
                 },
                 onload: (response) => {
+                    const finalUrl = response.finalUrl || response.responseURL || "";
+                    if (finalUrl && !UrlValidator.validatePageExternalUrl(finalUrl)) {
+                        reject(new Error("重定向目标未通过安全校验(非 http(s) 或内网地址)"));
+                        return;
+                    }
                     if (response.status < 200 || response.status >= 300) {
                         reject(new Error(`HTTP ${response.status}`));
                         return;

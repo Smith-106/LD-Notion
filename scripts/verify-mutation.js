@@ -56,6 +56,20 @@ const OPERATORS = [
     { id: "bool-flip-r", from: "false", to: "true" },
 ];
 
+const VITEST_ENTRY = path.resolve(ROOT, "node_modules", "vitest", "vitest.mjs");
+
+function resolveSafeRepoPath(relPath) {
+    const raw = String(relPath || "").trim();
+    if (!raw || raw.startsWith("-") || path.isAbsolute(raw)) {
+        throw new Error("非法仓库路径参数: " + raw);
+    }
+    const resolved = path.resolve(ROOT, raw);
+    if (resolved !== ROOT && !resolved.startsWith(ROOT + path.sep)) {
+        throw new Error("路径越界(须位于仓库根目录内): " + raw);
+    }
+    return path.relative(ROOT, resolved);
+}
+
 function parseArgs(argv) {
     const opts = { max: 60, stride: 0, files: DEFAULT_FILES, tests: DEFAULT_TESTS };
     for (let i = 0; i < argv.length; i += 1) {
@@ -63,8 +77,8 @@ function parseArgs(argv) {
         const value = argv[i + 1];
         if (key === "--max") { opts.max = Number(value); i += 1; }
         else if (key === "--stride") { opts.stride = Number(value); i += 1; }
-        else if (key === "--files") { opts.files = String(value).split(",").filter(Boolean); i += 1; }
-        else if (key === "--tests") { opts.tests = String(value).split(",").filter(Boolean); i += 1; }
+        else if (key === "--files") { opts.files = String(value).split(",").filter(Boolean).map(resolveSafeRepoPath); i += 1; }
+        else if (key === "--tests") { opts.tests = String(value).split(",").filter(Boolean).map(resolveSafeRepoPath); i += 1; }
         else if (key === "--no-tests") { opts.tests = []; }
         else throw new Error("未知参数: " + key);
     }
@@ -113,8 +127,9 @@ function syntaxOk(file) {
 
 function runTests(tests) {
     if (!tests.length) return { killed: false, status: 0 };
-    const args = ["vitest", "run", ...tests, "--reporter=dot", "--silent"];
-    const r = spawnSync("npx", args, { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" });
+    const safeTests = tests.map(resolveSafeRepoPath);
+    const args = [VITEST_ENTRY, "run", ...safeTests, "--reporter=dot", "--silent"];
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" });
     return { killed: r.status !== 0, status: r.status };
 }
 

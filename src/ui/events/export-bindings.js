@@ -492,8 +492,8 @@ const bindExport = (ctx) => {
                     UI.showStatus("正在提取当前页面内容...", "info");
                     const built = await PageFileExporter.buildCurrentPage();
                     const format = refs.pageFileFormatSelect?.value || "md";
-                    let bodyHtml = "";
-                    if (format === "html") {
+                    let bodyHtml = built?.bodyHtml || "";
+                    if (format === "html" && !bodyHtml) {
                         const { GenericExtractor } = require("../../extract");
                         const contentEl = GenericExtractor.extractContent();
                         bodyHtml = contentEl ? contentEl.innerHTML : "";

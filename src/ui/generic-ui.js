@@ -710,7 +710,10 @@ const GenericUI = {
             GenericUI.showStatus("配置已保存", "success");
         });
 
-        NotionOAuth.attachControls({
+        if (typeof GenericUI._oauthControlsDispose === "function") {
+            GenericUI._oauthControlsDispose();
+        }
+        GenericUI._oauthControlsDispose = NotionOAuth.attachControls({
             root: panel,
             selectors: {
                 clientIdInput: "#gclip-oauth-client-id",
@@ -983,9 +986,9 @@ const GenericUI = {
             const format = GenericUI.panel.querySelector("#gclip-file-format")?.value || "md";
             GenericUI.showStatus("正在提取页面内容...", "info");
             const built = await PageFileExporter.buildCurrentPage();
-            // html 格式需正文原 HTML（通用页路由）；markdown/json 由装配层直接产出
-            let bodyHtml = "";
-            if (format === "html") {
+            // html 格式优先使用来源专用装配正文（保留多楼层/知乎完整回答），仅无 bodyHtml 时回退通用提取
+            let bodyHtml = built?.bodyHtml || "";
+            if (format === "html" && !bodyHtml) {
                 const contentEl = GenericExtractor.extractContent();
                 bodyHtml = contentEl ? contentEl.innerHTML : "";
             }
@@ -1169,6 +1172,22 @@ const GenericUI = {
                     clearTimeout(timer);
                 };
             }
+        }
+    },
+
+    // OAuth 授权后自动目标发现回显（知乎与通用站共用 GenericUI）
+    applyPostAuthTarget: (payload = {}) => {
+        const action = payload.action || "";
+        if (action === "autofill") {
+            const title = payload.title ? String(payload.title) : "";
+            GenericUI.showStatus(`✅ 授权成功，已自动选择数据库${title ? `「${title}」` : ""}，可直接导出当前页面。`, "success");
+        } else if (action === "needs_choice") {
+            const count = payload.count || (Array.isArray(payload.candidates) ? payload.candidates.length : 0);
+            GenericUI.showStatus(`✅ 授权成功，发现 ${count} 个可访问数据库，请在设置中选择导出目标。`, "info");
+        } else if (action === "empty") {
+            GenericUI.showStatus("✅ 授权成功，但集成尚未获得数据库访问权。请在 Notion 目标库页面右上角 ⋯ → Connections → 添加本集成。", "info");
+        } else if (action === "failed") {
+            GenericUI.showStatus(`授权成功，但自动发现目标失败：${payload.message || payload.reason || "未知错误"}。`, "error");
         }
     },
 

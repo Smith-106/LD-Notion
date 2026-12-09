@@ -172,13 +172,19 @@ const AIAssistant = {
 
     _collectWorkspaceUsers: async (apiKey, limit = 20) => {
         const users = [];
+        const seenCursors = new Set();
+        const MAX_USER_PAGES = 50;
         let cursor = null;
+        let pageCount = 0;
 
-        while (users.length < limit) {
+        while (users.length < limit && pageCount < MAX_USER_PAGES) {
             const response = await NotionAPI.getUsers(cursor, apiKey);
             users.push(...(response.results || []));
-            if (!response.has_more || !response.next_cursor) break;
-            cursor = response.next_cursor;
+            pageCount++;
+            const nextCursor = response.has_more ? response.next_cursor : null;
+            if (!nextCursor || seenCursors.has(nextCursor)) break;
+            seenCursors.add(nextCursor);
+            cursor = nextCursor;
         }
 
         return users.slice(0, limit);
@@ -488,11 +494,14 @@ const AIAssistant = {
 
     _collectBlockTree: async (rootBlockId, apiKey, maxNodes = 50, maxDepth = 2) => {
         const collected = [];
+        const MAX_BLOCK_PAGES = 50;
 
         const walk = async (blockId, depth) => {
             if (collected.length >= maxNodes) return;
 
+            const seenCursors = new Set();
             let cursor = null;
+            let pageCount = 0;
             do {
                 const response = await NotionAPI.fetchBlocks(blockId, cursor, apiKey);
                 const blocks = response.results || [];
@@ -507,8 +516,15 @@ const AIAssistant = {
                         if (collected.length >= maxNodes) return;
                     }
                 }
-                cursor = response.has_more ? response.next_cursor : null;
-            } while (cursor && collected.length < maxNodes);
+                pageCount++;
+                const nextCursor = response.has_more ? response.next_cursor : null;
+                if (!nextCursor || seenCursors.has(nextCursor)) {
+                    cursor = null;
+                } else {
+                    seenCursors.add(nextCursor);
+                    cursor = nextCursor;
+                }
+            } while (cursor && collected.length < maxNodes && pageCount < MAX_BLOCK_PAGES);
         };
 
         await walk(rootBlockId, 0);
@@ -705,23 +721,28 @@ const AIAssistant = {
     },
 
     _SETTINGS_ADAPTERS: {},
+    _defaultSettingsProvider: null,
+
+    // 由 UI 层显式注册默认表单读取提供者，消除 ai → ui 反向依赖边
+    registerDefaultSettingsProvider: (provider) => {
+        AIAssistant._defaultSettingsProvider = typeof provider === "function" ? provider : null;
+    },
 
     _getDefaultSettings: () => {
-        // UI 由 ui 模块定义；ai↔ui 互引用构成循环依赖，运行时延迟 require
-        const UI = require("../ui").UI;
-        const panel = UI.panel;
-        const refs = UI.refs || {};
+        if (typeof AIAssistant._defaultSettingsProvider === "function") {
+            const provided = AIAssistant._defaultSettingsProvider();
+            if (provided) return provided;
+        }
         const exportState = TargetState.getExportState();
         return {
-            notionApiKey: NotionOAuth.getAccessToken((refs.apiKeyInput || panel?.querySelector("#ldb-api-key"))?.value.trim()),
-            notionDatabaseId: (refs.databaseIdInput || panel?.querySelector("#ldb-database-id"))?.value.trim() || exportState.databaseId,
-            aiApiKey: (refs.aiApiKeyInput || panel?.querySelector("#ldb-ai-api-key"))?.value.trim() || Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, ""),
-            aiService: (refs.aiServiceSelect || panel?.querySelector("#ldb-ai-service"))?.value || Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService),
-            aiModel: (refs.aiModelSelect || panel?.querySelector("#ldb-ai-model"))?.value || Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, ""),
-            aiBaseUrl: (refs.aiBaseUrlInput || panel?.querySelector("#ldb-ai-base-url"))?.value.trim() || Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, ""),
+            notionApiKey: NotionOAuth.getAccessToken(""),
+            notionDatabaseId: exportState.databaseId,
+            aiApiKey: Storage.get(CONFIG.STORAGE_KEYS.AI_API_KEY, ""),
+            aiService: Storage.get(CONFIG.STORAGE_KEYS.AI_SERVICE, CONFIG.DEFAULTS.aiService),
+            aiModel: Storage.get(CONFIG.STORAGE_KEYS.AI_MODEL, ""),
+            aiBaseUrl: Storage.get(CONFIG.STORAGE_KEYS.AI_BASE_URL, ""),
             categories: Utils.parseAICategories(
-                (refs.aiCategoriesInput || panel?.querySelector("#ldb-ai-categories"))?.value.trim()
-                    || Storage.get(CONFIG.STORAGE_KEYS.AI_CATEGORIES, CONFIG.DEFAULTS.aiCategories)
+                Storage.get(CONFIG.STORAGE_KEYS.AI_CATEGORIES, CONFIG.DEFAULTS.aiCategories)
             ),
         };
     },
@@ -1289,15 +1310,13 @@ AIAssistant.IntentDispatcher = Object.freeze({
 // ═══════════════════════════════════════════════════════
 // 🎨 Chat UI — 欢迎界面 / 对话 UI / 意图分类器
 // ═══════════════════════════════════════════════════════
-// M3 波次4 (ISS-016): AI_WELCOME_ENTRY_POINTS/AIWelcomeUI/ChatUI 迁 src/ui/ai-chat-ui.js 消层级倒置,
-// 反向 require 再导出保持对外契约(AIWelcomeUI/ChatUI 仍由 ai/index 暴露,panel-template/main-ui 消费)。
-const { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI, ChatUI } = require("../ui/ai-chat-ui");
-
+// M3 波次4 + REV-M23: AIWelcomeUI/ChatUI 已归位 src/ui/ai-chat-ui.js；
+// 此处改为惰性 getter 透传，消除加载期 ai → ui 反向 require 循环边，同时保持对外解构契约兼容。
 
 // M3 波次5: AIClassifier 提取至 src/ai/ai-classifier.js,反向 require 再导出。
 const { AIClassifier } = require("./ai-classifier");
 
-Object.assign(AIAssistant, require("./guarded-write").GuardedWrite);
+Object.assign(AIAssistant, require("../security/guarded-write").GuardedWrite);
 
 // TASK-003: 独立导出 getAISettings，UI 模块直接解构导入，
 // 不再经 AIAssistant.getSettings() 字面调用（为 TASK-007 拆分 settings 簇做准备）。
@@ -1307,5 +1326,19 @@ const getAISettings = () => AIAssistant.getSettings();
 const isolateContent = AIService.isolateContent;
 Object.assign(AIAssistant, { isolateContent });
 
-module.exports = { AIService, ChatState, QUICK_INTENT_PATTERNS, QUICK_INTENT_RULES, AI_AGENT_TOOLS, AIHandlers, AIAssistant, AIWelcomeUI, ChatUI, AIClassifier, AgentTrace, getAISettings };
+const _aiExports = {
+    AIService,
+    ChatState,
+    QUICK_INTENT_PATTERNS,
+    QUICK_INTENT_RULES,
+    AI_AGENT_TOOLS,
+    AIHandlers,
+    AIAssistant,
+    AIClassifier,
+    AgentTrace,
+    getAISettings,
+    get AIWelcomeUI() { return require("../ui/ai-chat-ui").AIWelcomeUI; },
+    get ChatUI() { return require("../ui/ai-chat-ui").ChatUI; },
+};
+module.exports = _aiExports;
 Object.assign(AIAssistant, require("./agent-executor").AgentExecutor);

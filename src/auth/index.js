@@ -492,12 +492,21 @@ const NotionOAuth = {
         }
     },
 
-    registerSyncHandler: (handler) => {
-        if (typeof handler !== "function") return;
+    registerSyncHandler: (handler, root = null) => {
+        if (typeof handler !== "function") return () => {};
+        if (root) handler._root = root;
         NotionOAuth._syncHandlers.push(handler);
+        return () => {
+            const idx = NotionOAuth._syncHandlers.indexOf(handler);
+            if (idx >= 0) NotionOAuth._syncHandlers.splice(idx, 1);
+        };
     },
 
     syncRegisteredControls: () => {
+        // 自动剪枝已从 DOM 卸载的面板回调，防止 destroy/重建后永久泄漏闭包
+        NotionOAuth._syncHandlers = NotionOAuth._syncHandlers.filter(
+            (handler) => !(handler && handler._root && handler._root.isConnected === false)
+        );
         NotionOAuth._syncHandlers.forEach((handler) => {
             try {
                 handler();
@@ -515,28 +524,43 @@ const NotionOAuth = {
     _callbackSnapshot: null,
 
     captureCallbackSnapshot: (href) => {
-        const rawHref = typeof href === "string" && href
-            ? href
-            : (typeof window !== "undefined" ? String(window.location?.href || "") : "");
-        if (!rawHref) return null;
-        try {
-            const url = new URL(rawHref);
-            const code = url.searchParams.get("code");
-            const error = url.searchParams.get("error");
-            const state = url.searchParams.get("state");
-            // 仅在疑似 OAuth 回调时落快照(有 code/error);避免普通页面误捕获
-            if (!code && !error) return null;
-            NotionOAuth._callbackSnapshot = {
-                href: rawHref,
-                code,
-                error,
-                state,
-                capturedAt: Date.now(),
-            };
-            return NotionOAuth._callbackSnapshot;
-        } catch {
-            return null;
+        const parseCallbackHref = (candidate) => {
+            if (typeof candidate !== "string" || !candidate) return null;
+            try {
+                const url = new URL(candidate);
+                const code = url.searchParams.get("code");
+                const error = url.searchParams.get("error");
+                const state = url.searchParams.get("state");
+                // 仅在疑似 OAuth 回调时落快照(有 code/error);避免普通页面误捕获
+                if (!code && !error) return null;
+                return {
+                    href: candidate,
+                    code,
+                    error,
+                    state,
+                    capturedAt: Date.now(),
+                };
+            } catch {
+                return null;
+            }
+        };
+
+        const explicitHref = typeof href === "string" && href ? href : "";
+        let snapshot = explicitHref
+            ? parseCallbackHref(explicitHref)
+            : parseCallbackHref(typeof window !== "undefined" ? String(window.location?.href || "") : "");
+
+        // 扩展 document_start 场景：在 await _gmInitStorage() 期间若 SPA 已清掉 URL 查询参数，
+        // 回退读取扩展启动前同步保存的 __LD_NOTION_INITIAL_HREF__ 并消费清空。
+        if (!snapshot && !explicitHref && typeof globalThis !== "undefined" && typeof globalThis.__LD_NOTION_INITIAL_HREF__ === "string") {
+            const initialHref = globalThis.__LD_NOTION_INITIAL_HREF__;
+            globalThis.__LD_NOTION_INITIAL_HREF__ = "";
+            snapshot = parseCallbackHref(initialHref);
         }
+
+        if (!snapshot) return null;
+        NotionOAuth._callbackSnapshot = snapshot;
+        return NotionOAuth._callbackSnapshot;
     },
 
     clearCallbackSnapshot: () => {
@@ -792,9 +816,13 @@ const NotionOAuth = {
             sync();
         });
 
-        NotionOAuth.registerSyncHandler(sync);
-        CredentialVault.registerSyncHandler(sync);
+        const disposeOAuth = NotionOAuth.registerSyncHandler(sync, root);
+        const disposeVault = CredentialVault.registerSyncHandler(sync, root);
         sync();
+        return () => {
+            disposeOAuth();
+            disposeVault();
+        };
     },
 
     clearConnection: async () => {

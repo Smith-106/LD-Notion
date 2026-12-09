@@ -543,7 +543,8 @@ const OperationLog = {
     // 添加日志条目
     add: (entry, options = {}) => {
         const { force = false } = options;
-        if (!force && !OperationLog.isEnabled()) return;
+        const isMandatorySecurityEvent = entry?.audit_event === "guard.denied";
+        if (!force && !isMandatorySecurityEvent && !OperationLog.isEnabled()) return;
 
         const logs = OperationLog.getAll();
         const logEntry = OperationLog.redactSensitiveFields(OperationLog.normalizeAuditEntry(entry));

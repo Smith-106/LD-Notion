@@ -218,10 +218,12 @@ const LinuxDoAPI = {
     // 获取所有收藏
     fetchAllBookmarks: async (username, onProgress) => {
         const allBookmarks = [];
+        const seenMoreUrls = new Set();
+        const MAX_BOOKMARK_PAGES = 100;
         let page = 0;
         let hasMore = true;
 
-        while (hasMore) {
+        while (hasMore && page < MAX_BOOKMARK_PAGES) {
             const data = await LinuxDoAPI.fetchBookmarks(username, page);
             const bookmarks = data.user_bookmark_list?.bookmarks || [];
 
@@ -232,10 +234,18 @@ const LinuxDoAPI = {
                 page++;
                 if (onProgress) onProgress(allBookmarks.length);
 
-                // 检查是否还有更多
-                hasMore = data.user_bookmark_list?.more_bookmarks_url != null;
-                const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
-                await Utils.sleep(delay); // 避免请求过快
+                // 检查是否还有更多（防服务端重复返回同一 more_bookmarks_url 导致死循环）
+                const moreUrl = data.user_bookmark_list?.more_bookmarks_url;
+                if (moreUrl != null && !seenMoreUrls.has(String(moreUrl))) {
+                    seenMoreUrls.add(String(moreUrl));
+                    hasMore = true;
+                } else {
+                    hasMore = false;
+                }
+                if (hasMore && page < MAX_BOOKMARK_PAGES) {
+                    const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
+                    await Utils.sleep(delay); // 避免请求过快
+                }
             }
         }
 
@@ -244,10 +254,12 @@ const LinuxDoAPI = {
 
     fetchBookmarksSince: async (username, watermark, onProgress) => {
         const newBookmarks = [];
+        const seenMoreUrls = new Set();
+        const MAX_BOOKMARK_PAGES = 100;
         let page = 0;
         let hasMore = true;
 
-        while (hasMore) {
+        while (hasMore && page < MAX_BOOKMARK_PAGES) {
             const data = await LinuxDoAPI.fetchBookmarks(username, page);
             const bookmarks = data.user_bookmark_list?.bookmarks || [];
 
@@ -267,10 +279,18 @@ const LinuxDoAPI = {
             if (onProgress) onProgress(newBookmarks.length);
             if (batch.length < bookmarks.length) break;
 
-            hasMore = data.user_bookmark_list?.more_bookmarks_url != null;
+            const moreUrl = data.user_bookmark_list?.more_bookmarks_url;
+            if (moreUrl != null && !seenMoreUrls.has(String(moreUrl))) {
+                seenMoreUrls.add(String(moreUrl));
+                hasMore = true;
+            } else {
+                hasMore = false;
+            }
             page++;
-            const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
-            await Utils.sleep(delay);
+            if (hasMore && page < MAX_BOOKMARK_PAGES) {
+                const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
+                await Utils.sleep(delay);
+            }
         }
 
         return newBookmarks;

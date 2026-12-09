@@ -13,7 +13,8 @@ const { UICommandService } = require("../coordination/UICommandService");
 const { Exporter, LinuxDoAPI, GenericExporter } = require("../export");
 const { AutoImporter, UpdateChecker } = require("../import");
 const { BookmarkBridge, BookmarkAutoImporter, BookmarkExporter, BookmarkOrganizer } = require("../bridge");
-const { AIService, ChatUI, AIClassifier, AgentTrace, ChatState } = require("../ai");
+const { AIService, AIClassifier, AgentTrace, ChatState } = require("../ai");
+const { ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
 
@@ -1364,7 +1365,10 @@ const UIEvents = {
         // syncSensitiveInputs),模块内直接 import CONFIG/Storage/ChatUI 等。
         require("./events/ai-bindings").bindAISection({ UI, panel, refs, getSensitiveValue, persistSensitiveInput });
 
-        NotionOAuth.attachControls({
+        if (typeof UI._oauthControlsDispose === "function") {
+            UI._oauthControlsDispose();
+        }
+        UI._oauthControlsDispose = NotionOAuth.attachControls({
             root: panel,
             selectors: {
                 clientIdInput: "#ldb-oauth-client-id",
