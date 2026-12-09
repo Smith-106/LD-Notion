@@ -246,3 +246,27 @@ describe("IMP-M21: build-extension dead-code cleanup & VM behavior coverage", ()
         ]);
     });
 });
+
+describe("IMP-M22: dead v3.17 GitHub stubs, unused quick-intent pattern, duplicate divider & unused CSS cleanup", () => {
+    it("removes zero-caller stubs and dead assets while keeping historical gh: compatibility intact", () => {
+        const fs = require("fs");
+        const { BookmarkList } = require("../src/ui/bookmark-list");
+        const { QUICK_INTENT_PATTERNS } = require("../src/ai/quick-intent");
+
+        expect(BookmarkList.isGitHubMode).toBeUndefined();
+        expect(BookmarkList.isActiveGitHubSource).toBeUndefined();
+        expect(BookmarkList.getBookmarkVisualTypeLabel({ source: "github", sourceType: "stars" })).toBe("Stars");
+        expect(QUICK_INTENT_PATTERNS.blockKeyword).toBeUndefined();
+
+        const aiSrc = fs.readFileSync("src/ai/index.js", "utf8");
+        expect(aiSrc).not.toContain("hasBlockKeyword");
+
+        const tplSrc = fs.readFileSync("src/ui/panel-template.js", "utf8");
+        expect(tplSrc).not.toMatch(/ldb-divider"><\/div>\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<div class="ldb-divider"><\/div>/);
+
+        const dsSrc = fs.readFileSync("src/ui/design-system.js", "utf8");
+        for (const cls of [".ldb-text-success", ".ldb-text-danger", ".ldb-text-info", ".ldb-text-muted"]) {
+            expect(dsSrc).not.toContain(cls);
+        }
+    });
+});

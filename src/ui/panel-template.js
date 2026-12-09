@@ -672,10 +672,7 @@ function renderPanel(personaName) {
                         </div>
                     </div>
 
-                    <div class="ldb-divider"></div>
-
-                    <!-- v3.17: GitHub 收藏源已移除,以下历史 GitHub 收藏导入设置区删除。 -->
-
+                    <!-- v3.17: GitHub 收藏源已移除，合并相邻分隔线 -->
                     <div class="ldb-divider"></div>
 
                     <!-- Obsidian 导出设置 -->

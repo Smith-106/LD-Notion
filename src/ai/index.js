@@ -634,7 +634,6 @@ const AIAssistant = {
             hasBlockUpdateVerb: QUICK_INTENT_PATTERNS.blockUpdateVerb.test(text),
             hasAppendVerb: QUICK_INTENT_PATTERNS.appendVerb.test(text),
             hasBlockStructurePhrase: QUICK_INTENT_PATTERNS.blockStructurePhrase.test(text),
-            hasBlockKeyword: QUICK_INTENT_PATTERNS.blockKeyword.test(text),
             hasObjectReadVerb: QUICK_INTENT_PATTERNS.objectReadVerb.test(text),
             hasRawIdReadVerb: QUICK_INTENT_PATTERNS.rawIdReadVerb.test(text),
             hasAfterBlockKeyword: QUICK_INTENT_PATTERNS.afterBlockKeyword.test(text),

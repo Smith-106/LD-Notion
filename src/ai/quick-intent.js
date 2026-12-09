@@ -28,7 +28,6 @@ const QUICK_INTENT_PATTERNS = Object.freeze({
     appendVerb: /(插入|追加|添加)/,
     pageKeyword: /(页面|page)/i,
     blockStructurePhrase: /(块结构|子块)/,
-    blockKeyword: /block/i,
     objectReadVerb: /(查看|读取|详情|对象|fetch)/i,
     rawIdReadVerb: /(查看|读取|详情|对象|页面|数据库)/,
     afterBlockKeyword: /(后插入|后面插入|后追加|after)/i,

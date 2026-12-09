@@ -15,16 +15,10 @@ const UI = () => {
 
 const BookmarkList = {
 
-    // v3.17: GitHub 收藏源已移除,恒为 false(兼容壳,调用方无需改)。
-    isGitHubMode: () => false,
-
     getActiveBookmarkSource: () => {
         // v3.17: GitHub 收藏源已移除,收藏来源恒为 linuxdo(历史 github 值归一)。
         return "linuxdo";
     },
-
-    // v3.17: GitHub 收藏源已移除,恒为 false(兼容壳,调用方无需改)。
-    isActiveGitHubSource: () => false,
 
     getAutoImportConfigBySource: () => {
         // v3.17: GitHub 收藏源已移除,恒走 Linux.do 自动导入配置。

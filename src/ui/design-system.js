@@ -605,10 +605,6 @@ const DesignSystem = {
         .ldb-flex-gap { display: flex; gap: 8px; }
         .ldb-nowrap-badge { padding: 6px 12px; white-space: nowrap; }
         .ldb-hint { font-size: 12px; color: var(--ldb-ui-muted); }
-        .ldb-text-success { color: var(--ldb-ui-success); }
-        .ldb-text-danger { color: var(--ldb-ui-danger); }
-        .ldb-text-info { color: var(--ldb-ui-accent); }
-        .ldb-text-muted { color: var(--ldb-ui-muted); }
         .ldb-section-divider { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ldb-ui-border); }
         .ldb-flex-center-gap { display: flex; align-items: center; gap: 8px; }
 
