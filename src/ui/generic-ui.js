@@ -1077,11 +1077,29 @@ const GenericUI = {
         }
     },
 
+    // 惰性初始化面板 + 拉伸手柄（IMP-M12）：首次打开或展示状态时按需创建 DOM，避免常驻页面首屏无谓建树
+    ensurePanel: () => {
+        if (GenericUI.panel) return GenericUI.panel;
+        if (typeof document === "undefined" || !document.body) return null;
+        GenericUI.createPanel();
+        if (GenericUI.panel) {
+            PanelResize.makeResizable(GenericUI.panel, {
+                edges: ["l", "t", "tl"],
+                storageKey: CONFIG.STORAGE_KEYS.PANEL_SIZE_GENERIC,
+                minWidth: 260,
+                minHeight: 200,
+            });
+        }
+        return GenericUI.panel;
+    },
+
     // 显示状态
     // 修复:原实现超时后 el.remove() 删除宿主 #gclip-status,后续 showStatus 在
     // querySelector 返回 null 后抛 TypeError,导致 Zhihu/Generic 站点状态提示静默失效。
     // 改为清空内容与类名(与 MainUI/NotionSiteUI 的持久容器语义对齐),保留宿主元素。
     showStatus: (message, type = "info") => {
+        if (!GenericUI.panel) GenericUI.ensurePanel();
+        if (!GenericUI.panel) return;
         const el = GenericUI.panel.querySelector("#gclip-status");
         if (!el) return;
         el.setAttribute("aria-live", "polite");
@@ -1102,6 +1120,8 @@ const GenericUI = {
 
     // 切换面板显示
     togglePanel: (show) => {
+        if (show === false && !GenericUI.panel) return;
+        if (!GenericUI.panel) GenericUI.ensurePanel();
         if (!GenericUI.panel) return;
         const isVisible = GenericUI.panel.classList.contains("visible");
         const shouldShow = show !== undefined ? show : !isVisible;
@@ -1194,21 +1214,12 @@ const GenericUI = {
         }
     },
 
-    // 初始化
+    // 初始化（IMP-M12：首屏仅注入样式与悬浮球，面板与拉伸手柄延迟至首次交互 ensurePanel 时构建）
     init: () => {
         // 非 HTML 文档（如 XML/RSS）无 body，跳过 UI 注入
         if (!document.body) return;
         GenericUI.injectStyles();
         GenericUI.createFloatButton();
-        GenericUI.createPanel();
-
-        // 面板可拉伸（左边+上边+左上角）
-        PanelResize.makeResizable(GenericUI.panel, {
-            edges: ["l", "t", "tl"],
-            storageKey: CONFIG.STORAGE_KEYS.PANEL_SIZE_GENERIC,
-            minWidth: 260,
-            minHeight: 200,
-        });
     },
 };
 

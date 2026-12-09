@@ -93,6 +93,11 @@ const PanelResize = {
         PanelResize.injectStyles();
 
         const maxViewportHeight = () => Math.round(window.innerHeight * 0.9);
+        // IMP-M12: 几何读取提升出循环并用 DocumentFragment 批量挂载，避免每条边交错读写触发 N 次强制回流
+        const initialWidth = element.offsetWidth;
+        const initialHeight = element.offsetHeight;
+        const initialMaxHeight = maxViewportHeight();
+        const frag = typeof document.createDocumentFragment === "function" ? document.createDocumentFragment() : null;
 
         edges.forEach(edge => {
             const handle = document.createElement("div");
@@ -103,10 +108,11 @@ const PanelResize = {
             const vertical = edge === "t" || edge === "b";
             handle.setAttribute("aria-label", vertical ? "调整面板高度" : "调整面板宽度");
             handle.setAttribute("aria-valuemin", vertical ? minHeight : minWidth);
-            handle.setAttribute("aria-valuemax", vertical ? maxViewportHeight() : maxWidth);
+            handle.setAttribute("aria-valuemax", vertical ? initialMaxHeight : maxWidth);
             // Odyssey UI L: 创建时以当前尺寸初始化 valuenow,辅助技术首读不再为空
-            handle.setAttribute("aria-valuenow", String(vertical ? element.offsetHeight : element.offsetWidth));
-            element.appendChild(handle);
+            handle.setAttribute("aria-valuenow", String(vertical ? initialHeight : initialWidth));
+            if (frag) frag.appendChild(handle);
+            else element.appendChild(handle);
 
             const syncValueNow = () => {
                 // Odyssey Review F7(flash+ox): 垂直轴键盘写的是 style.maxHeight,
@@ -237,6 +243,10 @@ const PanelResize = {
                 moveTarget.addEventListener("pointercancel", endResize);
             });
         });
+
+        if (frag) {
+            element.appendChild(frag);
+        }
 
         // 恢复已保存的尺寸
         // Odyssey UI L + Review F7(hy3): 恢复时按当前视口软钳制。优先级说明:

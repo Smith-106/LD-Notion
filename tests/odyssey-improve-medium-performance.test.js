@@ -97,4 +97,83 @@ describe("odyssey-improve Medium Performance fixes (IMP-M10..M14)", () => {
             expect(qLen).toBeLessThanOrEqual(32);
         });
     });
+
+    describe("IMP-M12: GenericUI lazy panel creation & PanelResize batched layout reads/DOM mount", () => {
+        it("defers GenericUI.createPanel until first togglePanel/showStatus and reads offsetWidth/Height once in PanelResize", () => {
+            const { GenericUI } = require("../src/ui/generic-ui");
+            const { PanelResize } = require("../src/ui/panel-resize");
+
+            const origDoc = globalThis.document;
+            const origWin = globalThis.window;
+            const origPanel = GenericUI.panel;
+            try {
+                GenericUI.panel = null;
+                const injectSpy = vi.spyOn(GenericUI, "injectStyles").mockImplementation(() => {});
+                const floatSpy = vi.spyOn(GenericUI, "createFloatButton").mockImplementation(() => {});
+                const createPanelSpy = vi.spyOn(GenericUI, "createPanel").mockImplementation(() => {
+                    GenericUI.panel = {
+                        style: { display: "none" },
+                        offsetHeight: 300,
+                        classList: { contains: () => false, add: () => {}, remove: () => {} },
+                        setAttribute: () => {},
+                        querySelector: () => ({ setAttribute: () => {}, textContent: "", className: "" }),
+                    };
+                });
+                const resizeSpy = vi.spyOn(PanelResize, "makeResizable").mockImplementation(() => {});
+
+                globalThis.document = { body: {}, addEventListener: () => {} };
+                GenericUI.init();
+                expect(injectSpy).toHaveBeenCalledTimes(1);
+                expect(floatSpy).toHaveBeenCalledTimes(1);
+                expect(createPanelSpy).toHaveBeenCalledTimes(0);
+                expect(resizeSpy).toHaveBeenCalledTimes(0);
+
+                // Closing when not yet created stays lazy
+                GenericUI.togglePanel(false);
+                expect(createPanelSpy).toHaveBeenCalledTimes(0);
+
+                // First showStatus triggers ensurePanel once
+                GenericUI.showStatus("ready", "info");
+                expect(createPanelSpy).toHaveBeenCalledTimes(1);
+                expect(resizeSpy).toHaveBeenCalledTimes(1);
+
+                // PanelResize reads offsetWidth/offsetHeight once across 3 edges & mounts via single fragment appendChild
+                resizeSpy.mockRestore();
+                vi.spyOn(PanelResize, "injectStyles").mockImplementation(() => {});
+                let widthReads = 0;
+                let heightReads = 0;
+                const appended = [];
+                const fragChildren = [];
+                globalThis.window = { innerHeight: 1000 };
+                globalThis.document = {
+                    createDocumentFragment: () => ({
+                        _isFrag: true,
+                        appendChild: (c) => fragChildren.push(c),
+                    }),
+                    createElement: () => ({
+                        setAttribute: () => {},
+                        addEventListener: () => {},
+                        style: {},
+                    }),
+                    addEventListener: () => {},
+                };
+                const targetEl = {
+                    style: {},
+                    get offsetWidth() { widthReads++; return 360; },
+                    get offsetHeight() { heightReads++; return 480; },
+                    appendChild: (node) => appended.push(node),
+                };
+                PanelResize.makeResizable(targetEl, { edges: ["l", "t", "tl"], minWidth: 260, minHeight: 200 });
+                expect(widthReads).toBe(1);
+                expect(heightReads).toBe(1);
+                expect(appended.length).toBe(1);
+                expect(appended[0]._isFrag).toBe(true);
+                expect(fragChildren.length).toBe(3);
+            } finally {
+                GenericUI.panel = origPanel;
+                globalThis.document = origDoc;
+                globalThis.window = origWin;
+            }
+        });
+    });
 });
