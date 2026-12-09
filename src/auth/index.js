@@ -737,11 +737,12 @@ const NotionOAuth = {
 
         let warnedDefaultRedirectUri = false;
 
-        // v3.14.16: 认证方式单选（若面板提供）
+        // v3.14.16 & S_CONFIRM (RES-02): 认证方式单选与 OAuth 控件拦截第三方宿主页面伪造事件（isTrusted === false）
         root.querySelectorAll("[data-ldb-auth-mode]").forEach((radio) => {
             if (radio.dataset.ldbAuthModeBound === "1") return;
             radio.dataset.ldbAuthModeBound = "1";
-            radio.addEventListener("change", async () => {
+            radio.addEventListener("change", async (e) => {
+                if (e && e.isTrusted === false) return;
                 if (!radio.checked) return;
                 const next = radio.getAttribute("data-ldb-auth-mode") === "oauth" ? "oauth" : "manual";
                 NotionOAuth.setAuthMode(next);
@@ -760,7 +761,8 @@ const NotionOAuth = {
         });
 
         [fields.clientIdInput, fields.clientSecretInput, fields.redirectUriInput].forEach((input) => {
-            input.addEventListener("change", async () => {
+            input.addEventListener("change", async (e) => {
+                if (e && e.isTrusted === false) return;
                 try {
                     await saveFormConfig();
                     sync();
@@ -774,7 +776,8 @@ const NotionOAuth = {
             });
         });
 
-        fields.authorizeBtn.addEventListener("click", async () => {
+        fields.authorizeBtn.addEventListener("click", async (e) => {
+            if (e && e.isTrusted === false) return;
             try {
                 await saveFormConfig();
                 // 默认 Redirect URI 引导(三模型共识):未注册时 Notion 授权后无法回调
@@ -802,7 +805,8 @@ const NotionOAuth = {
             }
         });
 
-        fields.clearBtn.addEventListener("click", async () => {
+        fields.clearBtn.addEventListener("click", async (e) => {
+            if (e && e.isTrusted === false) return;
             try {
                 await NotionOAuth.clearConnection();
                 if (typeof notify === "function") {

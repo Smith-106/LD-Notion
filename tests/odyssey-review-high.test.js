@@ -265,17 +265,33 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
         const fetchImpl = vi.fn(async (url, opts) => {
             fetchCalls.push({ url, opts });
             if (url === "https://api.notion.com/redirect-local") {
+                // 按 WHATWG Fetch 标准：redirect:"follow" 下 response.url 为跳转终态 URL
+                if (opts.redirect === "error") {
+                    throw new TypeError("Failed to fetch (redirect error)");
+                }
                 return {
-                    status: 302,
-                    statusText: "Found",
+                    type: "basic",
+                    status: 200,
+                    statusText: "OK",
+                    url: "http://127.0.0.1:27123/secret",
+                    headers: new Headers({ "content-type": "text/plain" }),
+                    text: async () => "secret-body",
+                };
+            }
+            if (url === "https://api.notion.com/opaque-redirect") {
+                return {
+                    type: "opaqueredirect",
+                    status: 0,
+                    statusText: "",
                     url,
-                    headers: new Headers({ location: "http://127.0.0.1:27123/secret" }),
+                    headers: new Headers(),
                     text: async () => "",
                 };
             }
             if (url === "https://api.notion.com/binary") {
                 const payload = new Uint8Array([0, 1, 2, 254, 255]);
                 return {
+                    type: "basic",
                     status: 200,
                     statusText: "OK",
                     url,
@@ -285,6 +301,7 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
                 };
             }
             return {
+                type: "basic",
                 status: 200,
                 statusText: "OK",
                 url,
@@ -326,12 +343,27 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
         expect(badUrlRes.success).toBe(false);
         expect(badUrlRes.error).toContain("Domain not allowed");
 
-        // 3) public -> local 302 redirect blocked
+        // 3) public -> local redirect blocked under redirect:"follow" finalUrl check
         const redirRes = await send({ method: "GET", url: "https://api.notion.com/redirect-local" });
         expect(redirRes.success).toBe(false);
         expect(redirRes.error).toContain("Redirect domain not allowed");
+        expect(fetchCalls[fetchCalls.length - 1].opts.redirect).toBe("follow");
 
-        // 4) binary base64 body decoded to Uint8Array + arraybuffer response returned as base64
+        // 3b) Authorization header forces redirect:"error" at network layer
+        const authRedirRes = await send({
+            method: "GET",
+            url: "https://api.notion.com/redirect-local",
+            headers: { Authorization: "Bearer secret_tok" },
+        });
+        expect(authRedirRes.success).toBe(false);
+        expect(fetchCalls[fetchCalls.length - 1].opts.redirect).toBe("error");
+
+        // 3c) opaqueredirect / status=0 explicitly blocked (never returns success:true)
+        const opaqueRes = await send({ method: "GET", url: "https://api.notion.com/opaque-redirect" });
+        expect(opaqueRes.success).toBe(false);
+        expect(opaqueRes.error).toContain("opaqueredirect");
+
+        // 4) binary base64 body decoded to Uint8Array + arraybuffer response returned as base64 (POST uses redirect:"error")
         const bodyBytes = new Uint8Array([10, 20, 30, 255]);
         const binRes = await send({
             method: "POST",
@@ -342,8 +374,96 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
         });
         expect(binRes.success).toBe(true);
         const lastCall = fetchCalls[fetchCalls.length - 1];
+        expect(lastCall.opts.redirect).toBe("error");
         expect(lastCall.opts.body).toBeInstanceOf(Uint8Array);
         expect(Array.from(lastCall.opts.body)).toEqual([10, 20, 30, 255]);
         expect(Array.from(Buffer.from(binRes.responseBase64, "base64"))).toEqual([0, 1, 2, 254, 255]);
+    });
+
+    it("S_CONFIRM RES-02: GenericUI export-type change 与 NotionOAuth.attachControls 均拦截 isTrusted===false 伪造事件", async () => {
+        const { NotionOAuth } = require("../src/auth");
+        const genericSrc = fs.readFileSync(path.join(ROOT, "src/ui/generic-ui.js"), "utf8");
+        const exportTypeIdx = genericSrc.indexOf('panel.querySelector("#gclip-export-type").addEventListener("change"');
+        expect(exportTypeIdx).toBeGreaterThan(-1);
+        expect(genericSrc.slice(exportTypeIdx, exportTypeIdx + 160)).toContain("_isUntrustedEvent(e)");
+
+        // 验证 NotionOAuth.attachControls 拦截伪造 click 清空凭据事件
+        const clearSpy = vi.spyOn(NotionOAuth, "clearConnection").mockResolvedValue();
+        const mkControl = () => {
+            const listeners = {};
+            return {
+                value: "",
+                disabled: false,
+                textContent: "",
+                style: {},
+                dataset: {},
+                addEventListener: (ev, fn) => { listeners[ev] = fn; },
+                fire: (ev, eventObj) => listeners[ev]?.(eventObj),
+            };
+        };
+        const fields = {
+            clientIdInput: mkControl(),
+            clientSecretInput: mkControl(),
+            redirectUriInput: mkControl(),
+            authorizeBtn: mkControl(),
+            clearBtn: mkControl(),
+            statusEl: mkControl(),
+        };
+        const fakeRoot = {
+            isConnected: true,
+            querySelector: (sel) => ({
+                "#c-id": fields.clientIdInput,
+                "#c-sec": fields.clientSecretInput,
+                "#c-uri": fields.redirectUriInput,
+                "#c-auth": fields.authorizeBtn,
+                "#c-clr": fields.clearBtn,
+                "#c-st": fields.statusEl,
+            }[sel] || null),
+            querySelectorAll: () => [],
+        };
+        const origDocument = globalThis.document;
+        globalThis.document = { activeElement: null };
+        try {
+            const dispose = NotionOAuth.attachControls({
+                root: fakeRoot,
+                selectors: {
+                    clientIdInput: "#c-id",
+                    clientSecretInput: "#c-sec",
+                    redirectUriInput: "#c-uri",
+                    authorizeBtn: "#c-auth",
+                    clearBtn: "#c-clr",
+                    statusEl: "#c-st",
+                },
+            });
+            expect(typeof dispose).toBe("function");
+            await fields.clearBtn.fire("click", { isTrusted: false });
+            expect(clearSpy).not.toHaveBeenCalled();
+            await fields.clearBtn.fire("click", { isTrusted: true });
+            expect(clearSpy).toHaveBeenCalledTimes(1);
+            dispose();
+        } finally {
+            if (origDocument === undefined) delete globalThis.document;
+            else globalThis.document = origDocument;
+        }
+    });
+
+    it("S_CONFIRM RES-03: PageFileExporter.sanitizeStandaloneHtml 阻断斜杠分隔与引号内 > 绕过", () => {
+        const s1 = PageFileExporter.sanitizeStandaloneHtml('<img/onerror=alert(1) src=x>');
+        expect(s1).not.toMatch(/onerror/i);
+        expect(s1).not.toMatch(/src\s*=/i);
+
+        const s2 = PageFileExporter.sanitizeStandaloneHtml('<a/href="javascript:alert(1)">click</a><a/href="file:///etc/passwd">f</a>');
+        expect(s2).not.toMatch(/javascript:/i);
+        expect(s2).not.toMatch(/file:/i);
+        expect(s2).toContain("click");
+
+        const s3 = PageFileExporter.sanitizeStandaloneHtml('<img title=">" onerror="alert(1)" src="https://example.com/a.png">');
+        expect(s3).not.toMatch(/onerror/i);
+        expect(s3).toContain('src="https://example.com/a.png"');
+        expect(s3).toContain('title="&gt;"');
+
+        const s4 = PageFileExporter.sanitizeStandaloneHtml('<script/src="https://evil.com/x.js">alert(1)</script><p>Safe</p>');
+        expect(s4).not.toMatch(/script|alert/i);
+        expect(s4).toContain("<p>Safe</p>");
     });
 });

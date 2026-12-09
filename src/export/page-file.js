@@ -146,17 +146,21 @@ const PageFileExporter = {
 
     // —— 文件载荷 ——
 
-    // 独立 HTML 消毒：移除可执行标签/事件属性/危险协议（javascript:/vbscript:/非安全 data:），
+    // 独立 HTML 消毒：移除可执行标签/事件属性/危险协议（javascript:/vbscript:/file:/非安全 data:），
     // 同时保留普通文档标签（p/h1-h6/a/img/pre/code/ul/ol/table/blockquote 等），防本地存档 Stored XSS。
+    // S_CONFIRM (RES-03): 浏览器优先走 DOMParser 真实 HTML5 解析树白名单清洗；
+    // 纯 Node 回退走字符级状态机扫描，彻底阻断斜杠分隔(<img/onerror=...>)与属性值内含 `>`(<img title=">" onerror=...>) 绕过。
     sanitizeStandaloneHtml: (rawHtml = "") => {
-        let html = String(rawHtml || "");
+        const html = String(rawHtml || "");
         if (!html) return "";
-        // 移除 HTML 注释
-        html = html.replace(/<!--[\s\S]*?-->/g, "");
-        // 移除可执行或嵌入外部文档的成对标签及内部内容
-        html = html.replace(/<\s*(script|iframe|object|embed|style|form|template|noscript|applet|svg|math)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "");
-        // 移除未闭合或自闭合的危险标签
-        html = html.replace(/<\s*\/?\s*(script|iframe|object|embed|style|form|base|meta|link|template|noscript|applet|svg|math)\b[^>]*>/gi, "");
+
+        const BLOCKED_CONTAINER_TAGS = new Set([
+            "script", "iframe", "object", "embed", "style", "form",
+            "template", "noscript", "applet", "svg", "math",
+        ]);
+        const BLOCKED_VOID_TAGS = new Set(["base", "meta", "link"]);
+        const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "poster", "cite"]);
+        const BLOCKED_ATTRS = new Set(["srcdoc", "formaction", "style"]);
 
         const decodeEntities = (str) => String(str || "")
             .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16) || 0))
@@ -174,20 +178,181 @@ const PageFileExporter = {
             return false;
         };
 
-        // 净化剩余标签上的事件属性与 URL 属性
-        html = html.replace(/<([a-z][a-z0-9:-]*)(\s[^>]*)?>/gi, (fullTag, tagName, rawAttrs) => {
-            if (!rawAttrs) return fullTag;
-            let attrs = rawAttrs;
-            // 移除所有 on* 事件属性与 srcdoc/formaction
-            attrs = attrs.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction)\s*(?:=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/gi, "");
-            // 校验 href/src/xlink:href/action/poster 协议白名单
-            attrs = attrs.replace(/\s+(href|src|xlink:href|action|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi, (attrMatch, attrName, v1, v2, v3) => {
-                const val = v1 !== undefined ? v1 : (v2 !== undefined ? v2 : (v3 || ""));
-                return isSafeUrlAttrValue(val) ? attrMatch : "";
+        const isSafeSrcsetValue = (rawVal) => {
+            const parts = String(rawVal || "").split(",").map((p) => p.trim()).filter(Boolean);
+            if (parts.length === 0) return false;
+            return parts.every((part) => {
+                const candidateUrl = part.split(/\s+/)[0] || "";
+                return isSafeUrlAttrValue(candidateUrl);
             });
-            return `<${tagName}${attrs}>`;
-        });
-        return html;
+        };
+
+        // 1) 浏览器/扩展真实 DOM 环境：走 DOMParser 解析树白名单清洗
+        if (typeof DOMParser !== "undefined") {
+            try {
+                const doc = new DOMParser().parseFromString(html, "text/html");
+                if (doc?.body && typeof doc.body.querySelectorAll === "function"
+                    && typeof doc.body.innerHTML === "string"
+                    && typeof doc.body.removeAttribute === "function") {
+                    const blockedSelector = [...BLOCKED_CONTAINER_TAGS, ...BLOCKED_VOID_TAGS].join(",");
+                    doc.body.querySelectorAll(blockedSelector).forEach((node) => {
+                        if (typeof node.remove === "function") node.remove();
+                        else if (node.parentNode) node.parentNode.removeChild(node);
+                    });
+                    doc.body.querySelectorAll("*").forEach((el) => {
+                        const attrs = Array.from(el.attributes || []);
+                        for (const attr of attrs) {
+                            const name = String(attr.name || "").toLowerCase();
+                            if (name.startsWith("on") || BLOCKED_ATTRS.has(name)) {
+                                el.removeAttribute(attr.name);
+                            } else if (URL_ATTRS.has(name)) {
+                                if (!isSafeUrlAttrValue(attr.value)) el.removeAttribute(attr.name);
+                            } else if (name === "srcset") {
+                                if (!isSafeSrcsetValue(attr.value)) el.removeAttribute(attr.name);
+                            }
+                        }
+                    });
+                    return doc.body.innerHTML;
+                }
+            } catch (_) {
+                // 回退到字符级状态机消毒
+            }
+        }
+
+        // 2) 纯 JS O(N) 字符级 HTML5 标签/属性状态机消毒（支持引号内 `>` 与 `/` 属性分隔符）
+        const sanitizeAttrs = (rawAttrs) => {
+            const len = rawAttrs.length;
+            let pos = 0;
+            let out = "";
+            while (pos < len) {
+                // 跳过空白与 HTML5 允许的 `/` 分隔符
+                while (pos < len && (rawAttrs[pos] === "/" || /\s/.test(rawAttrs[pos]))) pos++;
+                if (pos >= len) break;
+                const nameStart = pos;
+                while (pos < len && !/[\s=/>"'`<]/.test(rawAttrs[pos])) pos++;
+                const attrName = rawAttrs.slice(nameStart, pos);
+                if (!attrName) {
+                    pos++;
+                    continue;
+                }
+                while (pos < len && /\s/.test(rawAttrs[pos])) pos++;
+                let hasValue = false;
+                let attrVal = "";
+                if (pos < len && rawAttrs[pos] === "=") {
+                    hasValue = true;
+                    pos++;
+                    while (pos < len && /\s/.test(rawAttrs[pos])) pos++;
+                    if (pos < len && (rawAttrs[pos] === '"' || rawAttrs[pos] === "'")) {
+                        const quote = rawAttrs[pos++];
+                        const valStart = pos;
+                        while (pos < len && rawAttrs[pos] !== quote) pos++;
+                        attrVal = rawAttrs.slice(valStart, pos);
+                        if (pos < len && rawAttrs[pos] === quote) pos++;
+                    } else {
+                        const valStart = pos;
+                        while (pos < len && !/[\s/>]/.test(rawAttrs[pos])) pos++;
+                        attrVal = rawAttrs.slice(valStart, pos);
+                    }
+                }
+                const lowerName = attrName.toLowerCase();
+                if (!/^[a-z][a-z0-9:_-]*$/.test(lowerName)) continue;
+                if (lowerName.startsWith("on") || BLOCKED_ATTRS.has(lowerName)) continue;
+                if (URL_ATTRS.has(lowerName)) {
+                    if (!hasValue || !isSafeUrlAttrValue(attrVal)) continue;
+                } else if (lowerName === "srcset") {
+                    if (!hasValue || !isSafeSrcsetValue(attrVal)) continue;
+                }
+                if (hasValue) {
+                    out += ` ${lowerName}="${Utils.escapeHtml(attrVal)}"`;
+                } else {
+                    out += ` ${lowerName}`;
+                }
+            }
+            return out;
+        };
+
+        const len = html.length;
+        let i = 0;
+        let result = "";
+        let skipUntilCloseTag = null;
+
+        while (i < len) {
+            const lt = html.indexOf("<", i);
+            if (lt === -1) {
+                if (!skipUntilCloseTag) result += html.slice(i);
+                break;
+            }
+            if (lt > i && !skipUntilCloseTag) {
+                result += html.slice(i, lt);
+            }
+            // HTML 注释 <!-- ... -->
+            if (html.startsWith("<!--", lt)) {
+                const commentEnd = html.indexOf("-->", lt + 4);
+                i = commentEnd === -1 ? len : commentEnd + 3;
+                continue;
+            }
+            let p = lt + 1;
+            const isClosing = p < len && html[p] === "/";
+            if (isClosing) p++;
+            while (p < len && /\s/.test(html[p])) p++;
+            const tagStart = p;
+            while (p < len && /[a-zA-Z0-9:-]/.test(html[p])) p++;
+            const tagName = html.slice(tagStart, p);
+            if (!tagName || !/^[a-zA-Z]/.test(tagName)) {
+                if (!skipUntilCloseTag) result += "&lt;";
+                i = lt + 1;
+                continue;
+            }
+            // 扫描直到真正的标签闭合 `>`（跳过单/双引号属性值内部的 `>`）
+            let quote = "";
+            let gt = -1;
+            for (let k = p; k < len; k++) {
+                const ch = html[k];
+                if (quote) {
+                    if (ch === quote) quote = "";
+                } else if (ch === '"' || ch === "'") {
+                    quote = ch;
+                } else if (ch === ">") {
+                    gt = k;
+                    break;
+                }
+            }
+            if (gt === -1) {
+                // 未闭合标签直接丢弃，防截断注入
+                i = len;
+                break;
+            }
+            const lowerTag = tagName.toLowerCase();
+            if (skipUntilCloseTag) {
+                if (isClosing && lowerTag === skipUntilCloseTag) {
+                    skipUntilCloseTag = null;
+                }
+                i = gt + 1;
+                continue;
+            }
+            const rawTail = html.slice(p, gt);
+            const trimmedTail = rawTail.trimEnd();
+            const isSelfClosing = !isClosing && trimmedTail.endsWith("/");
+            if (BLOCKED_CONTAINER_TAGS.has(lowerTag)) {
+                if (!isClosing && !isSelfClosing) {
+                    skipUntilCloseTag = lowerTag;
+                }
+                i = gt + 1;
+                continue;
+            }
+            if (BLOCKED_VOID_TAGS.has(lowerTag)) {
+                i = gt + 1;
+                continue;
+            }
+            if (isClosing) {
+                result += `</${lowerTag}>`;
+            } else {
+                const cleanAttrs = sanitizeAttrs(isSelfClosing ? trimmedTail.slice(0, -1) : rawTail);
+                result += `<${lowerTag}${cleanAttrs}${isSelfClosing ? " /" : ""}>`;
+            }
+            i = gt + 1;
+        }
+        return result;
     },
 
     // 独立 HTML：标题/链接头 + 消毒后正文 HTML + CSP 隔离（本地存档可直接安全打开）

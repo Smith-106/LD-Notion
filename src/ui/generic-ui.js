@@ -551,12 +551,14 @@ const GenericUI = {
         const panel = GenericUI.panel;
 
         // 关闭按钮
-        panel.querySelector("#gclip-close").addEventListener("click", () => {
+        panel.querySelector("#gclip-close").addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             GenericUI.togglePanel(false);
         });
 
-        // 导出类型切换
-        panel.querySelector("#gclip-export-type").addEventListener("change", () => {
+        // 导出类型切换（S_CONFIRM RES-02：防宿主页面伪造 change 事件枚举工作区缓存目标）
+        panel.querySelector("#gclip-export-type").addEventListener("change", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             const isPage = panel.querySelector("#gclip-export-type").value === "page";
             panel.querySelector("#gclip-target-label").textContent = isPage ? "父页面" : "数据库";
             // P4 收敛(c14): 手输目标 ID 属于旧类型 —— 不清空会把数据库 ID 当父页面 ID 保存
@@ -578,7 +580,8 @@ const GenericUI = {
         });
 
         // 手动输入开关
-        panel.querySelector("#gclip-toggle-manual-target").addEventListener("click", () => {
+        panel.querySelector("#gclip-toggle-manual-target").addEventListener("click", (e) => {
+            if (GenericUI._isUntrustedEvent(e)) return;
             const wrap = panel.querySelector("#gclip-manual-target-wrap");
             const visible = wrap.style.display !== "none";
             wrap.style.display = visible ? "none" : "block";

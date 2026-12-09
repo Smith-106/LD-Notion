@@ -517,8 +517,6 @@ function _base64ToUint8(b64) {
     return bytes;
 }
 
-const MAX_PROXY_REDIRECTS = 5;
-
 function isTrustedBookmarkSender(sender) {
     const rawUrl = sender && (sender.url || (sender.tab && sender.tab.url));
     if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -640,70 +638,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     const initialIsLocal = isLocalUrl(url);
-    const runFetchWithRedirects = async () => {
-        let currentUrl = url;
-        let currentMethod = reqMethod;
-        let currentHeaders = Object.assign({}, baseHeaders);
-        let currentBody = reqBody;
-        for (let hop = 0; hop <= MAX_PROXY_REDIRECTS; hop++) {
-            const fetchOptions = {
-                method: currentMethod,
-                headers: currentHeaders,
-                redirect: "manual",
-            };
-            if (currentBody !== undefined && currentMethod !== "GET" && currentMethod !== "HEAD") {
-                fetchOptions.body = currentBody;
-            }
-            if (timer) {
-                fetchOptions.signal = ctrl.signal;
-            }
-            const response = await fetch(currentUrl, fetchOptions);
-            if ([301, 302, 303, 307, 308].includes(response.status)) {
-                const locationHeader = response.headers && response.headers.get ? response.headers.get("location") : "";
-                if (!locationHeader) {
-                    return { response, finalUrl: response.url || currentUrl };
-                }
-                if (hop >= MAX_PROXY_REDIRECTS) {
-                    throw new Error("Too many redirects");
-                }
-                let nextUrl;
-                try {
-                    nextUrl = new URL(locationHeader, currentUrl).toString();
-                } catch (_) {
-                    throw new Error("Invalid redirect URL");
-                }
-                // 逐跳重校验白名单，且禁止公网请求重定向至本地环回地址
-                if (!isUrlAllowed(nextUrl) || (!initialIsLocal && isLocalUrl(nextUrl))) {
-                    throw new Error("Redirect domain not allowed: " + nextUrl);
-                }
-                try {
-                    if (new URL(nextUrl).origin !== new URL(currentUrl).origin) {
-                        for (const hKey of Object.keys(currentHeaders)) {
-                            const lower = hKey.toLowerCase();
-                            if (lower === "authorization" || lower === "cookie") {
-                                delete currentHeaders[hKey];
-                            }
-                        }
-                    }
-                } catch (_) {}
-                if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === "POST")) {
-                    currentMethod = "GET";
-                    currentBody = undefined;
-                }
-                currentUrl = nextUrl;
-                continue;
-            }
-            const finalUrl = response.url || currentUrl;
-            if (finalUrl && !isUrlAllowed(finalUrl)) {
-                throw new Error("Final response domain not allowed: " + finalUrl);
-            }
-            return { response, finalUrl };
-        }
-        throw new Error("Too many redirects");
+    const hasSensitiveHeaders = Object.keys(baseHeaders).some((k) => {
+        const lower = String(k || "").toLowerCase();
+        return lower === "authorization" || lower === "cookie";
+    });
+    const isReadOnlyMethod = reqMethod === "GET" || reqMethod === "HEAD";
+    // S_CONFIRM (RES-01): Chrome MV3 Service Worker 下 WHATWG Fetch 对 redirect:"manual"
+    // 恒返回 opaqueredirect(status=0/空头/空体)。改为：
+    // - 携带 Authorization/Cookie 或写操作请求统一使用 redirect:"error"（网络层硬拒跳转，杜绝凭据外泄与盲打内网）
+    // - 无凭据只读 GET/HEAD 使用 redirect:"follow" 兼容合法 CDN/站点跳转，并在读 body 前强校验 response.type 与 finalUrl
+    const fetchOptions = {
+        method: reqMethod,
+        headers: baseHeaders,
+        redirect: (!hasSensitiveHeaders && isReadOnlyMethod) ? "follow" : "error",
     };
+    if (reqBody !== undefined && !isReadOnlyMethod) {
+        fetchOptions.body = reqBody;
+    }
+    if (timer) {
+        fetchOptions.signal = ctrl.signal;
+    }
 
-    runFetchWithRedirects()
-        .then(async ({ response, finalUrl }) => {
+    fetch(url, fetchOptions)
+        .then(async (response) => {
+            if (!response || response.type === "opaqueredirect" || response.status === 0) {
+                throw new Error("Redirect response blocked (opaqueredirect)");
+            }
+            const finalUrl = response.url || url;
+            if (finalUrl && (!isUrlAllowed(finalUrl) || (!initialIsLocal && isLocalUrl(finalUrl)))) {
+                throw new Error("Redirect domain not allowed: " + finalUrl);
+            }
             // 提取 response headers
             const respHeaders = [];
             if (response.headers && typeof response.headers.forEach === "function") {
