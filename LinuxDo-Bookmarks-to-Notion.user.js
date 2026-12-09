@@ -23395,7 +23395,7 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
       var { BookmarkBridge: BookmarkBridge2 } = require_bridge();
       var { StyleManager: StyleManager2 } = require_style_manager();
       var { AIAssistant: AIAssistant2, AIService: AIService2, ChatState: ChatState2 } = require_ai();
-      var { AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 } = require_ai_chat_ui();
+      var { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI: AIWelcomeUI2, ChatUI: ChatUI2 } = require_ai_chat_ui();
       var { DesignSystem: DesignSystem2 } = require_design_system();
       var { PanelResize: PanelResize2 } = require_panel_resize();
       var NotionSiteUI2 = {
@@ -23833,12 +23833,14 @@ ${intentResult.explanation ? `\u6211\u7684\u7406\u89E3\uFF1A${intentResult.expla
         // 绑定事件
         bindEvents: () => {
           const panel = NotionSiteUI2.panel;
-          panel.querySelectorAll(".ldb-chat-chip").forEach((chip) => {
-            chip.onclick = () => {
-              const cmd = chip.getAttribute("data-cmd");
+          panel.querySelectorAll(".ldb-chat-chip").forEach((chip, index) => {
+            var _a;
+            const staticCmd = ((_a = AI_WELCOME_ENTRY_POINTS.chips[index]) == null ? void 0 : _a.command) || "";
+            chip.onclick = (e) => {
+              if (e && e.isTrusted === false) return;
               const input = panel.querySelector("#ldb-chat-input");
-              if (input && cmd) {
-                input.value = cmd;
+              if (input && staticCmd) {
+                input.value = staticCmd;
                 ChatUI2.sendMessage();
               }
             };
@@ -28456,6 +28458,7 @@ ${AIService2.isolateContent(JSON.stringify({
           const savedAt = Date.now();
           const createdPages = [];
           const failedCandidates = [];
+          let authAborted = null;
           const aiSettings = getAISettings();
           let database = null;
           let titlePropertyName = null;
@@ -28527,13 +28530,17 @@ ${AIService2.isolateContent(JSON.stringify({
                 title: candidateTitle,
                 error: (error == null ? void 0 : error.message) || String(error)
               });
+              if (error && error.isAuthTerminal) {
+                authAborted = error;
+                break;
+              }
             }
           }
           if (createdPages.length === 0) {
             throw new Error(((_e = failedCandidates[0]) == null ? void 0 : _e.error) || "\u4FDD\u5B58\u7EDF\u4E00\u5019\u9009\u5931\u8D25\u3002");
           }
           const targetLabel = exportState.targetType === CONFIG2.EXPORT_TARGET_TYPES.PAGE ? "\u7236\u9875\u9762" : "\u6570\u636E\u5E93";
-          const statusMessage = failedCandidates.length > 0 ? `\u7EDF\u4E00\u5019\u9009\u5DF2\u90E8\u5206\u4FDD\u5B58\u5230 Notion\uFF08${targetLabel}\uFF09\uFF1A\u6210\u529F ${createdPages.length} \u6761\uFF0C\u5931\u8D25 ${failedCandidates.length} \u6761\u3002` : `\u7EDF\u4E00\u5019\u9009\u5DF2\u4FDD\u5B58\u5230 Notion\uFF08${targetLabel}\uFF09\uFF1A\u5171 ${createdPages.length} \u6761\u3002`;
+          const statusMessage = failedCandidates.length > 0 ? `\u7EDF\u4E00\u5019\u9009\u5DF2\u90E8\u5206\u4FDD\u5B58\u5230 Notion\uFF08${targetLabel}\uFF09\uFF1A\u6210\u529F ${createdPages.length} \u6761\uFF0C\u5931\u8D25 ${failedCandidates.length} \u6761${authAborted ? "\uFF08\u9274\u6743\u5931\u6548\u63D0\u524D\u4E2D\u6B62\uFF09" : ""}\u3002` : `\u7EDF\u4E00\u5019\u9009\u5DF2\u4FDD\u5B58\u5230 Notion\uFF08${targetLabel}\uFF09\uFF1A\u5171 ${createdPages.length} \u6761\u3002`;
           const tone = failedCandidates.length > 0 ? "error" : "success";
           UI2().setWorkspaceVisualStatus(statusMessage, tone);
           UI2().showStatus(statusMessage, tone);
@@ -28545,7 +28552,8 @@ ${AIService2.isolateContent(JSON.stringify({
             targetType: exportState.targetType,
             pageIds: createdPages.map((page) => page.id),
             pages: createdPages,
-            failures: failedCandidates
+            failures: failedCandidates,
+            ...authAborted ? { authAborted: authAborted.message || String(authAborted) } : {}
           };
         },
         generateWorkspaceInsight: async () => {
