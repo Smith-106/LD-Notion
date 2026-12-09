@@ -247,12 +247,13 @@ describe("P4 收敛(c15/c16/c17): 销毁中止 / 面板复用 / 原型键 / base
     const { Utils } = require("../src/utils");
 
     it("MainUI 保存候选循环用预先捕获的 signal(destroy 置 null 后仍可中止)", () => {
-        // M3 波次7: saveWorkspaceConnectionCandidatesToNotion 迁 workspace-insight.js,
-        // signal 捕获/中止检查随实现迁移(accessor 形式 UI()._abortController)
-        const src = fs.readFileSync("src/ui/workspace-insight.js", "utf8");
-        expect(src).toContain("const abortSignal = UI()._abortController?.signal;");
-        expect(src).toContain("if (abortSignal?.aborted) break;");
-        expect(src).not.toContain("if (UI._abortController?.signal?.aborted) break;");
+        // M3 波次7 -> odyssey-arch HS-01: signal 捕获留在 workspace-insight.js 薄壳，
+        // 循环中止检查位于 src/workspace/publisher.js 领域发布管线
+        const wi = fs.readFileSync("src/ui/workspace-insight.js", "utf8");
+        const pub = fs.readFileSync("src/workspace/publisher.js", "utf8");
+        expect(wi).toContain("const abortSignal = UI()._abortController?.signal;");
+        expect(pub).toContain("if (abortSignal?.aborted) break;");
+        expect(wi).not.toContain("if (UI._abortController?.signal?.aborted) break;");
     });
 
     it("NotionSiteUI destroy 后排队 idle 回调不得重建面板", () => {

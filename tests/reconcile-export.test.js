@@ -14,6 +14,8 @@ global.GM_addValueChangeListener = () => 0;
 const { SyncSerializer } = require("../src/sync/SyncSerializer");
 const { SyncEngine } = require("../src/sync/SyncEngine");
 const { DedupStore } = require("../src/storage/DedupStore");
+const { reconcileWorkspaceExports } = require("../src/workspace");
+const { createInMemoryLedgerPort } = require("./helpers/workspace-memory-ports");
 
 const D90 = 90 * 24 * 60 * 60 * 1000;
 const NOW = 1750000000000;
@@ -67,97 +69,88 @@ describe("R-SYNC-01: 同步投影过期裁剪(F-2/F-3)", () => {
     });
 });
 
-describe("R-REC-01: 对账回填索引构建语义(F-1 死代码回归护栏)", () => {
-    // reconcile 的 URL 索引构建规则(纯函数化验证, 不依赖 UI DOM):
-    // GitHub 项 → raw.html_url; LinuxDo 项 → https://linux.do/t/{topic_id}(与导出写入"链接"属性同法)
-    const buildIndex = (bookmarks, normalize) => {
-        const m = new Map();
-        bookmarks.forEach((b) => {
-            let rawUrl = "";
-            if (b?.source === "github") rawUrl = b?.raw?.html_url;
-            else {
-                const topicId = String(b?.topic_id || b?.bookmarkable_id || "");
-                if (topicId) rawUrl = `https://linux.do/t/${topicId}`;
-            }
-            const url = normalize(rawUrl || "");
-            if (url && !m.has(url)) m.set(url, b);
-        });
-        return m;
-    };
-    // 与 workspace-visual.js normalizeWorkspaceInsightUrl 同构的最小实现(含 Discourse slug 归一)
-    const normalize = (raw) => {
-        const s = String(raw || "").trim();
-        if (!s) return "";
-        try {
-            const u = new URL(s);
-            let pathname = u.pathname.replace(/\/+$/, "") || "/";
-            const host = u.host.toLowerCase();
-            if (host === "linux.do" || host.endsWith(".linux.do")) {
-                const m = pathname.match(/^\/t\/(?:[^/]+\/)?(\d+)(?:\/\d+)?$/i);
-                if (m) pathname = `/t/${m[1]}`;
-            }
-            return `${u.protocol.toLowerCase()}//${host}${pathname}${u.search}`;
-        } catch {
-            return s.toLowerCase().replace(/#.*$/, "").replace(/\/+$/, "");
-        }
-    };
-
-    it("Discourse 原始 bookmark(无 url 字段, 仅 bookmarkable_url 含 slug)按 topic_id 构造规范 URL 命中导出写入的链接属性", () => {
-        // Discourse user_bookmark_base_serializer 实际形状: 有 bookmarkable_url(含 slug), 无 url
+describe("R-REC-01: 对账回填真实接口契约(直调 src/workspace reconcileWorkspaceExports)", () => {
+    it("Discourse 原始 bookmark(无 url 字段, 仅 bookmarkable_url 含 slug)按 topic_id 命中 Notion 裸链接并写回账本", () => {
+        const ledger = createInMemoryLedgerPort({ strictMode: true });
         const discourseBookmark = {
             topic_id: 12345,
             bookmarkable_id: 12345,
             bookmarkable_url: "https://linux.do/t/some-slug-topic/12345",
             name: "示例帖子",
         };
-        // 导出时写入 Notion"链接"属性的 URL(LinuxDoAPI.fetchAllPosts 构造, 无 slug)
-        const notionRecordUrl = "https://linux.do/t/12345";
-        const idx = buildIndex([discourseBookmark], normalize);
-        expect(idx.get(normalize(notionRecordUrl))).toBeTruthy();
-        expect(idx.size).toBe(1);
-        // 死代码回归断言: 旧实现读 bookmark.url 恒 undefined → 索引为空
+        const result = reconcileWorkspaceExports(
+            [{ sourceUrl: "https://linux.do/t/12345" }],
+            [discourseBookmark],
+            { ports: { ledger } }
+        );
         expect(discourseBookmark.url).toBeUndefined();
+        expect(result.matched).toBe(1);
+        expect(result.indexedCount).toBe(1);
+        expect(result.matchedTopicIds).toEqual(["12345"]);
+        expect(ledger._exportedTopics.has("12345")).toBe(true);
+        expect(ledger._batchEvents).toEqual(["begin:linuxdo", "end:linuxdo"]);
+        expect(ledger._getOpenBatches()).toBe(0);
     });
 
-    it("Notion「链接」带 Discourse slug 时仍与本地 /t/{id} 索引命中", () => {
-        const discourseBookmark = {
-            topic_id: 99901,
-            bookmarkable_id: 99901,
-            name: "slug 对账",
-        };
-        const idx = buildIndex([discourseBookmark], normalize);
-        // Notion 侧可能存带 slug / 楼层号的链接; 归一后应命中本地裸 id 键
-        expect(idx.get(normalize("https://linux.do/t/fancy-slug/99901"))).toBeTruthy();
-        expect(idx.get(normalize("https://linux.do/t/fancy-slug/99901/3"))).toBeTruthy();
-        expect(idx.get(normalize("https://linux.do/t/99901"))).toBeTruthy();
+    it("Notion「链接」带 Discourse slug / 楼层号 / 尾部斜杠时均归一至 /t/{id} 命中本地书签", () => {
+        const ledger = createInMemoryLedgerPort({ strictMode: true });
+        const bookmarks = [
+            { topic_id: 99901, bookmarkable_id: 99901, name: "slug 对账" },
+            { topic_id: 99902, name: "楼层对账" },
+            { topic_id: 99903, name: "斜杠对账" },
+        ];
+        const result = reconcileWorkspaceExports(
+            [
+                { sourceUrl: "https://linux.do/t/fancy-slug/99901" },
+                { sourceUrl: "https://linux.do/t/fancy-slug/99902/3" },
+                { sourceUrl: "https://linux.do/t/99903/" },
+            ],
+            bookmarks,
+            { ports: { ledger } }
+        );
+        expect(result.matched).toBe(3);
+        expect(result.matchedTopicIds).toEqual(["99901", "99902", "99903"]);
+        expect(ledger._exportedTopics.has("99901")).toBe(true);
+        expect(ledger._exportedTopics.has("99902")).toBe(true);
+        expect(ledger._exportedTopics.has("99903")).toBe(true);
     });
 
-    it("GitHub 项: raw.html_url 与导出写入同串命中", () => {
-        const gh = { source: "github", sourceType: "stars", itemKey: "user/repo", raw: { html_url: "https://github.com/user/repo" } };
-        const idx = buildIndex([gh], normalize);
-        expect(idx.get(normalize("https://github.com/user/repo"))).toBeTruthy();
+    it("无 topic_id 的异常项不进索引且不打开多余批处理", () => {
+        const ledger = createInMemoryLedgerPort({ strictMode: true });
+        const result = reconcileWorkspaceExports(
+            [{ sourceUrl: "https://linux.do/t/777" }],
+            [{ topic_id: null, bookmarkable_id: null, title: "x" }],
+            { ports: { ledger } }
+        );
+        expect(result.indexedCount).toBe(0);
+        expect(result.matched).toBe(0);
+        expect(ledger._batchEvents).toEqual([]);
     });
 
-    it("无 topic_id 的 LinuxDo 项不进索引(空串兜底)", () => {
-        const broken = { topic_id: null, bookmarkable_id: null, title: "x" };
-        const idx = buildIndex([broken], normalize);
-        expect(idx.size).toBe(0);
+    it("allow_duplicates 非严格去重模式不回写账本也不打开 batch", () => {
+        const ledger = createInMemoryLedgerPort({ strictMode: false });
+        const result = reconcileWorkspaceExports(
+            [{ sourceUrl: "https://linux.do/t/slug-name/777" }],
+            [{ topic_id: 777, bookmarkable_url: "https://linux.do/t/slug-name/777" }],
+            { ports: { ledger } }
+        );
+        expect(result.strictMode).toBe(false);
+        expect(result.matched).toBe(0);
+        expect(ledger._exportedTopics.size).toBe(0);
+        expect(ledger._batchEvents).toEqual([]);
     });
 
-    it("尾部斜杠归一化: /t/12345/ 与 /t/12345 命中同一索引键", () => {
-        const b = { topic_id: 999 };
-        const idx = buildIndex([b], normalize);
-        expect(idx.get(normalize("https://linux.do/t/999/"))).toBeTruthy();
-    });
-
-    it("含 slug 的 bookmarkable_url 与规范 URL 归一为同一索引键", () => {
-        const b = { topic_id: 777, bookmarkable_url: "https://linux.do/t/slug-name/777" };
-        const idx = buildIndex([b], normalize);
-        // 索引按 topic_id 构造裸 /t/id; slug 变体经 normalize 后命中同一键(对账 Notion 带 slug 链接)
-        expect(normalize("https://linux.do/t/slug-name/777")).toBe(normalize("https://linux.do/t/777"));
-        expect(idx.has(normalize("https://linux.do/t/slug-name/777"))).toBe(true);
-        expect(idx.has(normalize("https://linux.do/t/777"))).toBe(true);
-        expect(idx.size).toBe(1);
+    it("严格模式零命中也必须成对关闭 batch 并失效缓存(真实生产路径验证 R-REC-03)", () => {
+        const ledger = createInMemoryLedgerPort({ strictMode: true });
+        const result = reconcileWorkspaceExports(
+            [{ sourceUrl: "https://linux.do/t/unmatched/88888" }],
+            [{ topic_id: 777 }],
+            { ports: { ledger } }
+        );
+        expect(result.matched).toBe(0);
+        expect(ledger._batchEvents).toEqual(["begin:linuxdo", "end:linuxdo"]);
+        expect(ledger._getOpenBatches()).toBe(0);
+        expect(ledger._getCacheInvalidations()).toBe(1);
     });
 });
 

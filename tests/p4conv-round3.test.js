@@ -109,11 +109,12 @@ describe("P4 收敛(c15): MainUI 长任务与防抖定时器", () => {
         expect(src).toMatch(/clearTimeout\(UI\._oplogDebounceTimer\)/);
         // P4 收敛(c15): destroy 会 abort 后置 _abortController = null —— 循环必须用预先捕获的 signal,
         // 否则中止检查恒失效(销毁后仍继续 AI 调用 + Notion 写入)
-        // M3 波次7: 该长任务循环(saveWorkspaceConnectionCandidatesToNotion)迁 workspace-insight.js,
-        // signal 捕获/中止检查随实现迁移,accessor 形式 UI()._abortController
+        // M3 波次7 -> odyssey-arch HS-01: signal 捕获留在 workspace-insight.js 薄壳，
+        // 循环中止检查迁入 src/workspace/publisher.js 领域发布管线
         const wi = fs.readFileSync("src/ui/workspace-insight.js", "utf8");
+        const pub = fs.readFileSync("src/workspace/publisher.js", "utf8");
         expect(wi).toMatch(/const abortSignal = UI\(\)\._abortController\?\.signal;/);
-        expect(wi).toMatch(/if \(abortSignal\?\.aborted\) break;/);
+        expect(pub).toMatch(/if \(abortSignal\?\.aborted\) break;/);
         expect(wi).not.toMatch(/if \(UI\(\)\._abortController\?\.signal\?\.aborted\) break;/);
     });
 
