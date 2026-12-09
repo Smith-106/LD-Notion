@@ -97,7 +97,9 @@ const PanelResize = {
         const initialWidth = element.offsetWidth;
         const initialHeight = element.offsetHeight;
         const initialMaxHeight = maxViewportHeight();
-        const frag = typeof document.createDocumentFragment === "function" ? document.createDocumentFragment() : null;
+        const frag = (element.nodeType === 1 && typeof document.createDocumentFragment === "function")
+            ? document.createDocumentFragment()
+            : null;
 
         edges.forEach(edge => {
             const handle = document.createElement("div");

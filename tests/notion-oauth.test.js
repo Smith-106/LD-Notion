@@ -2242,7 +2242,8 @@ function createWorkspaceVisualizationFixture(harness) {
         });
 
         assert.deepStrictEqual(capturedArgs, ['db_analyze', null, null, null, 'manual_api_key', 7]);
-        assert.ok(prompts[0].includes('分析要求：分析趋势'));
+        assert.ok(prompts[0].includes('分析要求：'));
+        assert.ok(prompts[0].includes('<user_content>\n分析趋势\n</user_content>'));
         assert.ok(prompts[0].includes('content:page_analyze_1'));
         assert.ok(String(result).includes('共分析 2 个页面'));
     });

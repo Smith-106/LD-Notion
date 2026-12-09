@@ -158,6 +158,7 @@ describe("odyssey-improve Medium Performance fixes (IMP-M10..M14)", () => {
                     addEventListener: () => {},
                 };
                 const targetEl = {
+                    nodeType: 1,
                     style: {},
                     get offsetWidth() { widthReads++; return 360; },
                     get offsetHeight() { heightReads++; return 480; },
