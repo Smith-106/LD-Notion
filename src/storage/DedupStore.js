@@ -82,8 +82,11 @@ const DedupStore = {
      * @param {string} sourceType
      */
     beginBatch(sourceType) {
-        // v3.14.6 (CC-06): 幂等 —— 槽已存在则复用(同源并发 batch 后开者不再覆盖先开者内存累积)
-        if (this._batchCaches[sourceType]) return;
+        // v3.14.6 (CC-06) & IMP-H06: 嵌套引用计数 —— 槽已存在则递增 depth 复用，避免内层 endBatch 过早拆掉外层批量缓存
+        if (this._batchCaches[sourceType]) {
+            this._batchCaches[sourceType].depth = (this._batchCaches[sourceType].depth || 1) + 1;
+            return;
+        }
         // dirtyKeys: 本 batch 内 markSeen 触及的键(仅这些参与 rebase 写回, 防陈旧快照复活他处已删键)
         // deleted: 本 batch 内 unmarkSeen 墓碑(键 → 删除时刻; endBatch 仅在盘上值不新于墓碑时删除,
         // 防 rebase 并集复活, 也防覆盖他 tab 在墓碑之后的重新标记)
@@ -94,6 +97,7 @@ const DedupStore = {
             dirtyKeys: new Set(),
             deleted: new Map(),
             wiped: false,
+            depth: 1,
         };
     },
 
@@ -146,15 +150,30 @@ const DedupStore = {
      * @param {string} [sourceType] 指定源; 省略时 flush 全部缓存
      */
     endBatch(sourceType) {
-        this.flushBatch(sourceType);
         if (sourceType) {
-            delete this._batchCaches[sourceType];
-        } else {
-            this._batchCaches = Object.create(null);
+            const cache = this._batchCaches[sourceType];
+            if (!cache) return;
+            const nextDepth = (cache.depth || 1) - 1;
+            if (nextDepth > 0) {
+                cache.depth = nextDepth;
+                return;
+            }
+            try {
+                this.flushBatch(sourceType);
+            } finally {
+                delete this._batchCaches[sourceType];
+                // P4 收敛(c10): 同 tab 落盘不触发 GM 值变更事件 —— Storage._exportedTopicsCache
+                // 会继续指向已脱离的 batch 快照(缺其他 tab 在本批期间写入的键)。专用事件通知清缓存
+                emit("storage:batch-committed", { sourceType });
+            }
+            return;
         }
-        // P4 收敛(c10): 同 tab 落盘不触发 GM 值变更事件 —— Storage._exportedTopicsCache
-        // 会继续指向已脱离的 batch 快照(缺其他 tab 在本批期间写入的键)。专用事件通知清缓存
-        emit("storage:batch-committed", { sourceType: sourceType || "*" });
+        try {
+            this.flushBatch();
+        } finally {
+            this._batchCaches = Object.create(null);
+            emit("storage:batch-committed", { sourceType: "*" });
+        }
     },
 
     _batchGet(sourceType) {

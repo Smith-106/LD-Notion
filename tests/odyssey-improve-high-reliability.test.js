@@ -104,4 +104,37 @@ describe("odyssey-improve High Reliability fixes", () => {
             expect(releaseSpy).toHaveBeenCalledTimes(1);
         });
     });
+
+    describe("IMP-H06: DedupStore nested batch refcounting and try/finally cleanup", () => {
+        it("keeps outer batch active across nested beginBatch/endBatch and cleans cache if flush throws", () => {
+            const { DedupStore } = require("../src/storage/DedupStore");
+            const src = "linuxdo";
+            DedupStore.endBatch();
+
+            const saveSpy = vi.spyOn(DedupStore, "_saveSet");
+            DedupStore.beginBatch(src);
+            DedupStore.markSeen(src, "outer-1");
+            DedupStore.beginBatch(src);
+            DedupStore.markSeen(src, "inner-1");
+            DedupStore.endBatch(src);
+
+            // 内层结束不应过早拆除批缓存或触发刷盘
+            expect(DedupStore._batchGet(src)).toBeTruthy();
+            expect(saveSpy).not.toHaveBeenCalled();
+
+            // 外层结束触发单次落盘并清理槽
+            DedupStore.endBatch(src);
+            expect(DedupStore._batchGet(src)).toBeNull();
+            expect(saveSpy).toHaveBeenCalledTimes(1);
+
+            // 若 flushBatch 抛错，finally 仍必须清理残留批缓存
+            DedupStore.beginBatch(src);
+            DedupStore.markSeen(src, "err-1");
+            vi.spyOn(DedupStore, "flushBatch").mockImplementationOnce(() => {
+                throw new Error("quota exceeded");
+            });
+            expect(() => DedupStore.endBatch(src)).toThrow("quota exceeded");
+            expect(DedupStore._batchGet(src)).toBeNull();
+        });
+    });
 });
