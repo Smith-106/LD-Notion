@@ -10,6 +10,7 @@ const { Utils } = require("../utils");
 const { Storage } = require("../storage");
 const { ConfirmationDialog } = require("../security");
 const { on } = require("../coordination/event-bus");
+const { Icons } = require("./icons");
 
 // lazy accessor —— 回边模块运行时获取(此时 ai/index 已加载完毕)。
 let _ai = null; const AI = () => (_ai || (_ai = require("../ai")));
@@ -19,27 +20,27 @@ const AIClassifier = () => AI().AIClassifier;
 
 const AI_WELCOME_ENTRY_POINTS = Object.freeze({
     subtitle: "稳定支持：数据库 / 页面检索、跨源搜索、批量分类、书签导入、页面摘要；更多能力看「帮助」",
-    inputPlaceholder: "输入指令，如「列出所有数据库」或「导入浏览器书签」...",
+    inputPlaceholder: "输入指令，如「列出数据库」「导入书签」…",
     chips: Object.freeze([
-        { command: "帮助", label: "💡 帮助" },
-        { command: "列出所有数据库", label: "🗂️ 数据库" },
-        { command: "在工作区搜索所有页面", label: "📄 页面" },
-        { command: "跨源搜索最近收藏的帖子", label: "🔍 跨源搜索" },
-        { command: "自动分类所有未分类的帖子", label: "🏷️ 分类" },
-        { command: "导入浏览器书签", label: "📖 书签" }
+        { command: "帮助", label: "帮助", icon: "helpCircle" },
+        { command: "列出所有数据库", label: "数据库", icon: "database" },
+        { command: "在工作区搜索所有页面", label: "页面", icon: "fileText" },
+        { command: "跨源搜索最近收藏的帖子", label: "跨源搜索", icon: "search" },
+        { command: "自动分类所有未分类的帖子", label: "分类", icon: "tag" },
+        { command: "导入浏览器书签", label: "书签", icon: "bookmark" },
     ]),
 });
 
 const AIWelcomeUI = {
     render: (personaName) => {
         const chips = AI_WELCOME_ENTRY_POINTS.chips
-            .map((chip) => `<button class="ldb-chat-chip" data-cmd="${Utils.escapeHtml(chip.command)}">${Utils.escapeHtml(chip.label)}</button>`)
+            .map((chip) => `<button class="ldb-chat-chip" data-cmd="${Utils.escapeHtml(chip.command)}">${Icons.svg(chip.icon || "sparkles", 12)}<span>${Utils.escapeHtml(chip.label)}</span></button>`)
             .join("");
         return `
             <div class="ldb-chat-welcome">
-                <div class="ldb-chat-welcome-icon">🤖</div>
+                <div class="ldb-chat-welcome-icon">${Icons.svg("sparkles", 20)}</div>
+                <div class="ldb-chat-welcome-title">你好！我是 ${Utils.escapeHtml(personaName)}</div>
                 <div class="ldb-chat-welcome-text">
-                    你好！我是 ${Utils.escapeHtml(personaName)}<br>
                     <small>${Utils.escapeHtml(AI_WELCOME_ENTRY_POINTS.subtitle)}</small>
                 </div>
                 <div class="ldb-chat-chips">
@@ -75,14 +76,24 @@ const ChatUI = {
         return div.innerHTML;
     },
 
-    // 安全的 Markdown 渲染（先转义再处理 Markdown）
+    // 安全的 Markdown 渲染（先全量 HTML 转义，再将有限安全语法转为无属性/固定类名标签）
     safeMarkdown: (text) => {
-        // 先转义 HTML 特殊字符
-        let escaped = Utils.escapeHtml(text);
-        // 再处理安全的 Markdown 格式
-        return escaped
-            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-            .replace(/\n/g, '<br>');
+        const escaped = Utils.escapeHtml(String(text ?? ""));
+        const slots = [];
+        const stash = (html) => {
+            const idx = slots.length;
+            slots.push(html);
+            return `\u0000LDBSLOT${idx}\u0000`;
+        };
+        let rendered = escaped.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_m, code) => {
+            const trimmed = String(code || "").replace(/^\n+|\n+$/g, "");
+            return stash(`<pre class="ldb-chat-codeblock"><code>${trimmed}</code></pre>`);
+        });
+        rendered = rendered.replace(/`([^`\n]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
+        rendered = rendered
+            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+            .replace(/\n/g, "<br>");
+        return rendered.replace(/\u0000LDBSLOT(\d+)\u0000/g, (_m, i) => slots[Number(i)] || "");
     },
 
     // 增量更新最后一个气泡 DOM（PERF-006）。

@@ -14,6 +14,7 @@ const { buildConfiguredTargetWarning } = require("../../auth/target-discovery");
 const { ConfirmationDialog } = require("../../security");
 const { UICommandService } = require("../../coordination/UICommandService");
 const { ChatUI } = require("../ai-chat-ui");
+const { Icons } = require("../icons");
 const { AIService } = require("../../ai/ai-service");
 
 const bindAISection = (ctx) => {
@@ -127,7 +128,7 @@ const bindAISection = (ctx) => {
             }
 
             refreshBtn.disabled = true;
-            refreshBtn.innerHTML = "⏳";
+            refreshBtn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 14)}</span>`;
 
             try {
                 const { workspaceData } = await UICommandService.execute("refresh_workspace_targets", {
@@ -151,7 +152,7 @@ const bindAISection = (ctx) => {
                 UI.showStatus(`获取数据库列表失败: ${error.message}`, "error");
             } finally {
                 refreshBtn.disabled = false;
-                refreshBtn.innerHTML = "🔄";
+                refreshBtn.innerHTML = Icons.svg("refresh", 14);
             }
         };
 
@@ -170,7 +171,7 @@ const bindAISection = (ctx) => {
             }
 
             fetchBtn.disabled = true;
-            fetchBtn.innerHTML = "⏳ 获取中...";
+            fetchBtn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>获取中...`;
             modelTip.textContent = "";
 
             try {
@@ -189,7 +190,7 @@ const bindAISection = (ctx) => {
                 UI.showStatus(`获取模型失败: ${error.message}`, "error");
             } finally {
                 fetchBtn.disabled = false;
-                fetchBtn.innerHTML = "🔄 获取";
+                fetchBtn.innerHTML = `${Icons.svg("refresh", 13)}获取`;
             }
         };
 
@@ -213,7 +214,7 @@ const bindAISection = (ctx) => {
             }
 
             btn.disabled = true;
-            btn.innerHTML = '<span class="ldb-spin">🔄</span> 测试中...';
+            btn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>测试中...`;
 
             try {
                 const response = await AIService.request(

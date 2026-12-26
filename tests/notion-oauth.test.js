@@ -358,14 +358,14 @@ function assertStructuredToolResult(output, options = {}) {
 
 // v3.17: GitHub 收藏源已移除, 欢迎语与生产(src/ui/ai-chat-ui.js)同口径去 GitHub。
 const STABLE_WELCOME_SUBTITLE = '稳定支持：数据库 / 页面检索、跨源搜索、批量分类、书签导入、页面摘要；更多能力看「帮助」';
-const STABLE_WELCOME_PLACEHOLDER = '输入指令，如「列出所有数据库」或「导入浏览器书签」...';
+const STABLE_WELCOME_PLACEHOLDER = '输入指令，如「列出数据库」「导入书签」…';
 const STABLE_WELCOME_CHIPS = [
-    { command: '帮助', label: '💡 帮助' },
-    { command: '列出所有数据库', label: '🗂️ 数据库' },
-    { command: '在工作区搜索所有页面', label: '📄 页面' },
-    { command: '跨源搜索最近收藏的帖子', label: '🔍 跨源搜索' },
-    { command: '自动分类所有未分类的帖子', label: '🏷️ 分类' },
-    { command: '导入浏览器书签', label: '📖 书签' }
+    { command: '帮助', label: '帮助' },
+    { command: '列出所有数据库', label: '数据库' },
+    { command: '在工作区搜索所有页面', label: '页面' },
+    { command: '跨源搜索最近收藏的帖子', label: '跨源搜索' },
+    { command: '自动分类所有未分类的帖子', label: '分类' },
+    { command: '导入浏览器书签', label: '书签' }
 ];
 
 function assertStableWelcomeMarkup(markup, { includesPlaceholder = false } = {}) {

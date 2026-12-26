@@ -184,7 +184,7 @@ const WorkspaceInsight = {
                 (pair) => pair[1]
             );
             return `
-                <div class="ldb-view-card">
+                <div class="ldb-view-card full">
                     <div class="ldb-view-card-title">${Utils.escapeHtml(row.label)}</div>
                     <div class="ldb-view-metric-value">${Utils.escapeHtml(row.outcomeLabel)}</div>
                     <div class="ldb-view-metric-meta">${Utils.escapeHtml(row.scheduleLabel)}</div>
@@ -209,7 +209,7 @@ const WorkspaceInsight = {
                     <div class="ldb-view-metric-value">${Utils.escapeHtml(model.latestSuccessSource)}</div>
                     <div class="ldb-view-metric-meta">${Utils.escapeHtml(model.latestSuccessLabel)}</div>
                 </div>
-                <div class="ldb-view-card">
+                <div class="ldb-view-card full">
                     <div class="ldb-view-card-title">运行中 / 需关注</div>
                     <div class="ldb-view-metric-value">${model.runningCount} / ${model.issueCount}</div>
                     <div class="ldb-view-metric-meta">运行中来源 / 部分成功或失败来源</div>

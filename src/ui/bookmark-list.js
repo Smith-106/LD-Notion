@@ -4,6 +4,7 @@ const { CONFIG } = require("../config");
 const { Utils } = require("../utils");
 const { Storage, DedupStore } = require("../storage");
 const { ChatUI } = require("./ai-chat-ui");
+const { Icons } = require("./icons");
 
 // 因这些函数内部引用了 UI 自身方法与状态（如 UI.refs、UI.selectedBookmarks、
 // UI.renderBookmarkList 等），需在运行时获取 UI 引用。采用惰性 require 模式避免循环依赖。
@@ -444,8 +445,8 @@ const BookmarkList = {
             // v3.17: GitHub 收藏源已移除,空状态恒为浏览器书签导入路径。
             list.innerHTML = `
                 <div style="padding: var(--ldb-ui-spacing-xl); text-align: center; color: var(--ldb-ui-muted);">
-                    <p>暂无收藏</p>
-                    <button id="ldb-import-bookmarks-btn" class="ldb-btn ldb-btn-primary" style="margin-top: var(--ldb-ui-spacing-lg);">📥 导入浏览器书签</button>
+                    <p style="margin: 0;">暂无收藏</p>
+                    <button id="ldb-import-bookmarks-btn" class="ldb-btn ldb-btn-primary ldb-btn-small" style="margin-top: var(--ldb-ui-spacing-lg);">${Icons.svg("download", 13)}导入浏览器书签</button>
                 </div>
             `;
             // Bind import button event

@@ -19,6 +19,7 @@ const { UI_CSS } = require("./styles");
 const { UIEvents } = require("./events");
 const { renderPanel } = require("./panel-template");
 const { buildReportHtml, renderOnboardingChecklist } = require("./report-onboarding");
+const { Icons } = require("./icons");
 const { DedupStore } = require("../storage/DedupStore");
 
 const UI = {
@@ -261,7 +262,7 @@ const UI = {
         const btn = document.createElement("button");
         btn.className = "ldb-mini-btn";
         btn.setAttribute("data-ldb-root", "");
-        btn.innerHTML = "📚";
+        btn.innerHTML = Icons.svg("brand", 20);
         btn.title = "打开收藏导出工具";
         // v3.14.7 (REV-28 UI-20): mini 按钮补 aria-label(对照 notion-site/generic 同族浮钮均有)
         btn.setAttribute("aria-label", "打开收藏导出工具");
@@ -1304,6 +1305,7 @@ const UI = {
             title: "安装书签桥接扩展",
             message: "检测到你尚未安装书签桥接扩展。\n\n是否现在打开安装页面？",
             confirmText: "打开安装页",
+            countdown: 0,
             onConfirm: () => InstallHelper.openBookmarkExtensionInstall(),
         });
     },

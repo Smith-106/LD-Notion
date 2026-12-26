@@ -16,6 +16,7 @@ const { AgentTrace, ChatState, getAISettings } = require("../ai");
 const { ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
+const { Icons } = require("./icons");
 
 const UIEvents = {
     bindEvents: () => {
@@ -198,7 +199,6 @@ const UIEvents = {
             if (!section.toggle || !section.content) return;
             const collapsed = !!collapseState[section.key];
             section.content.classList.toggle("collapsed", collapsed);
-            if (section.arrow) section.arrow.textContent = collapsed ? "▶" : "▼";
             section.toggle.setAttribute("aria-expanded", String(!collapsed));
         };
         const bindCollapse = (section) => {
@@ -206,7 +206,6 @@ const UIEvents = {
             section.toggle.onclick = () => {
                 section.content.classList.toggle("collapsed");
                 const collapsed = section.content.classList.contains("collapsed");
-                if (section.arrow) section.arrow.textContent = collapsed ? "▶" : "▼";
                 section.toggle.setAttribute("aria-expanded", String(!collapsed));
                 collapseState[section.key] = collapsed;
                 Storage.set(CONFIG.STORAGE_KEYS.COLLAPSE_STATE, collapseState);
@@ -352,7 +351,7 @@ const UIEvents = {
             }
 
             btn.disabled = true;
-            btn.innerHTML = '<span class="ldb-spin">🔄</span> 验证中...';
+            btn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>验证中...`;
 
             try {
                 const result = await UICommandService.execute("validate_export_target", {
@@ -408,7 +407,7 @@ const UIEvents = {
 
             const btn = refs.setupDatabaseBtn
             btn.disabled = true;
-            btn.innerHTML = '<span class="ldb-spin">🔄</span> 设置中...';
+            btn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>设置中...`;
 
             try {
                 const result = await UICommandService.execute("setup_export_database_properties", {
@@ -852,7 +851,7 @@ const UIEvents = {
         refs.loadBookmarksBtn.onclick = async (e) => { if (e && e.isTrusted === false) return;
             const btn = refs.loadBookmarksBtn
             btn.disabled = true;
-            btn.innerHTML = '<span class="ldb-spin">🔄</span> 加载中...';
+            btn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>加载中...`;
             // P3 共识(dsf+qwen): 记录发起时来源, await 期间用户可能切换来源
             const loadSource = UI.getActiveBookmarkSource();
 
@@ -893,7 +892,7 @@ const UIEvents = {
                 UI.showStatus(`加载失败: ${error.message}`, "error");
             } finally {
                 btn.disabled = false;
-                btn.innerHTML = "🔄 加载收藏列表";
+                btn.innerHTML = `${Icons.svg("refresh", 13)}加载收藏列表`;
             }
         };
 
@@ -1038,12 +1037,12 @@ const UIEvents = {
             const pauseBtn = refs.pauseBtn
             if (Exporter.isPaused) {
                 Exporter.resume();
-                pauseBtn.innerHTML = "⏸️ 暂停";
+                pauseBtn.innerHTML = `${Icons.svg("pause", 13)}暂停`;
                 pauseBtn.classList.remove("ldb-btn-primary");
                 pauseBtn.classList.add("ldb-btn-warning");
             } else {
                 Exporter.pause();
-                pauseBtn.innerHTML = "▶️ 继续";
+                pauseBtn.innerHTML = `${Icons.svg("play", 13)}继续`;
                 pauseBtn.classList.remove("ldb-btn-warning");
                 pauseBtn.classList.add("ldb-btn-primary");
             }
@@ -1192,7 +1191,7 @@ const UIEvents = {
             }
 
             refreshBtn.disabled = true;
-            refreshBtn.innerHTML = "⏳";
+            refreshBtn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 14)}</span>`;
             workspaceTip.style.color = "";
             workspaceTip.textContent = "正在获取数据库列表...";
 
@@ -1225,7 +1224,7 @@ const UIEvents = {
                 workspaceTip.style.color = "var(--ldb-ui-danger)";
             } finally {
                 refreshBtn.disabled = false;
-                refreshBtn.innerHTML = "🔄";
+                refreshBtn.innerHTML = Icons.svg("refresh", 14);
             }
         };
 

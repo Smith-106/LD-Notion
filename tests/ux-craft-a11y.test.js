@@ -14,6 +14,7 @@ const { renderPanel } = require("../src/ui/panel-template");
 const { buildReportHtml, renderOnboardingChecklist, groupFailedItems } = require("../src/ui/report-onboarding");
 const { UI } = require("../src/ui/main-ui");
 const { ChatUI } = require("../src/ui/ai-chat-ui");
+const { Icons } = require("../src/ui/icons");
 const { AIAssistant, ChatState } = require("../src/ai");
 const { runVerification: verifyContrastTokens, contrastRatio } = require("../scripts/verify-contrast-tokens");
 const { buildPopupHtml, buildPopupScript, buildGmShim, buildContentScript } = require("../scripts/build-extension");
@@ -701,5 +702,79 @@ describe("M4: Extension Popup 主题令牌、OAuth 识别与跨页握手对等",
         messageListener({ type: "LD_NOTION_IMPORT_BOOKMARKS", actionId: "act-42" }, { id: "ext-1" }, sendResp);
         expect(handled).toHaveLength(1);
         expect(sendResp).toHaveBeenCalledWith({ ok: true });
+    });
+});
+
+describe("UI 美化升级：统一 SVG 图标、真实 DOM 主题图标与 ChatUI Markdown 排版", () => {
+    it("Icons.svg 与 Icons.chevron 输出统一线性 SVG 且标记 aria-hidden", () => {
+        const icon = Icons.svg("sparkles", 16, "custom-cls");
+        expect(icon).toContain('<svg class="ldb-svg-icon custom-cls" width="16" height="16"');
+        expect(icon).toContain('aria-hidden="true"');
+        expect(icon).toContain('stroke="currentColor"');
+        const chevron = Icons.chevron("test-arrow");
+        expect(chevron).toContain('class="ldb-arrow" id="test-arrow"');
+        expect(chevron).toContain("<svg");
+    });
+
+    it("DesignSystem 在真实 DOM 按钮上渲染 SVG 主题图标并写入 data-theme-mode 与 aria-label", () => {
+        const attrs = {};
+        const realLikeBtn = {
+            innerHTML: "",
+            textContent: "",
+            title: "",
+            setAttribute(k, v) { attrs[k] = v; },
+            getAttribute(k) { return attrs[k]; },
+        };
+        const fakeRoot = {
+            attrs: {},
+            setAttribute(k, v) { this.attrs[k] = v; },
+        };
+        const origQsa = document.querySelectorAll;
+        const origMm = window.matchMedia;
+        window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+        document.querySelectorAll = (sel) => {
+            if (sel === "[data-ldb-root]") return [fakeRoot];
+            if (sel === ".ldb-theme-btn") return [realLikeBtn];
+            return [];
+        };
+        try {
+            DesignSystem._mediaQuery = null;
+            DesignSystem.setTheme("auto");
+            expect(realLikeBtn.innerHTML).toContain("<svg");
+            expect(attrs["data-theme-mode"]).toBe("auto");
+            expect(attrs["aria-label"]).toContain("自动");
+            const autoSvg = realLikeBtn.innerHTML;
+
+            DesignSystem.setTheme("light");
+            expect(attrs["data-theme-mode"]).toBe("light");
+            expect(realLikeBtn.innerHTML).not.toBe(autoSvg);
+
+            DesignSystem.setTheme("dark");
+            expect(attrs["data-theme-mode"]).toBe("dark");
+            expect(realLikeBtn.innerHTML).not.toBe(autoSvg);
+        } finally {
+            document.querySelectorAll = origQsa;
+            window.matchMedia = origMm;
+            DesignSystem._mediaQuery = null;
+            Storage.remove(CONFIG.STORAGE_KEYS.THEME_PREFERENCE);
+        }
+    });
+
+    it("ChatUI.safeMarkdown 支持围栏代码块、行内代码与加粗，同时严格防 XSS", () => {
+        const md = [
+            "请参考 **配置示例** 与 `npm test`：",
+            "```js",
+            "const x = '<script>alert(1)</script>';",
+            "```",
+            '<img src=x onerror="alert(2)">',
+        ].join("\n");
+        const html = ChatUI.safeMarkdown(md);
+        expect(html).toContain("<strong>配置示例</strong>");
+        expect(html).toContain("<code>npm test</code>");
+        expect(html).toContain('<pre class="ldb-chat-codeblock"><code>');
+        expect(html).not.toContain("<script>");
+        expect(html).not.toContain("<img");
+        expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+        expect(html).toContain("&lt;img src=x onerror=&quot;alert(2)&quot;&gt;");
     });
 });

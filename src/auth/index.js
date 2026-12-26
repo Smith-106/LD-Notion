@@ -696,10 +696,17 @@ const NotionOAuth = {
                     fields.statusEl.style.color = status.color;
                 }
             }
-            fields.authorizeBtn.textContent = status.connected ? "🔄 重新授权" : "🔐 一键授权";
+            const authLabel = typeof fields.authorizeBtn.querySelector === "function"
+                ? fields.authorizeBtn.querySelector("[data-ldb-auth-label]")
+                : null;
+            if (authLabel) {
+                authLabel.textContent = status.connected ? "重新授权" : "一键授权";
+            } else {
+                fields.authorizeBtn.textContent = status.connected ? "重新授权" : "一键授权";
+            }
             // v3.14.13: 清除按钮会清除本地全部 Notion 凭据(含手动保存的 API Key)——
             // 文案明示, 避免 manual 用户误以为仅断 OAuth。
-            fields.clearBtn.textContent = status.connected ? "断开 OAuth 并清除本地凭据" : "清除本地凭据(含手动 API Key)";
+            fields.clearBtn.textContent = status.connected ? "断开 OAuth 并清除凭据" : "清除本地凭据（含 API Key）";
             fields.clearBtn.disabled = !status.connected
                 && !CredentialVault.hasPersistedValue(CONFIG.STORAGE_KEYS.NOTION_OAUTH_REFRESH_TOKEN)
                 && !CredentialVault.hasPersistedValue(CONFIG.STORAGE_KEYS.NOTION_API_KEY)

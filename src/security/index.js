@@ -771,7 +771,7 @@ const ConfirmationDialog = {
             dialog.innerHTML = `
                 <div class="ldb-confirm-dialog">
                     <div class="ldb-confirm-header">
-                        <span class="ldb-confirm-icon">⚠️</span>
+                        <span class="ldb-confirm-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
                         <span class="ldb-confirm-title" id="ldb-confirm-title">${escapeHtml(title)}</span>
                     </div>
                     <div class="ldb-confirm-body">
@@ -866,10 +866,13 @@ const ConfirmationDialog = {
                     countdownFill.style.width = "0%";
                     countdownFill.style.transition = "none";
                 } else {
-                    // 启动动画（下一帧开始，确保 transition 生效）
+                    // 先复位 100% 并强制重排，确保下一帧线性倒计时过渡可靠生效
+                    countdownFill.style.transition = "none";
+                    countdownFill.style.width = "100%";
+                    void countdownFill.offsetWidth;
                     requestAnimationFrame(() => {
-                        countdownFill.style.width = "0%";
                         countdownFill.style.transition = `width ${remaining}s linear`;
+                        countdownFill.style.width = "0%";
                     });
                 }
             }

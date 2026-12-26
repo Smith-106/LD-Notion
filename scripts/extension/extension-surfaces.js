@@ -511,89 +511,71 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 }
 
 function buildPopupHtml() {
+    const svg = (p, s = 15, cls = "") => `<svg${cls ? ` class="${cls}"` : ""} width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+    const chev = svg('<path d="m9 18 6-6-6-6"/>', 14, "chev");
+    const brandIcon = svg('<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/>', 17);
+    const items = [
+        `<a class="action-btn" id="goto-linuxdo" href="https://linux.do" target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true">${svg('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>')}</span><div class="meta"><div class="label">Linux.do \u6536\u85cf</div><div class="desc">\u6253\u5f00\u6536\u85cf\u9875\u9762\uff0c\u5bfc\u51fa\u5e16\u5b50\u5230 Notion</div></div>${chev}</a>`,
+        `<a class="action-btn" id="goto-notion" href="https://www.notion.so" target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true">${svg('<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>')}</span><div class="meta"><div class="label">Notion AI \u52a9\u624b</div><div class="desc">\u5728 Notion \u4e2d\u4f7f\u7528 AI \u5bf9\u8bdd\u52a9\u624b</div></div>${chev}</a>`,
+        `<button class="action-btn" id="import-bookmarks" type="button"><span class="icon" aria-hidden="true">${svg('<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>')}</span><div class="meta"><div class="label">\u5bfc\u5165\u6d4f\u89c8\u5668\u4e66\u7b7e</div><div class="desc">\u5c06\u4e66\u7b7e\u76f4\u63a5\u5bfc\u5165 Notion \u6570\u636e\u5e93</div></div>${chev}</button>`,
+        `<button class="action-btn" id="open-bookmark-panel" type="button"><span class="icon" aria-hidden="true">${svg('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>')}</span><div class="meta"><div class="label">\u6536\u85cf\u6765\u6e90\u9875\u9762</div><div class="desc">\u6253\u5f00\u6269\u5c55\u9875\u8bbe\u7f6e Linux.do \u6536\u85cf\u5206\u533a</div></div>${chev}</button>`,
+    ].join("\n    ");
+    const darkVars = `color-scheme:dark;--ldb-ui-surface:#14151a;--ldb-ui-surface-2:#1a1c23;--ldb-ui-surface-3:#0e0f13;--ldb-ui-text:#f3f4f6;--ldb-ui-muted:#9ca3af;--ldb-ui-accent:#818cf8;--ldb-ui-accent-2:#a5b4fc;--ldb-ui-accent-soft:rgba(129,140,248,0.14);--ldb-ui-border:rgba(255,255,255,0.10);--ldb-ui-success:#4ade80;--ldb-ui-danger:#f87171;--ldb-ui-focus-ring:rgba(129,140,248,0.40);`;
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <style>
-:root {
-    --ldb-ui-surface: #ffffff; --ldb-ui-surface-2: #f8fafc;
-    --ldb-ui-text: #0f172a; --ldb-ui-muted: #475569;
-    --ldb-ui-accent: #2563eb; --ldb-ui-accent-2: #7c3aed;
-    --ldb-ui-border: rgba(15, 23, 42, 0.14);
-    --ldb-ui-success: #15803d; --ldb-ui-danger: #dc2626;
-    --ldb-ui-focus-ring: rgba(37, 99, 235, 0.35);
-}
-:root[data-ldb-theme="dark"] {
-    --ldb-ui-surface: #111827; --ldb-ui-surface-2: #0f172a;
-    --ldb-ui-text: #e5e7eb; --ldb-ui-muted: #9ca3af;
-    --ldb-ui-accent: #60a5fa; --ldb-ui-accent-2: #c4b5fd;
-    --ldb-ui-border: rgba(148, 163, 184, 0.22);
-    --ldb-ui-success: #22c55e; --ldb-ui-danger: #ef4444;
-    --ldb-ui-focus-ring: rgba(96, 165, 250, 0.35);
-}
-@media (prefers-color-scheme: dark) {
-    :root:not([data-ldb-theme="light"]) {
-        --ldb-ui-surface: #111827; --ldb-ui-surface-2: #0f172a;
-        --ldb-ui-text: #e5e7eb; --ldb-ui-muted: #9ca3af;
-        --ldb-ui-accent: #60a5fa; --ldb-ui-accent-2: #c4b5fd;
-        --ldb-ui-border: rgba(148, 163, 184, 0.22);
-        --ldb-ui-success: #22c55e; --ldb-ui-danger: #ef4444;
-        --ldb-ui-focus-ring: rgba(96, 165, 250, 0.35);
-    }
-}
+:root { color-scheme:light; --ldb-ui-surface:#ffffff; --ldb-ui-surface-2:#f9fafb; --ldb-ui-surface-3:#f3f4f6; --ldb-ui-text:#111827; --ldb-ui-muted:#525866; --ldb-ui-accent:#4f46e5; --ldb-ui-accent-2:#4338ca; --ldb-ui-accent-soft:rgba(79,70,229,0.10); --ldb-ui-border:rgba(17,24,39,0.10); --ldb-ui-success:#15803d; --ldb-ui-danger:#dc2626; --ldb-ui-focus-ring:rgba(79,70,229,0.34); }
+:root[data-ldb-theme="dark"] { ${darkVars} }
+@media (prefers-color-scheme: dark) { :root:not([data-ldb-theme="light"]) { ${darkVars} } }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--ldb-ui-surface); color: var(--ldb-ui-text); }
-.header { padding: 16px; text-align: center; border-bottom: 1px solid var(--ldb-ui-border); }
-.header h1 { font-size: 16px; font-weight: 600; }
-.header p { font-size: 12px; color: var(--ldb-ui-muted); margin-top: 4px; }
-.actions { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.action-btn { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 8px; border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); cursor: pointer; transition: border-color .15s, background .15s; text-decoration: none; color: var(--ldb-ui-text); text-align: left; }
+body { width: 336px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; background: var(--ldb-ui-surface); color: var(--ldb-ui-text); -webkit-font-smoothing: antialiased; }
+.header { padding: 14px 16px; border-bottom: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); display: flex; align-items: center; gap: 10px; }
+.brand-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--ldb-ui-accent-soft); color: var(--ldb-ui-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.header-text { min-width: 0; flex: 1; }
+.header-title { display: flex; align-items: center; gap: 6px; }
+.header h1 { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
+.badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--ldb-ui-accent-soft); color: var(--ldb-ui-accent); }
+.header p { font-size: 11.5px; color: var(--ldb-ui-muted); margin-top: 2px; }
+.actions { padding: 12px; display: flex; flex-direction: column; gap: 7px; }
+.action-btn { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); cursor: pointer; transition: border-color .15s ease, background .15s ease, transform .1s ease; text-decoration: none; color: var(--ldb-ui-text); text-align: left; font-family: inherit; }
 .action-btn:hover { border-color: var(--ldb-ui-accent); background: var(--ldb-ui-surface); }
+.action-btn:active { transform: scale(0.99); }
 .action-btn:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 3px var(--ldb-ui-focus-ring); }
 @media (forced-colors: active) { .action-btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } }
-.action-btn .icon { font-size: 20px; width: 32px; text-align: center; }
-.action-btn .label { font-size: 13px; font-weight: 600; }
-.action-btn .desc { font-size: 11px; color: var(--ldb-ui-muted); }
-.status { padding: 12px; border-top: 1px solid var(--ldb-ui-border); }
+.action-btn .icon { width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0; background: var(--ldb-ui-surface); border: 1px solid var(--ldb-ui-border); color: var(--ldb-ui-accent); display: flex; align-items: center; justify-content: center; }
+.action-btn .meta { flex: 1; min-width: 0; }
+.action-btn .label { font-size: 13px; font-weight: 600; line-height: 1.35; }
+.action-btn .desc { font-size: 11px; color: var(--ldb-ui-muted); margin-top: 2px; line-height: 1.35; }
+.action-btn .chev { color: var(--ldb-ui-muted); flex-shrink: 0; transition: transform .15s ease, color .15s ease; }
+.action-btn:hover .chev { color: var(--ldb-ui-accent); transform: translateX(2px); }
+.status { padding: 10px 14px 12px; border-top: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); }
 .status-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--ldb-ui-muted); padding: 4px 0; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+.status-label { display: inline-flex; align-items: center; gap: 7px; }
+.status-val { font-weight: 500; color: var(--ldb-ui-muted); font-variant-numeric: tabular-nums; }
+.status-val.ok { color: var(--ldb-ui-text); font-weight: 550; }
+.status-val.err { color: var(--ldb-ui-danger); font-weight: 550; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--ldb-ui-muted); }
 .status-dot.ok { background: var(--ldb-ui-success); }
 .status-dot.err { background: var(--ldb-ui-danger); }
+@media (prefers-reduced-motion: reduce) { .action-btn, .action-btn .chev { transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="header">
-    <h1>LD-Notion</h1>
-    <p>Notion AI \u52a9\u624b & \u591a\u6e90\u6536\u85cf\u7ba1\u7406</p>
+    <div class="brand-mark" aria-hidden="true">${brandIcon}</div>
+    <div class="header-text">
+        <div class="header-title"><h1>LD-Notion</h1><span class="badge">Hub</span></div>
+        <p>Notion AI \u52a9\u624b & \u591a\u6e90\u6536\u85cf\u7ba1\u7406</p>
+    </div>
 </div>
 <div class="actions">
-    <a class="action-btn" id="goto-linuxdo" href="https://linux.do" target="_blank" rel="noopener noreferrer">
-        <span class="icon">\ud83d\udcda</span>
-        <div><div class="label">Linux.do \u6536\u85cf</div><div class="desc">\u6253\u5f00\u6536\u85cf\u9875\u9762\uff0c\u5bfc\u51fa\u5e16\u5b50\u5230 Notion</div></div>
-    </a>
-    <a class="action-btn" id="goto-notion" href="https://www.notion.so" target="_blank" rel="noopener noreferrer">
-        <span class="icon">\ud83e\udde0</span>
-        <div><div class="label">Notion AI \u52a9\u624b</div><div class="desc">\u5728 Notion \u4e2d\u4f7f\u7528 AI \u5bf9\u8bdd\u52a9\u624b</div></div>
-    </a>
-    <button class="action-btn" id="import-bookmarks" type="button">
-        <span class="icon">\ud83d\udd16</span>
-        <div><div class="label">\u5bfc\u5165\u6d4f\u89c8\u5668\u4e66\u7b7e</div><div class="desc">\u5c06\u4e66\u7b7e\u76f4\u63a5\u5bfc\u5165 Notion \u6570\u636e\u5e93</div></div>
-    </button>
-    <button class="action-btn" id="open-bookmark-panel" type="button">
-        <span class="icon">\ud83e\udde9</span>
-        <div><div class="label">收藏来源页面</div><div class="desc">打开扩展页设置 Linux.do 收藏分区</div></div>
-    </button>
+    ${items}
 </div>
 <div class="status" id="status-section" aria-live="polite">
-    <div class="status-row">
-        <span><span class="status-dot" id="notion-dot"></span>Notion API</span>
-        <span id="notion-status">\u68c0\u6d4b\u4e2d...</span>
-    </div>
-    <div class="status-row">
-        <span><span class="status-dot" id="bookmark-dot"></span>\u4e66\u7b7e API</span>
-        <span id="bookmark-status">\u68c0\u6d4b\u4e2d...</span>
-    </div>
+    <div class="status-row"><span class="status-label"><span class="status-dot" id="notion-dot"></span>Notion API</span><span class="status-val" id="notion-status">\u68c0\u6d4b\u4e2d\u2026</span></div>
+    <div class="status-row"><span class="status-label"><span class="status-dot" id="bookmark-dot"></span>\u4e66\u7b7e API</span><span class="status-val" id="bookmark-status">\u68c0\u6d4b\u4e2d\u2026</span></div>
 </div>
 <script src="popup.js"></script>
 </body>
@@ -602,7 +584,7 @@ body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
 
 function buildPopupScript() {
     return `// LD-Notion Popup (M4: 统一主题令牌 + OAuth 状态识别 + 持久化意图与 tab-ready 握手)
-document.addEventListener("DOMContentLoaded", async () => {
+const initPopup = async () => {
     const data = await chrome.storage.local.get([
         "ldb_notion_api_key",
         "ldb_notion_auth_mode",
@@ -643,12 +625,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     if (isOAuthActive) {
         notionDot.classList.add("ok");
+        notionStatus.classList.add("ok");
         notionStatus.textContent = oauthWorkspaceName ? ("OAuth 已授权 (" + oauthWorkspaceName.slice(0, 16) + ")") : "OAuth 已授权";
     } else if (hasManualKey) {
         notionDot.classList.add("ok");
+        notionStatus.classList.add("ok");
         notionStatus.textContent = "\u5df2\u914d\u7f6e";
     } else {
         notionDot.classList.add("err");
+        notionStatus.classList.add("err");
         notionStatus.textContent = "\u672a\u914d\u7f6e";
     }
 
@@ -658,9 +643,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
         await chrome.bookmarks.getTree();
         bookmarkDot.classList.add("ok");
+        bookmarkStatus.classList.add("ok");
         bookmarkStatus.textContent = "\u53ef\u7528";
     } catch (e) {
         bookmarkDot.classList.add("err");
+        bookmarkStatus.classList.add("err");
         bookmarkStatus.textContent = "\u4e0d\u53ef\u7528";
     }
 
@@ -769,7 +756,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
     });
-});
+};
+if (document.readyState === "interactive" || document.readyState === "complete") {
+    void initPopup();
+} else {
+    document.addEventListener("DOMContentLoaded", initPopup);
+}
 `;
 }
 

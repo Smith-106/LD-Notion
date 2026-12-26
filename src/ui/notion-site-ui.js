@@ -14,6 +14,7 @@ const { StyleManager } = require("./style-manager");
 const { AIAssistant, AIService, ChatState } = require("../ai");
 const { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
+const { Icons } = require("./icons");
 const { PanelResize } = require("./panel-resize");
 const ErrorModel = require("../errors/ErrorModel");
 
@@ -30,90 +31,36 @@ const NotionSiteUI = {
         StyleManager.injectOnce(DesignSystem.STYLE_IDS.NOTION, `
             /* LDB_UI_NOTION */
             .ldb-notion-float-btn {
-                position: fixed;
-                right: 24px;
-                bottom: 24px;
-                width: 52px;
-                height: 52px;
-                border-radius: var(--ldb-ui-radius-pill);
-                border: 1px solid var(--ldb-ui-focus-ring);
-                background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-                color: var(--ldb-ui-on-accent);
-                font-size: var(--ldb-ui-font-size-2xl);
-                cursor: pointer;
-                box-shadow: var(--ldb-ui-shadow-sm);
-                z-index: var(--ldb-ui-z-index-float);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                user-select: none;
-                /* Intentional: float button timing per design spec v3.1 */
-                transition: transform 0.18s var(--ldb-ui-ease-out), box-shadow 0.18s var(--ldb-ui-ease-out);
+                position: fixed; right: 24px; bottom: 24px; width: 48px; height: 48px;
+                border-radius: var(--ldb-ui-radius-pill); border: 1px solid transparent;
+                background: var(--ldb-ui-btn-bg); color: var(--ldb-ui-btn-text);
+                cursor: pointer; box-shadow: var(--ldb-ui-shadow-sm); z-index: var(--ldb-ui-z-index-float);
+                display: flex; align-items: center; justify-content: center; user-select: none;
+                transition: transform var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), box-shadow var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
             }
-
-            .ldb-notion-float-btn:hover {
-                transform: translateY(-1px) scale(1.03);
-                box-shadow: var(--ldb-ui-shadow);
-            }
-
-            .ldb-notion-float-btn:active {
-                transform: translateY(0) scale(0.97);
-            }
-
-            .ldb-notion-float-btn.dragging {
-                transform: none;
-                opacity: 0.85;
-                cursor: grabbing;
-            }
-
+            .ldb-notion-float-btn:hover { background: var(--ldb-ui-btn-bg-hover); transform: translateY(-2px); box-shadow: var(--ldb-ui-shadow); }
+            .ldb-notion-float-btn:active { transform: translateY(0) scale(0.96); }
+            .ldb-notion-float-btn.dragging { transform: none; opacity: 0.85; cursor: grabbing; }
             .ldb-notion-panel {
-                position: fixed;
-                right: 24px;
-                bottom: 96px;
-                width: 380px;
-                max-width: calc(100vw - 32px);
-                max-height: 70vh;
-                max-height: 70dvh;
-                z-index: var(--ldb-ui-z-index-overlay);
-                overflow: hidden;
-                display: none;
+                position: fixed; right: 24px; bottom: 90px; width: 392px; max-width: calc(100vw - 32px);
+                max-height: 76vh; max-height: 76dvh; z-index: var(--ldb-ui-z-index-overlay); overflow: hidden; display: none;
             }
-
-            .ldb-notion-panel.visible {
-                display: block;
-            }
-
-            .ldb-notion-header-btns {
-                display: flex;
-                gap: var(--ldb-ui-spacing-md);
-            }
-
-            .ldb-notion-body {
-                max-height: calc(70vh - 56px);
-                overflow-y: auto;
-            }
-
+            .ldb-notion-panel.visible { display: flex; flex-direction: column; animation: ldb-modal-in 0.16s var(--ldb-ui-ease-out); }
+            .ldb-notion-header { flex-shrink: 0; }
+            .ldb-notion-header-btns { display: flex; align-items: center; gap: 4px; }
+            .ldb-notion-body { flex: 1; min-height: 0; overflow-y: auto; }
             .ldb-notion-toggle-section {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                cursor: pointer;
-                user-select: none;
-                margin-top: var(--ldb-ui-spacing-lg);
-                padding: var(--ldb-ui-spacing-md) var(--ldb-ui-spacing-lg);
-                border-radius: var(--ldb-ui-radius-sm);
-                border: 1px solid var(--ldb-ui-border);
-                background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 90%);
-                color: var(--ldb-ui-text);
+                display: flex; justify-content: space-between; align-items: center; width: 100%;
+                cursor: pointer; user-select: none; margin-top: var(--ldb-ui-spacing-lg);
+                padding: 9px 12px; border-radius: var(--ldb-ui-radius-sm);
+                border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2);
+                color: var(--ldb-ui-text); font-size: var(--ldb-ui-font-size-md); font-weight: 600;
+                transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
             }
-
-            .ldb-notion-toggle-content.collapsed {
-                display: none;
-            }
-
-            #ldb-notion-status-container {
-                margin-top: var(--ldb-ui-spacing-xl);
-            }
+            .ldb-notion-toggle-section:hover { background: var(--ldb-ui-surface-3); }
+            .ldb-notion-toggle-content.collapsed { display: none; }
+            .ldb-notion-save-btn { width: 100%; margin-top: 6px; }
+            #ldb-notion-status-container { margin-top: var(--ldb-ui-spacing-lg); }
         `);
     },
 
@@ -122,7 +69,7 @@ const NotionSiteUI = {
         const btn = document.createElement("button");
         btn.className = "ldb-notion-float-btn";
         btn.setAttribute("data-ldb-root", "");
-        btn.innerHTML = "🤖";
+        btn.innerHTML = Icons.svg("sparkles", 20);
         btn.title = "AI 助手";
         btn.setAttribute("aria-label", "打开 AI 助手面板");
 
@@ -223,10 +170,10 @@ const NotionSiteUI = {
         panel.setAttribute("data-ldb-root", "");
         panel.innerHTML = `
             <div class="ldb-notion-header">
-                <h3>🤖 AI 助手</h3>
+                <h3><span class="ldb-brand-mark">${Icons.svg("sparkles", 13)}</span>AI 助手</h3>
                 <div class="ldb-notion-header-btns">
-                    <button class="ldb-theme-btn" id="ldb-notion-theme-toggle" title="切换主题" aria-label="切换主题">🌙</button>
-                    <button class="ldb-notion-header-btn" id="ldb-notion-close" title="关闭" aria-label="关闭 AI 助手面板">×</button>
+                    <button class="ldb-theme-btn" id="ldb-notion-theme-toggle" title="切换主题" aria-label="切换主题">${Icons.svg("contrast", 15)}</button>
+                    <button class="ldb-notion-header-btn" id="ldb-notion-close" title="关闭" aria-label="关闭 AI 助手面板">${Icons.svg("close", 14)}</button>
                 </div>
             </div>
             <div class="ldb-notion-body">
@@ -237,32 +184,32 @@ const NotionSiteUI = {
                 <!-- 输入区域 -->
                 <div class="ldb-chat-input-container">
                     <textarea id="ldb-chat-input" class="ldb-chat-input" aria-label="输入 AI 对话消息" placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}" rows="1"></textarea>
-                    <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="停止生成">⏹ 停止</button>
-                    <button id="ldb-chat-send" class="ldb-chat-send-btn">发送</button>
+                    <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="停止生成">${Icons.svg("stop", 12)}停止</button>
+                    <button id="ldb-chat-send" class="ldb-chat-send-btn">${Icons.svg("send", 13)}发送</button>
                 </div>
 
                 <!-- 快捷操作 -->
                 <div class="ldb-chat-actions">
-                    <button class="ldb-chat-action-btn" id="ldb-chat-clear">🗑️ 清空</button>
+                    <button class="ldb-chat-action-btn" id="ldb-chat-clear">${Icons.svg("trash", 12)}清空</button>
                     <!-- F-03 修复：批量分类控制（与 MainUI 一致） -->
-                    <span id="ldb-classify-controls">
-                        <button class="ldb-chat-action-btn" id="ldb-classify-pause">⏸️ 暂停分类</button>
-                        <button class="ldb-chat-action-btn" id="ldb-classify-cancel">✕ 取消分类</button>
+                    <span id="ldb-classify-controls" class="ldb-flex-center-gap">
+                        <button class="ldb-chat-action-btn" id="ldb-classify-pause">${Icons.svg("pause", 12)}暂停分类</button>
+                        <button class="ldb-chat-action-btn" id="ldb-classify-cancel">${Icons.svg("close", 12)}取消分类</button>
                     </span>
                 </div>
 
                 <div class="ldb-divider"></div>
 
                 <!-- 设置折叠区 -->
-                <button 
-                    class="ldb-notion-toggle-section" 
+                <button
+                    class="ldb-notion-toggle-section"
                     id="ldb-notion-settings-toggle"
+                    type="button"
                     aria-expanded="false"
-                    tabindex="0"
-                    role="button"
+                    aria-controls="ldb-notion-settings-content"
                 >
-                    <span>⚙️ 设置</span>
-                    <span id="ldb-notion-settings-arrow" aria-hidden="true">▶</span>
+                    <span class="ldb-flex-center-gap">${Icons.svg("settings", 14)}<span>设置</span></span>
+                    ${Icons.chevron("ldb-notion-settings-arrow")}
                 </button>
                 <div class="ldb-notion-toggle-content collapsed" id="ldb-notion-settings-content">
                     <div class="ldb-input-group ldb-mt-12">
@@ -289,12 +236,15 @@ const NotionSiteUI = {
                         <input type="text" class="ldb-input" id="ldb-notion-oauth-client-id" placeholder="Client ID" aria-label="OAuth Client ID">
                         <input type="password" class="ldb-input ldb-mt-8" id="ldb-notion-oauth-client-secret" placeholder="Client Secret" aria-label="OAuth Client Secret">
                         <input type="text" class="ldb-input ldb-mt-8" id="ldb-notion-oauth-redirect-uri" placeholder="Redirect URI" aria-label="OAuth Redirect URI">
-                        <div style="display: flex; gap: var(--ldb-ui-spacing-md); flex-wrap: wrap; margin-top: var(--ldb-ui-spacing-md);">
-                            <button class="ldb-btn ldb-btn-primary" id="ldb-notion-oauth-authorize" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-xl);">🔐 一键授权</button>
-                            <button class="ldb-btn ldb-btn-secondary" id="ldb-notion-oauth-clear" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-xl);">断开授权</button>
+                        <div class="ldb-flex-center-gap ldb-mt-8" style="flex-wrap: wrap;">
+                            <button class="ldb-btn ldb-btn-primary" id="ldb-notion-oauth-authorize">${Icons.svg("lock", 13)}<span data-ldb-auth-label>一键授权</span></button>
+                            <button class="ldb-btn ldb-btn-secondary" id="ldb-notion-oauth-clear">断开授权</button>
                         </div>
-                        <div class="ldb-tip" id="ldb-notion-oauth-status" style="margin-top: var(--ldb-ui-spacing-sm);"></div>
-                        <div class="ldb-tip">适用于 Notion 公开集成。Redirect URI 推荐共享回调 https://smith-106.github.io/LD-Notion/oauth-callback（与 Notion 后台逐字符一致；勿再填 https://www.notion.so/）。集成须提交 Notion 审核（Authorization URL 在审核通过后才生效）。若授权页提示「客户端 ID 缺失或不完整」，请核对 Client ID 为完整 UUID。敏感凭证保存在浏览器本地（GM 存储），脚本更新后无需重新输入。</div>
+                        <div class="ldb-tip" id="ldb-notion-oauth-status"></div>
+                        <details class="ldb-help-details">
+                            <summary>配置说明与回调地址</summary>
+                            <div class="ldb-tip">适用于 Notion 公开集成。Redirect URI 推荐共享回调 <code>https://smith-106.github.io/LD-Notion/oauth-callback</code>（与 Notion 后台逐字符一致；勿再填 <code>https://www.notion.so/</code>）。集成须提交 Notion 审核（Authorization URL 在审核通过后才生效）。若授权页提示「客户端 ID 缺失或不完整」，请核对 Client ID 为完整 UUID。敏感凭证保存在浏览器本地（GM 存储），脚本更新后无需重新输入。</div>
+                        </details>
                     </div>
                     <div class="ldb-input-group">
                         <label class="ldb-label" for="ldb-notion-ai-target-db">数据库 / 页面</label>
@@ -303,7 +253,7 @@ const NotionSiteUI = {
                                 <option value="">默认（跟随导出数据库）</option>
                                 <option value="__all__">所有工作区数据库</option>
                             </select>
-                            <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-notion-refresh-workspace" title="刷新工作区列表" aria-label="刷新工作区列表">🔄</button>
+                            <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-notion-refresh-workspace" title="刷新工作区列表" aria-label="刷新工作区列表">${Icons.svg("refresh", 14)}</button>
                         </div>
                         <div class="ldb-tip" id="ldb-notion-workspace-tip"></div>
                     </div>
@@ -319,7 +269,7 @@ const NotionSiteUI = {
                         <label class="ldb-label" for="ldb-notion-ai-model">模型</label>
                         <div class="ldb-flex-gap">
                             <select class="ldb-select ldb-flex-1" id="ldb-notion-ai-model"></select>
-                            <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-notion-ai-fetch-models">🔄 获取</button>
+                            <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-notion-ai-fetch-models">${Icons.svg("refresh", 13)}获取</button>
                         </div>
                         <div class="ldb-tip" id="ldb-notion-ai-model-tip"></div>
                     </div>
@@ -347,7 +297,7 @@ const NotionSiteUI = {
                         <div class="ldb-tip">刷新工作区列表时每类的最大分页数</div>
                     </div>
                     <div class="ldb-section-divider">
-                        <span class="ldb-hint">🤖 Agent 个性化</span>
+                        <span class="ldb-flex-center-gap ldb-hint">${Icons.svg("sparkles", 13)}<span>Agent 个性化</span></span>
                     </div>
                     <div class="ldb-input-group ldb-mt-8">
                         <label class="ldb-label" for="ldb-notion-persona-name">助手名字</label>
@@ -364,33 +314,33 @@ const NotionSiteUI = {
                         </select>
                     </div>
                     <div class="ldb-input-group">
-                        <label class="ldb-label">专业领域</label>
+                        <label class="ldb-label" for="ldb-notion-persona-expertise">专业领域</label>
                         <input type="text" class="ldb-input" id="ldb-notion-persona-expertise" placeholder="Notion 工作区管理">
                     </div>
                     <div class="ldb-input-group">
-                        <label class="ldb-label">自定义指令 (可选)</label>
+                        <label class="ldb-label" for="ldb-notion-persona-instructions">自定义指令 (可选)</label>
                         <textarea class="ldb-input" id="ldb-notion-persona-instructions" rows="2" placeholder="额外的行为指令..." style="resize: vertical;"></textarea>
                     </div>
                     <!-- v3.17: GitHub 收藏源已移除,以下历史 GitHub 收藏导入设置区删除。 -->
                     <div class="ldb-section-divider">
-                        <span class="ldb-hint">📖 浏览器书签导入</span>
-                        <div id="ldb-notion-bookmark-status" style="font-size: var(--ldb-ui-font-size-xs); margin-top: var(--ldb-ui-spacing-xs);"></div>
+                        <span class="ldb-flex-center-gap ldb-hint">${Icons.svg("bookOpen", 13)}<span>浏览器书签导入</span></span>
+                        <div id="ldb-notion-bookmark-status" class="ldb-tip"></div>
                     </div>
                     <div class="ldb-section-divider">
-                        <span class="ldb-hint">🛡️ 权限与审计</span>
+                        <span class="ldb-flex-center-gap ldb-hint">${Icons.svg("shield", 13)}<span>权限与审计</span></span>
                     </div>
                     <div class="ldb-input-group ldb-mt-8">
                         <label class="ldb-label">当前权限级别（只读，主面板可调整）</label>
                         <div class="ldb-tip" id="ldb-notion-permission-level"></div>
                     </div>
                     <div class="ldb-input-group">
-                        <label class="ldb-checkbox-item" style="display: flex; align-items: center; gap: var(--ldb-ui-spacing-sm); cursor: pointer;">
+                        <label class="ldb-checkbox-item">
                             <input type="checkbox" id="ldb-notion-audit-enabled">
                             <span>启用操作审计日志</span>
                         </label>
                         <div class="ldb-tip">所有写入操作（含 AI 与自动同步）经 OperationGuard 记录审计日志。</div>
                     </div>
-                    <button class="ldb-btn ldb-btn-secondary" id="ldb-notion-save-settings">💾 保存设置</button>
+                    <button class="ldb-btn ldb-btn-primary ldb-notion-save-btn" id="ldb-notion-save-settings" type="button">${Icons.svg("save", 13)}保存设置</button>
                 </div>
 
                 <!-- 状态显示 -->
@@ -499,11 +449,9 @@ const NotionSiteUI = {
         const settingsToggle = panel.querySelector("#ldb-notion-settings-toggle");
         settingsToggle.onclick = () => {
             const content = panel.querySelector("#ldb-notion-settings-content");
-            const arrow = panel.querySelector("#ldb-notion-settings-arrow");
             content.classList.toggle("collapsed");
             const isCollapsed = content.classList.contains("collapsed");
-            arrow.textContent = isCollapsed ? "▶" : "▼";
-            settingsToggle.setAttribute("aria-expanded", !isCollapsed);
+            settingsToggle.setAttribute("aria-expanded", String(!isCollapsed));
         };
 
         // Add keyboard support (Enter/Space)
@@ -518,8 +466,8 @@ const NotionSiteUI = {
         panel.querySelector("#ldb-notion-save-settings").onclick = async (e) => {
             if (e && e.isTrusted === false) return;
             const saveBtn = panel.querySelector("#ldb-notion-save-settings");
-            const originalText = saveBtn.textContent;
-            saveBtn.textContent = '保存中...';
+            const originalHtml = saveBtn.innerHTML || saveBtn.textContent || `${Icons.svg("save", 13)}保存设置`;
+            saveBtn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>保存中...`;
             saveBtn.disabled = true;
                     
             try {
@@ -554,7 +502,7 @@ const NotionSiteUI = {
                 // AI Key 输入框, 遗留 touched="true" 使下一次保存把空值当显式清除
                 panel.querySelector("#ldb-notion-api-key").dataset.touched = "false";
                 panel.querySelector("#ldb-notion-ai-api-key").dataset.touched = "false";
-                saveBtn.textContent = originalText;
+                saveBtn.innerHTML = originalHtml;
                 saveBtn.disabled = false;
             }
         };
@@ -573,7 +521,7 @@ const NotionSiteUI = {
             }
 
             refreshBtn.disabled = true;
-            refreshBtn.innerHTML = "⏳";
+            refreshBtn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 14)}</span>`;
             workspaceTip.style.color = "";
             workspaceTip.textContent = "正在获取数据库列表...";
 
@@ -613,7 +561,7 @@ const NotionSiteUI = {
                 workspaceTip.style.color = "var(--ldb-ui-danger)";
             } finally {
                 refreshBtn.disabled = false;
-                refreshBtn.innerHTML = "🔄";
+                refreshBtn.innerHTML = Icons.svg("refresh", 14);
             }
         };
 
@@ -656,7 +604,7 @@ const NotionSiteUI = {
             }
 
             fetchBtn.disabled = true;
-            fetchBtn.innerHTML = "⏳ 获取中...";
+            fetchBtn.innerHTML = `<span class="ldb-spin">${Icons.svg("refresh", 13)}</span>获取中...`;
             modelTip.textContent = "";
 
             try {
@@ -678,7 +626,7 @@ const NotionSiteUI = {
                 modelTip.style.color = "var(--ldb-ui-danger)";
             } finally {
                 fetchBtn.disabled = false;
-                fetchBtn.innerHTML = "🔄 获取";
+                fetchBtn.innerHTML = `${Icons.svg("refresh", 13)}获取`;
             }
         };
 
@@ -1019,8 +967,8 @@ const NotionSiteUI = {
 
         container.innerHTML = `
             <div class="ldb-status ${Utils.escapeHtml(type)}">
-                ${Utils.escapeHtml(message)}
-                <button class="ldb-status-close" title="关闭" aria-label="关闭状态提示">×</button>
+                <span>${Utils.escapeHtml(message)}</span>
+                <button class="ldb-status-close" title="关闭" aria-label="关闭状态提示">${Icons.svg("close", 13)}</button>
             </div>
         `;
 

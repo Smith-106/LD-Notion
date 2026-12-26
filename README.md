@@ -6,7 +6,7 @@
 
 [![安装脚本](https://img.shields.io/badge/安装脚本-Tampermonkey-green?style=for-the-badge&logo=tampermonkey)](https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA) [![使用教程](https://img.shields.io/badge/使用教程-TUTORIAL-blue?style=for-the-badge)](./TUTORIAL.md) [![文档站](https://img.shields.io/badge/文档站-GitHub%20Pages-6f42c1?style=for-the-badge&logo=githubpages)](https://smith-106.github.io/LD-Notion/) [![安装浏览器扩展](https://img.shields.io/badge/安装浏览器扩展-Release-orange?style=for-the-badge&logo=googlechrome)](https://github.com/Smith-106/LD-Notion/releases/latest)
 
-- 当前仓库源码版本：`v3.19.0`
+- 当前仓库源码版本：`v3.20.0`
 - 最新 Release 页面：<https://github.com/Smith-106/LD-Notion/releases/latest>
 - 文档站：<https://smith-106.github.io/LD-Notion/>
 - 脚本安装（GreasyFork 页面）：<https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA>
@@ -375,6 +375,12 @@ A: 请检查：
 ## 更新日志
 
 > 完整变更历史请查看 [CHANGELOG.md](./CHANGELOG.md)。
+
+### v3.20.0
+
+- **现代极简视觉系统重构（Notion / Linear 质感）**：新增 `src/ui/icons.js` 统一 `1.8px` 线性 SVG 图标库替换各处零散 Emoji；全面升级 `src/ui/design-system.js` Light / Dark 中性色阶、1px 精细描边与 Indigo 主色系（含深 Indigo 实心按钮/悬浮球与 `color-scheme` 原生控件暗色适配），通过 WCAG 2.2 AA 30 组对比度门禁。
+- **主面板与 AI 对话体验升级**：重构 Linux.do 主面板卡片分区、等宽数字对齐与满宽同步中心卡片，将次级可视化入口折叠至 `<details>` 抽屉降低密度；拆分 `src/ui/chat-styles.js`，扩展对话区高度并优化输入框对齐，升级 XSS 安全 `ChatUI.safeMarkdown()` 支持围栏代码块与行内代码跨行美化。
+- **跨端视觉统一与微交互打磨**：统一 Notion 侧栏、通用网页剪藏面板（满宽控件、吸顶顶栏、折叠 OAuth 指引）与 Chrome MV3 扩展 Popup 的双主题令牌与 SVG 卡片；升级 `ConfirmationDialog` 底部 3px 倒计时条重排动画，提升 `UndoManager` 浮条层级至遮罩上方，并清理文档历史扩展/保险箱过时描述。
 
 ### v3.19.0
 

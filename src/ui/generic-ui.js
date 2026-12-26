@@ -15,6 +15,7 @@ const { getAISettings } = require("../ai");
 const { StyleManager } = require("./style-manager");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
+const { Icons } = require("./icons");
 const ErrorModel = require("../errors/ErrorModel");
 
 const GenericUI = {
@@ -28,165 +29,51 @@ const GenericUI = {
         StyleManager.injectOnce(DesignSystem.STYLE_IDS.GENERIC, `
             /* LDB_UI_GENERIC */
             .gclip-float-btn {
-                position: fixed;
-                bottom: 24px;
-                right: 24px;
-                width: 52px;
-                height: 52px;
-                border-radius: var(--ldb-ui-radius-pill);
-                background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-                color: var(--ldb-ui-on-accent);
-                border: 1px solid var(--ldb-ui-focus-ring);
-                cursor: pointer;
-                box-shadow: var(--ldb-ui-shadow-sm);
-                z-index: var(--ldb-ui-z-index-float);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: var(--ldb-ui-font-size-2xl);
-                /* Intentional: panel entrance timing per design spec v3.1 */
-                transition: transform 0.18s var(--ldb-ui-ease-out), box-shadow 0.18s var(--ldb-ui-ease-out);
+                position: fixed; bottom: 24px; right: 24px; width: 48px; height: 48px;
+                border-radius: var(--ldb-ui-radius-pill); background: var(--ldb-ui-btn-bg);
+                color: var(--ldb-ui-btn-text); border: 1px solid transparent; cursor: pointer;
+                box-shadow: var(--ldb-ui-shadow-sm); z-index: var(--ldb-ui-z-index-float);
+                display: flex; align-items: center; justify-content: center;
+                transition: transform 0.16s var(--ldb-ui-ease-out), box-shadow 0.16s var(--ldb-ui-ease-out), background 0.16s var(--ldb-ui-ease-out);
                 user-select: none;
             }
-
-            .gclip-float-btn:hover {
-                transform: translateY(-1px) scale(1.03);
-                box-shadow: var(--ldb-ui-shadow);
-            }
-
-            .gclip-float-btn.exporting {
-                background: linear-gradient(135deg, var(--ldb-ui-warning-bright), var(--ldb-ui-warning));
-                border-color: var(--ldb-ui-warning-alpha-35);
-                animation: gclip-pulse 1.2s infinite;
-            }
-
-            .gclip-float-btn.success {
-                background: linear-gradient(135deg, var(--ldb-ui-success-bright), var(--ldb-ui-success));
-                border-color: var(--ldb-ui-success-alpha-35);
-            }
-
-            .gclip-float-btn.error {
-                background: linear-gradient(135deg, var(--ldb-ui-danger-bright), var(--ldb-ui-danger));
-                border-color: var(--ldb-ui-danger-alpha-35);
-            }
-
-            @keyframes gclip-pulse {
-                0%, 100% { opacity: 1; }
-                50% { opacity: 0.6; }
-            }
-
+            .gclip-float-btn:hover { background: var(--ldb-ui-btn-bg-hover); transform: translateY(-2px); box-shadow: var(--ldb-ui-shadow); }
+            .gclip-float-btn:active { transform: translateY(0) scale(0.96); }
+            .gclip-float-btn.exporting { background: var(--ldb-ui-warning-btn); color: var(--ldb-ui-on-warning); animation: gclip-pulse 1.2s infinite; }
+            .gclip-float-btn.success { background: var(--ldb-ui-success); color: var(--ldb-ui-white); }
+            .gclip-float-btn.error { background: var(--ldb-ui-danger-btn); color: var(--ldb-ui-on-danger); }
+            @keyframes gclip-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
             .gclip-panel {
-                position: fixed;
-                bottom: 84px;
-                right: 24px;
-                width: 320px;
-                max-width: calc(100vw - 32px);
-                max-height: calc(100vh - 100px);
-                z-index: var(--ldb-ui-z-index-overlay);
-                display: none;
-                overflow: hidden;
-                transform: translateY(12px);
-                opacity: 0;
-                /* Intentional: panel exit timing per design spec v3.1 */
-                transition: transform 0.22s var(--ldb-ui-ease-out), opacity 0.22s var(--ldb-ui-ease-out);
+                position: fixed; bottom: 84px; right: 24px; width: 348px;
+                max-width: calc(100vw - 32px); max-height: calc(100vh - 108px);
+                z-index: var(--ldb-ui-z-index-overlay); display: none; overflow: hidden;
+                transform: translateY(10px); opacity: 0;
+                transition: transform 0.2s var(--ldb-ui-ease-out), opacity 0.2s var(--ldb-ui-ease-out);
             }
-
-            .gclip-panel.visible {
-                display: block;
-                transform: translateY(0);
-                opacity: 1;
-            }
-
-            .gclip-panel-body {
-                overflow-y: auto;
-                max-height: calc(100vh - 160px);
-            }
-
-            .gclip-panel-header {
-                background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-                color: var(--ldb-ui-on-accent);
-            }
-            .gclip-panel-header .close-btn {
-                border-color: color-mix(in srgb, var(--ldb-ui-on-accent) 22%, transparent);
-                background: color-mix(in srgb, var(--ldb-ui-on-accent) 14%, transparent);
-                color: var(--ldb-ui-on-accent);
-            }
-            .gclip-panel-header .close-btn:hover {
-                background: color-mix(in srgb, var(--ldb-ui-on-accent) 22%, transparent);
-            }
-
+            .gclip-panel.visible { display: flex; flex-direction: column; transform: translateY(0); opacity: 1; }
+            .gclip-panel-header { flex-shrink: 0; }
+            .gclip-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
+            .gclip-panel input[type="text"], .gclip-panel input[type="password"], .gclip-panel select, .gclip-panel textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+            .gclip-panel-body::-webkit-scrollbar { width: 5px; }
+            .gclip-panel-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 74%); border-radius: var(--ldb-ui-radius-pill); }
             .gclip-preview {
-                border: 1px solid var(--ldb-ui-border);
-                border-radius: var(--ldb-ui-radius-md);
-                padding: var(--ldb-ui-spacing-lg) var(--ldb-ui-spacing-xl);
-                background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 92%);
-                margin-bottom: var(--ldb-ui-spacing-xl);
+                border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md);
+                padding: 10px 12px; background: var(--ldb-ui-surface-2); margin-bottom: 12px;
             }
-
-            .gclip-preview .title {
-                font-size: var(--ldb-ui-font-size-md);
-                font-weight: 700;
-                line-height: 1.45;
-                color: var(--ldb-ui-text);
-                /* 20260914 odyssey-ui 泛化: 同书签标题防溢出（页面标题任意字符） */
-                overflow-wrap: anywhere;
-            }
-
-            .gclip-preview .meta {
-                margin-top: var(--ldb-ui-spacing-xs);
-                font-size: var(--ldb-ui-font-size-sm);
-                color: var(--ldb-ui-muted);
-            }
-
+            .gclip-preview .title { font-size: var(--ldb-ui-font-size-md); font-weight: 650; line-height: 1.45; color: var(--ldb-ui-text); overflow-wrap: anywhere; }
+            .gclip-preview .meta { margin-top: 4px; font-size: var(--ldb-ui-font-size-xs); color: var(--ldb-ui-muted); line-height: 1.45; }
             .gclip-status {
-                margin-top: var(--ldb-ui-spacing-lg);
-                padding: var(--ldb-ui-spacing-lg) var(--ldb-ui-spacing-xl);
-                border-radius: var(--ldb-ui-radius-md);
-                border: 1px solid var(--ldb-ui-border);
-                font-size: var(--ldb-ui-font-size-sm);
-                display: none;
+                margin-top: 10px; padding: 9px 12px; border-radius: var(--ldb-ui-radius-sm);
+                border: 1px solid var(--ldb-ui-border); font-size: var(--ldb-ui-font-size-sm); display: none; line-height: 1.5;
             }
-
-            .gclip-status.info {
-                display: block;
-                border-color: var(--ldb-ui-accent-alpha-30);
-                background: var(--ldb-ui-accent-alpha-10);
-                color: var(--ldb-ui-text);
-            }
-
-            .gclip-status.success {
-                display: block;
-                border-color: var(--ldb-ui-success-alpha-35);
-                background: var(--ldb-ui-success-alpha-12);
-                color: var(--ldb-ui-text);
-            }
-
-            .gclip-status.error {
-                display: block;
-                border-color: var(--ldb-ui-danger-alpha-35);
-                background: var(--ldb-ui-danger-alpha-12b);
-                color: var(--ldb-ui-text);
-            }
-
-            /* P3(glm, 主 agent 复核): 基础规则 display:none, 仅 info/success/error 有展示规则,
-               showStatus(..., "warning") 因此静默不可见——补齐警告样式。 */
-            .gclip-status.warning {
-                display: block;
-                border-color: var(--ldb-ui-warning-alpha-35);
-                background: color-mix(in srgb, var(--ldb-ui-warning) 12%, transparent);
-                color: var(--ldb-ui-text);
-            }
-
-            .gclip-btn-primary {
-                /* alias for .gclip-btn */
-            }
-
-            .gclip-btn-setup {
-                border: 1px solid var(--ldb-ui-border);
-                background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 88%);
-                color: var(--ldb-ui-text);
-                font-weight: 650;
-            }
+            .gclip-status.info { display: block; border-color: var(--ldb-ui-accent-alpha-30); background: var(--ldb-ui-accent-alpha-10); color: var(--ldb-ui-text); }
+            .gclip-status.success { display: block; border-color: var(--ldb-ui-success-alpha-35); background: var(--ldb-ui-success-alpha-12); color: var(--ldb-ui-text); }
+            .gclip-status.error { display: block; border-color: var(--ldb-ui-danger-alpha-35); background: var(--ldb-ui-danger-alpha-12b); color: var(--ldb-ui-text); }
+            .gclip-status.warning { display: block; border-color: var(--ldb-ui-warning-alpha-35); background: var(--ldb-ui-warning-alpha-12); color: var(--ldb-ui-text); }
+            .gclip-panel-body > .gclip-btn { width: 100%; margin-bottom: 8px; }
+            .gclip-btn-primary { /* alias for .gclip-btn */ }
+            .gclip-btn-setup { border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); color: var(--ldb-ui-text); font-weight: 550; box-shadow: none; }
+            .gclip-btn-setup:not(:disabled):hover { background: var(--ldb-ui-surface-3); box-shadow: none; }
         `);
     },
 
@@ -195,7 +82,7 @@ const GenericUI = {
         const btn = document.createElement("button");
         btn.className = "gclip-float-btn";
         btn.setAttribute("data-ldb-root", "");
-        btn.innerHTML = "📎";
+        btn.innerHTML = Icons.svg("paperclip", 20);
         btn.title = "导出到 Notion";
         btn.setAttribute("aria-label", "导出到 Notion");
         btn.addEventListener("click", (e) => {
@@ -235,15 +122,15 @@ const GenericUI = {
 
         panel.innerHTML = `
             <div class="gclip-panel-header">
-                <span>📎 导出到 Notion</span>
-                <button class="close-btn" id="gclip-close" aria-label="关闭导出面板">✕</button>
+                <span class="gclip-title"><span class="ldb-brand-mark">${Icons.svg("paperclip", 13)}</span>导出到 Notion</span>
+                <button class="close-btn" id="gclip-close" aria-label="关闭导出面板">${Icons.svg("close", 14)}</button>
             </div>
             <div class="gclip-panel-body">
                 <div class="gclip-preview">
                     <div class="title">${Utils.escapeHtml(meta.title)}</div>
                     <div class="meta">
-                        ${meta.author ? `作者: ${Utils.escapeHtml(meta.author)}<br>` : ""}
-                        ${meta.siteName ? `来源: ${Utils.escapeHtml(meta.siteName)}` : ""}
+                        ${meta.author ? `作者：${Utils.escapeHtml(meta.author)}<br>` : ""}
+                        ${meta.siteName ? `来源：${Utils.escapeHtml(meta.siteName)}` : ""}
                         ${meta.publishDate ? ` · ${Utils.escapeHtml(String(meta.publishDate))}` : ""}
                     </div>
                 </div>
@@ -275,13 +162,16 @@ const GenericUI = {
                         <label>Notion OAuth（公开集成）</label>
                         <input type="text" id="gclip-oauth-client-id" class="gclip-input" placeholder="Client ID" aria-label="OAuth Client ID">
                         <input type="password" id="gclip-oauth-client-secret" class="gclip-input" placeholder="Client Secret" aria-label="OAuth Client Secret" style="margin-top:var(--ldb-ui-spacing-md);">
-                        <input type="text" id="gclip-oauth-redirect-uri" class="gclip-input" placeholder="Redirect URI" aria-label="OAuth Redirect URI" style="margin-top:var(--ldb-ui-spacing-md);">
+                        <input type="text" id="gclip-oauth-redirect-uri" class="gclip-input" placeholder="Redirect URI" aria-label="OAuth Redirect URI" style="margin-top:var(--ldb-ui-spacing-md);font-size:var(--ldb-ui-font-size-xs);font-family:var(--ldb-ui-font-mono);">
                         <div style="display:flex;gap:var(--ldb-ui-spacing-md);flex-wrap:wrap;margin-top:var(--ldb-ui-spacing-md);">
-                            <button class="gclip-btn gclip-btn-primary" id="gclip-oauth-authorize" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">🔐 一键授权</button>
+                            <button class="gclip-btn gclip-btn-primary" id="gclip-oauth-authorize" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">${Icons.svg("lock", 13)}<span data-ldb-auth-label>一键授权</span></button>
                             <button class="gclip-btn gclip-btn-secondary" id="gclip-oauth-clear" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">断开授权</button>
                         </div>
                         <div id="gclip-oauth-status" style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-sm);"></div>
-                        <div style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-xs);">公开 OAuth 适合个人自建集成；Redirect URI 推荐共享回调 https://smith-106.github.io/LD-Notion/oauth-callback（与 Notion 后台一致；勿填 https://www.notion.so/），且集成通过 Notion 审核后授权链接才生效。若授权页提示「客户端 ID 缺失或不完整」，请核对 Client ID 为完整 UUID。敏感凭证保存在浏览器本地（GM 存储），脚本更新后无需重新输入。</div>
+                        <details class="ldb-help-details">
+                            <summary>配置说明与回调地址</summary>
+                            <div class="ldb-tip">公开 OAuth 适合个人自建集成；Redirect URI 推荐共享回调 <code>https://smith-106.github.io/LD-Notion/oauth-callback</code>（与 Notion 后台一致；勿填 <code>https://www.notion.so/</code>），且集成通过 Notion 审核后授权链接才生效。若授权页提示「客户端 ID 缺失或不完整」，请核对 Client ID 为完整 UUID。敏感凭证保存在浏览器本地（GM 存储），脚本更新后无需重新输入。</div>
+                        </details>
                     </div>
                     <div class="gclip-field">
                         <label for="gclip-export-type">导出目标类型</label>
@@ -305,7 +195,7 @@ const GenericUI = {
                         <input type="text" id="gclip-target-id" value="" placeholder="32位ID">
                     </div>
                     <div class="gclip-field" style="margin-top:calc(-1 * var(--ldb-ui-spacing-xs));">
-                        <button class="gclip-btn gclip-btn-secondary" id="gclip-toggle-manual-target" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-lg);font-size:var(--ldb-ui-font-size-sm);">高级：手动输入 ID</button>
+                        <button class="gclip-btn gclip-btn-secondary" id="gclip-toggle-manual-target" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-lg);font-size:var(--ldb-ui-font-size-xs);font-weight:500;color:var(--ldb-ui-muted);">高级：手动输入 ID</button>
                     </div>
                     <div class="gclip-field">
                         <label for="gclip-img-mode">图片处理</label>
@@ -330,11 +220,11 @@ const GenericUI = {
                     <button class="gclip-btn gclip-btn-primary" id="gclip-save-settings">保存配置</button>
                 </div>
 
-                <button class="gclip-btn gclip-btn-primary" id="gclip-export" style="display: ${isConfigured ? 'block' : 'none'};">
-                    导出当前页面
+                <button class="gclip-btn gclip-btn-primary" id="gclip-export" style="display: ${isConfigured ? 'inline-flex' : 'none'};">
+                    ${Icons.svg("upload", 14)}导出当前页面
                 </button>
-                <button class="gclip-btn gclip-btn-secondary" id="gclip-obs-export" style="display: block;">
-                    导出到 Obsidian
+                <button class="gclip-btn gclip-btn-secondary" id="gclip-obs-export" style="display: inline-flex;">
+                    ${Icons.svg("fileText", 14)}导出到 Obsidian
                 </button>
                 <!-- v3.16.0: 存为本地文件（.md/.html/.json，通用站可用，不经 Notion/Obsidian） -->
                 <div class="gclip-field" id="gclip-file-wrap" style="margin-top: var(--ldb-ui-spacing-md);">
@@ -345,7 +235,7 @@ const GenericUI = {
                             <option value="html">网页存档（.html）</option>
                             <option value="json">数据（.json）</option>
                         </select>
-                        <button class="gclip-btn gclip-btn-secondary" id="gclip-save-file" style="white-space:nowrap;">💾 存文件</button>
+                        <button class="gclip-btn gclip-btn-secondary" id="gclip-save-file" style="white-space:nowrap;">${Icons.svg("save", 13)}存文件</button>
                     </div>
                 </div>
                 <!-- v3.16.0: 发布到 linux.do（仅 linux.do 域名可用，经 Guard + 二次确认） -->
@@ -356,14 +246,14 @@ const GenericUI = {
                             <option value="topic">发新话题</option>
                             <option value="reply">回复话题</option>
                         </select>
-                        <button class="gclip-btn gclip-btn-secondary" id="gclip-publish" style="white-space:nowrap;">📮 发布</button>
+                        <button class="gclip-btn gclip-btn-secondary" id="gclip-publish" style="white-space:nowrap;">${Icons.svg("send", 13)}发布</button>
                     </div>
                     <input type="text" id="gclip-publish-title" class="gclip-input" placeholder="新话题标题（回复模式可空）" aria-label="发布标题" style="margin-top:var(--ldb-ui-spacing-md);">
                     <input type="text" id="gclip-publish-topic" class="gclip-input" placeholder="回复话题 ID（发新话题可空）" aria-label="回复话题 ID" style="margin-top:var(--ldb-ui-spacing-md);" inputmode="numeric">
                     <input type="text" id="gclip-publish-category" class="gclip-input" placeholder="分类 ID（可选，留空用站点默认）" aria-label="分类 ID" style="margin-top:var(--ldb-ui-spacing-md);" inputmode="numeric">
                 </div>
-                <button class="gclip-btn gclip-btn-setup" id="gclip-show-settings" style="display: ${isConfigured ? 'block' : 'none'};">
-                    修改配置
+                <button class="gclip-btn gclip-btn-setup" id="gclip-show-settings" style="display: ${isConfigured ? 'inline-flex' : 'none'};">
+                    ${Icons.svg("settings", 14)}修改配置
                 </button>
 
                 <div class="gclip-status" id="gclip-status" aria-live="polite"></div>
@@ -969,6 +859,7 @@ const GenericUI = {
             if (btn) {
                 btn.disabled = false;
                 btn.textContent = "导出当前页面";
+                btn.innerHTML = `${Icons.svg("upload", 14)}导出当前页面`;
             }
         }
     },
@@ -1002,7 +893,7 @@ const GenericUI = {
             GenericUI.showStatus(`存文件失败: ${error.message}`, "error");
         } finally {
             GenericUI.isExporting = false;
-            if (btn) { btn.disabled = false; btn.textContent = "💾 存文件"; }
+            if (btn) { btn.disabled = false; btn.textContent = "存文件"; btn.innerHTML = `${Icons.svg("save", 13)}存文件`; }
         }
     },
 
@@ -1070,7 +961,7 @@ const GenericUI = {
             GenericUI.showStatus(`发布失败: ${error.message}`, "error");
         } finally {
             GenericUI.isExporting = false;
-            if (btn) { btn.disabled = false; btn.textContent = "📮 发布"; }
+            if (btn) { btn.disabled = false; btn.textContent = "发布"; btn.innerHTML = `${Icons.svg("send", 13)}发布`; }
         }
     },
 

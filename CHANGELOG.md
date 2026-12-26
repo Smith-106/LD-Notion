@@ -1,3 +1,26 @@
+## [3.20.0] - 2026-12-26
+
+### feat, style & ux (全端 Notion / Linear 现代极简视觉重构、线性 SVG 图标库与体验升级)
+
+- **全局设计系统与线性 SVG 图标库**：
+  - 新增 `src/ui/icons.js`（`Icons.svg()` / `Icons.chevron()`），以 `1.8px` 描边线性 SVG 全面替换面板、快捷芯片、状态栏与操作按钮中的零散 Emoji。
+  - 重构 `src/ui/design-system.js` 的 Light / Dark 中性层级、1px 细腻描边、Indigo 品牌主色（`#4f46e5` / `#818cf8`）与实心主按钮/悬浮球令牌（`--ldb-ui-btn-bg` / `--ldb-ui-btn-text`），补充 `color-scheme: light/dark` 适配原生 `<select>` / 滚动条 / 复选框，抽取跨端共享 `.ldb-theme-btn`、`.ldb-checkbox-group`、`.ldb-help-details` 与纯原生系统字体栈（零外部字体依赖）。
+  - 同步更新 `docs/concepts/design-system.md` 设计系统规范文档。
+- **Linux.do 主面板重组与信息减噪**：
+  - 升级 `src/ui/styles.js`、`src/ui/panel-template.js`、`src/ui/bookmark-list.js`、`src/ui/report-onboarding.js`、`src/ui/workspace-insight.js` 及事件绑定（`events.js` / `ai-bindings.js` / `export-bindings.js`）：采用卡片化层级、`tabular-nums` 等宽计数与全宽均衡的同步中心卡片，将 6 个次级可视化入口折叠进 `<details>` 抽屉，精简引导与结果报告卡片层次。
+- **AI 对话面板与 Markdown 排版升级**：
+  - 拆分 `src/ui/chat-styles.js` 并升级 `src/ui/ai-chat-ui.js`：主面板对话区高度扩展至 `clamp(350px, 54vh, 520px)`，优化助手气泡阴影、输入框与发送按钮基线对齐，缩短输入框占位符消除单行截断。
+  - 升级 XSS 安全 `ChatUI.safeMarkdown()`，支持围栏代码块（`.ldb-chat-codeblock`）、行内 `<code>`（`box-decoration-break: clone`）、粗体与换行，并补充单元测试（`tests/ux-craft-a11y.test.js`）。
+- **跨端视觉一致（Notion / 通用剪藏 / MV3 Popup / 鉴权按钮）**：
+  - 统一 `src/ui/notion-site-ui.js` 与 `src/ui/generic-ui.js` 的 48px 深 Indigo 悬浮球、`flex-column` 吸顶顶栏、100% 满宽表单输入、等宽 Redirect URI 输入框、可折叠 OAuth 说明 `<details>` 与 CSS 箭头旋转动效。
+  - `src/auth/index.js` 通过 `[data-ldb-auth-label]` 精准更新授权按钮文字以保留 SVG 锁图标（严格遵循 `ARCH-01` 零 UI 反向依赖）。
+  - 重构 `scripts/extension/extension-surfaces.js` 的 MV3 Extension Popup 为同套 Light / Dark 令牌、SVG 行动卡片与 hover 箭头反馈。
+- **危险确认弹窗与撤销 Toast 微交互**：
+  - `src/security/index.js` 为 `ConfirmationDialog` 接入线性警示 SVG 图标、底部满宽 3px 猩红倒计时条并修复 `offsetWidth` 强制重排时序；`src/ui/main-ui.js` 移除扩展安装提示多余倒计时；`UndoManager` 浮条层级置于 `--ldb-ui-z-index-float` 严格高于确认弹窗遮罩并自带 3px 倒计时条。
+- **文档与测试卫生清理**：
+  - 同步包含上一提交（`eec37b3`）对 `README.md`、`TUTORIAL.md`、`docs/architecture/security.md` 历史过时描述及 `tests/e2e/userscript-a11y-leak.spec.js` 未使用参数的清理。
+- **验证**：15 张 Light/Dark 实机 Chromium 截图独立视觉验收通过（主面板 9.2/10、跨端界面 9.3/10，0 Critical / 0 Major）；Vitest 140 文件 / 2104 用例 + legacy 三件套、`verify:delivery`（13 维度）、`verify:e2e`（5/5 Chromium 双形态）、`verify-contrast-tokens.js`（30 组 WCAG 2.2 AA `>=4.5:1`）、`perf-baseline.js`、6 端版本与 `SHA256SUMS.txt` 复验及 `docs:build` 全绿通过。
+
 ## [3.19.0] - 2026-12-26
 
 ### feat, fix & security (北极星 M1–M6 全面成熟度升级、MV3 对等、Playwright 双形态 E2E 与干净检出 CI 修复)

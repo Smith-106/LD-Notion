@@ -17,6 +17,7 @@ const { BookmarkExporter } = require("../../bridge");
 const { UICommandService } = require("../../coordination/UICommandService");
 const { HTMLToMarkdown, ObsidianAPI } = require("../../api");
 const { SyncLock } = require("../../sync-lock");
+const { Icons } = require("../icons");
 
 // IMP-H20: 抽取 Obsidian 批量导出与图片处理共享助手，消除 file/base64 双重实现并压平深层嵌套
 const waitIfPausedOrCancelled = async () => {
@@ -253,7 +254,7 @@ const bindExport = (ctx) => {
             refs.exportBtn.disabled = true;
             refs.exportBtns.style.display = "none";
             refs.controlBtns.style.display = "flex";
-            refs.pauseBtn.innerHTML = "⏸️ 暂停";
+            refs.pauseBtn.innerHTML = `${Icons.svg("pause", 13)}暂停`;
             refs.pauseBtn.classList.add("ldb-btn-warning");
             refs.pauseBtn.classList.remove("ldb-btn-primary");
 
@@ -356,7 +357,7 @@ const bindExport = (ctx) => {
             refs.exportBtns.style.display = "none";
             refs.controlBtns.style.display = "flex";
             // P4 收敛(c13): 与 Notion 导出同款重置 —— 上轮暂停态标签/样式不得残留到本轮
-            refs.pauseBtn.innerHTML = "⏸️ 暂停";
+            refs.pauseBtn.innerHTML = `${Icons.svg("pause", 13)}暂停`;
             refs.pauseBtn.classList.add("ldb-btn-warning");
             refs.pauseBtn.classList.remove("ldb-btn-primary");
             UI.refs.reportContainer.innerHTML = "";
@@ -642,10 +643,8 @@ const bindExport = (ctx) => {
         // 日志面板事件
         refs.logToggleBtn.onclick = (e) => {
             if (e && e.isTrusted === false) return;
-            const content = refs.logContent
-            const arrow = refs.logArrow
+            const content = refs.logContent;
             content.classList.toggle("collapsed");
-            arrow.textContent = content.classList.contains("collapsed") ? "▶" : "▼";
             // P2:aria-expanded 同步 + 键盘可达(Enter/Space)
             refs.logToggleBtn.setAttribute("aria-expanded", String(!content.classList.contains("collapsed")));
 

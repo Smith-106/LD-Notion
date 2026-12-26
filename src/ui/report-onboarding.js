@@ -8,6 +8,7 @@
 const { MSG } = require("../config");
 const { Utils } = require("../utils");
 const ErrorModel = require("../errors/ErrorModel");
+const { Icons } = require("./icons");
 
 const ERROR_KIND_LABELS = Object.freeze({
     auth: "认证凭据问题",
@@ -60,39 +61,39 @@ function buildReportHtml(results, options = {}) {
     const { hasOAuthClientId = false } = options;
 
     let html = '<div class="ldb-report">';
-    html += '<div class="ldb-report-title">📊 导出报告</div>';
+    html += `<div class="ldb-report-title">${Icons.svg("barChart", 14)}<span>导出报告</span></div>`;
 
     const authAborted = results?.authAborted
         || (results?.aborted === true ? { reason: "认证失败" } : null);
     let reauthorizeBtnHtml = "";
     if (authAborted && hasOAuthClientId) {
-        reauthorizeBtnHtml = '<button type="button" class="ldb-btn ldb-btn-primary ldb-reauthorize-btn" style="margin-top:8px;">🔄 重新授权</button>';
+        reauthorizeBtnHtml = `<button type="button" class="ldb-btn ldb-btn-primary ldb-btn-small ldb-reauthorize-btn" style="margin-top:8px;">${Icons.svg("refresh", 12)}重新授权</button>`;
     }
     if (authAborted) {
         const authCode = String(authAborted.authCode || "").toLowerCase();
-        let authTitle = "⛔ 已中止导出：Notion 认证失败（API token 无效且无法自动续签）";
+        let authTitle = "已中止导出：Notion 认证失败（API token 无效且无法自动续签）";
         let authHint = "请检查 Notion API Key 或重新 OAuth 一键授权后，再次点击导出即可续传剩余项。";
         if (authCode === "empty_token") {
-            authTitle = "⛔ 已中止导出：未读取到已保存的 Notion API Key";
+            authTitle = "已中止导出：未读取到已保存的 Notion API Key";
             authHint = "请到设置页重新粘贴保存 API Key（secret_/ntn_ 开头），或重新 OAuth 一键授权。";
         } else if (authCode === "format_suspect") {
-            authTitle = "⛔ 已中止导出：Notion API Key 格式异常";
+            authTitle = "已中止导出：Notion API Key 格式异常";
             authHint = "Key 应以 secret_ 或 ntn_ 开头；疑似复制不完整或误贴其他凭证，请从 Notion 集成页面用 Copy 按钮重新复制。";
         } else if (authCode === "invalid_bearer_token" || authCode === "unauthorized") {
-            authTitle = "⛔ 已中止导出：Notion 拒绝了该 API Key";
+            authTitle = "已中止导出：Notion 拒绝了该 API Key";
             authHint = "Key 可能已失效（集成被删除/轮换）或复制不完整。请到 Notion Integrations 重新复制（勿含空格/换行），或重新 OAuth 一键授权。";
         }
-        html += `<div class="ldb-report-item failed" style="padding:8px 12px;margin-bottom:6px;border-radius:6px;background:var(--ldb-ui-danger-alpha-12);">
-            <div>${authTitle}</div>
-            <div style="margin-top:4px;font-size:12px;opacity:.85;">${Utils.escapeHtml(Utils.truncateText(String(authAborted.reason || ""), 160))}</div>
-            <div style="margin-top:4px;font-size:12px;opacity:.85;">${authHint}</div>
+        html += `<div class="ldb-report-item failed" style="display:block;padding:10px 12px;margin-bottom:8px;border-radius:8px;border:1px solid var(--ldb-ui-danger-alpha-35);background:var(--ldb-ui-danger-alpha-12);">
+            <div class="ldb-flex-center-gap" style="font-weight:600;color:var(--ldb-ui-danger);">${Icons.svg("xCircle", 14)}<span>${authTitle}</span></div>
+            <div style="margin-top:4px;font-size:12px;color:var(--ldb-ui-muted);">${Utils.escapeHtml(Utils.truncateText(String(authAborted.reason || ""), 160))}</div>
+            <div style="margin-top:4px;font-size:12px;color:var(--ldb-ui-muted);">${authHint}</div>
             ${reauthorizeBtnHtml}
         </div>`;
     }
 
     if (success.length > 0) {
         html += '<div class="ldb-report-section">';
-        html += `<div class="ldb-report-section-title">✅ 成功 (${success.length})</div>`;
+        html += `<div class="ldb-report-section-title"><span style="color:var(--ldb-ui-success);">${Icons.svg("checkCircle", 14)}</span><span>成功 (${success.length})</span></div>`;
         success.slice(0, 10).forEach((item) => {
             const safeUrl = /^https?:\/\//i.test(String(item.url || "")) ? item.url : "";
             html += `<div class="ldb-report-item success">
@@ -110,9 +111,9 @@ function buildReportHtml(results, options = {}) {
     if (failed.length > 0) {
         const groups = groupFailedItems(failed);
         html += '<div class="ldb-report-section">';
-        html += `<div class="ldb-report-section-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span>❌ 失败 (${failed.length})</span>
-            <button type="button" class="ldb-btn ldb-btn-secondary ldb-retry-failed-btn" style="padding:4px 10px;font-size:12px;">🔄 重试失败项 (${failed.length})</button>
+        html += `<div class="ldb-report-section-title" style="justify-content:space-between;">
+            <span class="ldb-flex-center-gap"><span style="color:var(--ldb-ui-danger);">${Icons.svg("xCircle", 14)}</span><span>失败 (${failed.length})</span></span>
+            <button type="button" class="ldb-btn ldb-btn-secondary ldb-retry-failed-btn" style="padding:4px 10px;font-size:12px;">${Icons.svg("refresh", 12)}重试失败项 (${failed.length})</button>
         </div>`;
 
         let renderedCount = 0;
@@ -120,7 +121,7 @@ function buildReportHtml(results, options = {}) {
             html += `<div class="ldb-report-group" data-error-kind="${Utils.escapeHtml(group.kind)}">`;
             html += `<div class="ldb-report-group-title">${Utils.escapeHtml(group.label)} (${group.items.length})</div>`;
             if (!authAborted && group.action) {
-                html += `<div class="ldb-report-item" style="color: var(--ldb-ui-accent);padding:6px 10px;margin-bottom:6px;border-radius:6px;background:var(--ldb-ui-accent-alpha-12);">💡 建议：${Utils.escapeHtml(Utils.truncateText(group.action, 220))}</div>`;
+                html += `<div class="ldb-report-item" style="color: var(--ldb-ui-accent);padding:6px 10px;margin-bottom:6px;border-radius:6px;background:var(--ldb-ui-accent-alpha-10);">${Icons.svg("info", 13)}<span>建议：${Utils.escapeHtml(Utils.truncateText(group.action, 220))}</span></div>`;
             }
             for (const item of group.items) {
                 if (renderedCount >= 20) break;
@@ -128,7 +129,7 @@ function buildReportHtml(results, options = {}) {
                 const fullTitle = item.title || "";
                 const fullError = item.error || "";
                 html += `<div class="ldb-report-item failed" title="${Utils.escapeHtml(fullTitle)}">
-                    <span>✗</span>
+                    <span style="color:var(--ldb-ui-danger);">${Icons.svg("close", 12)}</span>
                     <span>${Utils.escapeHtml(Utils.truncateText(fullTitle, 35))}</span>
                 </div>`;
                 html += `<div class="ldb-report-error" tabindex="0" role="button" aria-label="点击或按回车复制完整错误" data-err="${Utils.escapeHtml(fullError)}" title="点击或按回车复制完整错误" style="cursor:pointer;">${Utils.escapeHtml(Utils.truncateText(fullError, 120))}</div>`;
@@ -144,7 +145,7 @@ function buildReportHtml(results, options = {}) {
 
     if (skipped && skipped.length > 0) {
         html += '<div class="ldb-report-section">';
-        html += `<div class="ldb-report-section-title">⏭️ 已跳过 (${skipped.length})</div>`;
+        html += `<div class="ldb-report-section-title">${Icons.svg("skipForward", 13)}<span>已跳过 (${skipped.length})</span></div>`;
         html += `<div class="ldb-report-item" style="color: var(--ldb-ui-muted);">
             <span>${authAborted ? "认证中止后未尝试" : "由于取消操作"}，${skipped.length} 个收藏未导出</span>
         </div>`;
@@ -181,30 +182,31 @@ function renderOnboardingChecklist(ctx = {}) {
         ? `<div class="ldb-hint" style="margin-top:2px;">${Utils.escapeHtml(MSG.WORKSPACE_NO_DATABASES_HINT.replace(/^。/, ""))}</div>`
         : "";
 
+    const stepBadge = (done, num) => `<span class="ldb-onboarding-step-badge">${done ? Icons.svg("check", 11) : num}</span>`;
     container.style.display = "block";
     container.innerHTML = `
         <div class="ldb-onboarding-header">
-            <span>🚀 首次配置检查清单（3 步就绪）</span>
+            <span class="ldb-flex-center-gap">${Icons.svg("compass", 14)}<span>首次配置检查清单（3 步就绪）</span></span>
             <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-onboarding-dismiss" style="padding:2px 8px;font-size:11px;">不再显示</button>
         </div>
         <div class="ldb-onboarding-step ${hasAuth ? "done" : ""}" data-step="1">
-            <span>${hasAuth ? "✅" : "1️⃣"}</span>
-            <div>${hasAuth ? (isOAuth ? "已通过 Notion OAuth 完成授权" : "已配置 Notion API Key") : "前往「⚙️ 设置」填写 API Key 或完成公开 OAuth 一键授权"}</div>
+            ${stepBadge(hasAuth, "1")}
+            <div>${hasAuth ? (isOAuth ? "已通过 Notion OAuth 完成授权" : "已配置 Notion API Key") : "前往「设置」填写 API Key 或完成公开 OAuth 一键授权"}</div>
         </div>
         <div class="ldb-onboarding-step ${hasTarget ? "done" : ""}" data-step="2">
-            <span>${hasTarget ? "✅" : "2️⃣"}</span>
+            ${stepBadge(hasTarget, "2")}
             <div>
-                <div>${hasTarget ? "已选定导出数据库 / 页面目标" : "在「⚙️ 设置」刷新工作区并选定目标数据库 / 页面"}</div>
+                <div>${hasTarget ? "已选定导出数据库 / 页面目标" : "在「设置」刷新工作区并选定目标数据库 / 页面"}</div>
                 ${step2Hint}
             </div>
         </div>
         <div class="ldb-onboarding-step ${hasExportedAny ? "done" : ""}" data-step="3">
-            <span>${hasExportedAny ? "✅" : "3️⃣"}</span>
+            ${stepBadge(hasExportedAny, "3")}
             <div>${hasExportedAny ? "已完成首条导出验证" : "点击下方「加载收藏列表」并试导出 1 条验证连通性"}</div>
         </div>
         <div class="ldb-flex-gap ldb-mt-8">
-            ${!hasAuth || !hasTarget ? '<button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-onboarding-goto-settings" style="padding:4px 10px;font-size:12px;">⚙️ 前往设置</button>' : ""}
-            ${hasAuth && hasTarget && !hasExportedAny ? '<button type="button" class="ldb-btn ldb-btn-primary" id="ldb-onboarding-load-trial" style="padding:4px 10px;font-size:12px;">🔄 加载并试导出</button>' : ""}
+            ${!hasAuth || !hasTarget ? `<button type="button" class="ldb-btn ldb-btn-secondary ldb-btn-small" id="ldb-onboarding-goto-settings">${Icons.svg("settings", 12)}前往设置</button>` : ""}
+            ${hasAuth && hasTarget && !hasExportedAny ? `<button type="button" class="ldb-btn ldb-btn-primary ldb-btn-small" id="ldb-onboarding-load-trial">${Icons.svg("refresh", 12)}加载并试导出</button>` : ""}
         </div>
     `;
 
