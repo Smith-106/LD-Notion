@@ -264,7 +264,7 @@ const bindAISection = (ctx) => {
                 const name = Utils.escapeHtml(t.name || "未命名");
                 const prompt = Utils.escapeHtml((t.prompt || "").substring(0, 50));
                 return `<div class="ldb-setting-row" style="justify-content: space-between; padding: var(--ldb-ui-spacing-3xs) 0;">
-                    <span style="font-size: 12px;">${icon} <strong>${name}</strong> <span style="color: var(--ldb-ui-muted);">${prompt}${t.prompt && t.prompt.length > 50 ? "..." : ""}</span></span>
+                    <span style="font-size: var(--ldb-ui-font-size-sm);">${icon} <strong>${name}</strong> <span style="color: var(--ldb-ui-muted);">${prompt}${t.prompt && t.prompt.length > 50 ? "..." : ""}</span></span>
                     <button class="ldb-btn ldb-btn-secondary" data-template-delete="${i}" style="padding: var(--ldb-ui-spacing-3xs) var(--ldb-ui-spacing-sm); font-size: var(--ldb-ui-font-size-xs);">删除</button>
                 </div>`;
             }).join("");

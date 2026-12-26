@@ -34,6 +34,7 @@ const WHITELIST = Object.freeze({
         ldb_ai_categories: { scope: "shared", kind: "string" },
         ldb_export_concurrency: { scope: "shared", kind: "number", min: 1, max: 10 },
         ldb_theme_preference: { scope: "shared", kind: "string" },
+        ldb_font_scale: { scope: "shared", kind: "string" },
         // W(p): 个性化, shared 剔除
         ldb_agent_persona_name: { scope: "personal", kind: "string" },
         ldb_agent_persona_tone: { scope: "personal", kind: "string" },

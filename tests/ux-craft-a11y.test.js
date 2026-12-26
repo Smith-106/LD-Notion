@@ -777,4 +777,84 @@ describe("UI 美化升级：统一 SVG 图标、真实 DOM 主题图标与 ChatU
         expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
         expect(html).toContain("&lt;img src=x onerror=&quot;alert(2)&quot;&gt;");
     });
+
+    it("DesignSystem 可调字号支持钳制、步进、预设循环、持久化与 DOM 控件同步", () => {
+        Storage.remove(CONFIG.STORAGE_KEYS.FONT_SCALE);
+        expect(DesignSystem.normalizeFontScale("0.2")).toBe(DesignSystem.FONT_SCALE_MIN);
+        expect(DesignSystem.normalizeFontScale("3.5")).toBe(DesignSystem.FONT_SCALE_MAX);
+        expect(DesignSystem.normalizeFontScale("not-a-number")).toBe(DesignSystem.FONT_SCALE_DEFAULT);
+
+        const cssProps = {};
+        const fontBtn = { title: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+        const rangeEl = { value: "100" };
+        const valueEl = { textContent: "" };
+        const decBtn = {};
+        const incBtn = {};
+        const presetBtns = [0.9, 1, 1.15, 1.3].map((v) => ({
+            attrs: { "data-ldb-font-preset": String(v) },
+            active: false,
+            getAttribute(k) { return this.attrs[k]; },
+            setAttribute(k, val) { this.attrs[k] = val; },
+            classList: { toggle(cls, on) { if (cls === "active") this._active = on; } },
+        }));
+        const rootEl = {
+            setAttribute: () => {},
+            style: { setProperty: (k, v) => { cssProps[k] = v; } },
+            querySelectorAll: (sel) => {
+                if (sel === ".ldb-font-btn") return [fontBtn];
+                if (sel === "[data-ldb-font-preset]") return presetBtns;
+                return [];
+            },
+            querySelector: (sel) => {
+                if (sel === "#ldb-font-scale-range") return rangeEl;
+                if (sel === "#ldb-font-scale-value") return valueEl;
+                if (sel === "#ldb-font-scale-dec") return decBtn;
+                if (sel === "#ldb-font-scale-inc") return incBtn;
+                return null;
+            },
+        };
+        const origQsa = document.querySelectorAll;
+        document.querySelectorAll = (sel) => {
+            if (sel === "[data-ldb-root]") return [rootEl];
+            if (sel === ".ldb-font-btn") return [fontBtn];
+            if (sel === "[data-ldb-font-preset]") return presetBtns;
+            return [];
+        };
+        try {
+            DesignSystem.setFontScale(1);
+            DesignSystem.bindFontControls(rootEl);
+            expect(cssProps["--ldb-ui-font-scale"]).toBe("1");
+            expect(valueEl.textContent).toBe("100%（标准）");
+
+            // 顶栏按钮预设循环：1 -> 1.15 -> 1.3 -> 0.9 -> 1
+            fontBtn.onclick();
+            expect(DesignSystem.getFontScale()).toBe(1.15);
+            expect(Storage.get(CONFIG.STORAGE_KEYS.FONT_SCALE)).toBe("1.15");
+            expect(cssProps["--ldb-ui-font-scale"]).toBe("1.15");
+            expect(rangeEl.value).toBe("115");
+
+            fontBtn.onclick();
+            expect(DesignSystem.getFontScale()).toBe(1.3);
+            fontBtn.onclick();
+            expect(DesignSystem.getFontScale()).toBe(0.9);
+            fontBtn.onclick();
+            expect(DesignSystem.getFontScale()).toBe(1);
+
+            // A+ / A- 步进与滑块联动
+            incBtn.onclick();
+            expect(DesignSystem.getFontScale()).toBe(1.05);
+            decBtn.onclick();
+            expect(DesignSystem.getFontScale()).toBe(1);
+            rangeEl.oninput({ target: { value: "125" } });
+            expect(DesignSystem.getFontScale()).toBe(1.25);
+            expect(valueEl.textContent).toBe("125%");
+            presetBtns[3].onclick();
+            expect(DesignSystem.getFontScale()).toBe(1.3);
+            expect(presetBtns[3].attrs["aria-pressed"]).toBe("true");
+        } finally {
+            document.querySelectorAll = origQsa;
+            DesignSystem.setFontScale(1);
+            Storage.remove(CONFIG.STORAGE_KEYS.FONT_SCALE);
+        }
+    });
 });

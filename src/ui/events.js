@@ -115,10 +115,9 @@ const UIEvents = {
             });
         };
 
-        // 主题切换
-        refs.themeToggleBtn.onclick = () => {
-            DesignSystem.toggleTheme();
-        };
+        // 主题切换与字号缩放
+        refs.themeToggleBtn.onclick = () => { DesignSystem.toggleTheme(); };
+        DesignSystem.bindFontControls(panel);
 
         // === Section 1: Tab 切换 + 面板操作 (L95-1437) ===
         // Tab 切换（M4: 维护 roving tabindex，仅活动 Tab 处于 Tab 序列）

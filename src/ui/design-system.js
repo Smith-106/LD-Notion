@@ -15,11 +15,67 @@ const DesignSystem = {
         GENERIC: "ldb-ui-generic",
     },
 
-    // 主题管理
+    // 主题与字号缩放管理
     _theme: "auto",
+    _fontScale: 1,
     _mediaQuery: null,
+    FONT_SCALE_MIN: 0.85, FONT_SCALE_MAX: 1.4, FONT_SCALE_DEFAULT: 1,
+    FONT_SCALE_PRESETS: Object.freeze([
+        { value: 0.9, label: "小" }, { value: 1, label: "标准" }, { value: 1.15, label: "大" }, { value: 1.3, label: "超大" },
+    ]),
+    normalizeFontScale: (raw) => {
+        const n = Number.parseFloat(String(raw ?? ""));
+        return Number.isFinite(n) ? Math.round(Math.min(DesignSystem.FONT_SCALE_MAX, Math.max(DesignSystem.FONT_SCALE_MIN, n)) * 100) / 100 : DesignSystem.FONT_SCALE_DEFAULT;
+    },
+    getFontScale: () => DesignSystem._fontScale,
+    setFontScale: (scale) => {
+        const next = DesignSystem.normalizeFontScale(scale);
+        DesignSystem._fontScale = next;
+        Storage.set(CONFIG.STORAGE_KEYS.FONT_SCALE, String(next));
+        DesignSystem._applyFontScale();
+        return next;
+    },
+    stepFontScale: (delta) => DesignSystem.setFontScale(DesignSystem._fontScale + Number(delta || 0)),
+    cycleFontScale: () => {
+        const next = DesignSystem.FONT_SCALE_PRESETS.find((p) => p.value > DesignSystem._fontScale + 0.01) || DesignSystem.FONT_SCALE_PRESETS[0];
+        return DesignSystem.setFontScale(next.value);
+    },
+    _applyFontScale: () => {
+        const scale = DesignSystem.normalizeFontScale(DesignSystem._fontScale);
+        DesignSystem._fontScale = scale;
+        const pct = Math.round(scale * 100);
+        const matched = DesignSystem.FONT_SCALE_PRESETS.find((p) => Math.abs(p.value - scale) < 0.015);
+        const label = matched ? `${pct}%（${matched.label}）` : `${pct}%`;
+        document.querySelectorAll("[data-ldb-root]").forEach((el) => {
+            if (el && el.style && typeof el.style.setProperty === "function") el.style.setProperty("--ldb-ui-font-scale", String(scale));
+            if (typeof el.querySelector === "function") {
+                const range = el.querySelector("#ldb-font-scale-range"); if (range) range.value = String(pct);
+                const valEl = el.querySelector("#ldb-font-scale-value"); if (valEl) valEl.textContent = label;
+            }
+        });
+        document.querySelectorAll(".ldb-font-btn").forEach((btn) => {
+            btn.title = `字体大小：${label}，点击切换下一档`;
+            if (typeof btn.setAttribute === "function") { btn.setAttribute("data-font-scale", String(scale)); btn.setAttribute("aria-label", btn.title); }
+        });
+        document.querySelectorAll("[data-ldb-font-preset]").forEach((btn) => {
+            const pVal = Number.parseFloat(btn.getAttribute("data-ldb-font-preset") || "");
+            const active = Number.isFinite(pVal) && Math.abs(pVal - scale) < 0.015;
+            if (btn.classList) btn.classList.toggle("active", active);
+            if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", String(active));
+        });
+    },
+    bindFontControls: (root) => {
+        const scope = root && typeof root.querySelectorAll === "function" ? root : document;
+        scope.querySelectorAll(".ldb-font-btn").forEach((btn) => { btn.onclick = () => DesignSystem.cycleFontScale(); });
+        const range = scope.querySelector("#ldb-font-scale-range"); if (range) range.oninput = (e) => DesignSystem.setFontScale(Number(e.target.value) / 100);
+        const dec = scope.querySelector("#ldb-font-scale-dec"); if (dec) dec.onclick = () => DesignSystem.stepFontScale(-0.05);
+        const inc = scope.querySelector("#ldb-font-scale-inc"); if (inc) inc.onclick = () => DesignSystem.stepFontScale(0.05);
+        scope.querySelectorAll("[data-ldb-font-preset]").forEach((btn) => { btn.onclick = () => DesignSystem.setFontScale(Number(btn.getAttribute("data-ldb-font-preset"))); });
+        DesignSystem._applyFontScale();
+    },
     initTheme: () => {
         DesignSystem._theme = Storage.get(CONFIG.STORAGE_KEYS.THEME_PREFERENCE, CONFIG.DEFAULTS.themePreference);
+        DesignSystem._fontScale = DesignSystem.normalizeFontScale(Storage.get(CONFIG.STORAGE_KEYS.FONT_SCALE, CONFIG.DEFAULTS.fontScale));
         DesignSystem._applyTheme();
         if (DesignSystem._mediaQuery) return;
         DesignSystem._mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -46,6 +102,7 @@ const DesignSystem = {
         document.querySelectorAll("[data-ldb-root]").forEach(el => {
             el.setAttribute("data-ldb-theme", effective);
         });
+        DesignSystem._applyFontScale();
         // 同步所有主题切换按钮(F-UI-11:三态 auto→light→dark→auto，三态图标互斥；真实 DOM 渲染线性 SVG)
         document.querySelectorAll(".ldb-theme-btn").forEach(btn => {
             const isDomBtn = typeof btn.setAttribute === "function";
@@ -176,12 +233,13 @@ const DesignSystem = {
             --ldb-ui-spacing-xl: 12px;
             --ldb-ui-spacing-2xl: 14px;
             --ldb-ui-spacing-3xl: 18px;
-            --ldb-ui-font-size-xs: 11px;
-            --ldb-ui-font-size-sm: 12px;
-            --ldb-ui-font-size-md: 13px;
-            --ldb-ui-font-size-lg: 14px;
-            --ldb-ui-font-size-xl: 20px;
-            --ldb-ui-font-size-2xl: 22px;
+            --ldb-ui-font-scale: 1;
+            --ldb-ui-font-size-xs: calc(12.5px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-sm: calc(14px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-md: calc(15px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-lg: calc(16.5px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-xl: calc(22px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-2xl: calc(24px * var(--ldb-ui-font-scale, 1));
             --ldb-ui-z-index-panel: 2147483640;
             --ldb-ui-z-index-panel-top: 2147483641;
             --ldb-ui-z-index-overlay: 2147483646;
@@ -362,8 +420,8 @@ const DesignSystem = {
             border-radius: var(--ldb-ui-radius-md);
             box-shadow: var(--ldb-ui-shadow);
             backdrop-filter: blur(14px);
-            padding: 11px 14px 14px;
-            max-width: min(420px, calc(100vw - 48px));
+            padding: 12px 15px 15px;
+            max-width: min(448px, calc(100vw - 48px));
             overflow: hidden;
             isolation: isolate;
             opacity: 0;
@@ -450,14 +508,14 @@ const DesignSystem = {
             background: var(--ldb-ui-surface-2);
             border: 1px solid var(--ldb-ui-border);
             border-radius: var(--ldb-ui-radius-sm);
-            padding: 7px 10px;
+            padding: 8px 11px;
             outline: 2px solid transparent;
             transition: border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), box-shadow var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
         .ldb-panel select,
         .ldb-notion-panel select,
         .gclip-panel select {
-            padding-right: 26px;
+            padding-right: 28px;
         }
 
         .ldb-panel input:hover:not(:disabled),
@@ -559,15 +617,15 @@ const DesignSystem = {
             display: inline-flex;
             align-items: center;
             gap: 7px;
-            font-size: 13.5px;
+            font-size: calc(16px * var(--ldb-ui-font-scale, 1));
             font-weight: 650;
             color: var(--ldb-ui-text);
             letter-spacing: -0.01em;
         }
 
         .ldb-brand-mark {
-            width: 22px;
-            height: 22px;
+            width: 24px;
+            height: 24px;
             border-radius: var(--ldb-ui-radius-xs);
             background: var(--ldb-ui-accent-alpha-12);
             color: var(--ldb-ui-accent);
@@ -578,16 +636,18 @@ const DesignSystem = {
         }
 
         .ldb-theme-btn,
+        .ldb-font-btn,
         .ldb-header-btn,
         .ldb-notion-header-btn,
         .gclip-panel-header .close-btn {
-            width: 28px; height: 28px; min-width: 28px; min-height: 28px;
+            width: 30px; height: 30px; min-width: 30px; min-height: 30px;
             border-radius: var(--ldb-ui-radius-xs); border: 1px solid transparent; background: transparent;
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
             color: var(--ldb-ui-muted); cursor: pointer; user-select: none;
             display: inline-flex; align-items: center; justify-content: center; padding: 0; line-height: 1;
         }
         .ldb-theme-btn:hover,
+        .ldb-font-btn:hover,
         .ldb-header-btn:hover,
         .ldb-notion-header-btn:hover,
         .gclip-panel-header .close-btn:hover {
@@ -598,7 +658,7 @@ const DesignSystem = {
         .gclip-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
             border: 1px solid transparent; background: var(--ldb-ui-btn-bg); color: var(--ldb-ui-btn-text);
-            border-radius: var(--ldb-ui-radius-sm); padding: 7px 12px; font-size: var(--ldb-ui-font-size-md);
+            border-radius: var(--ldb-ui-radius-sm); padding: 8px 13px; font-size: var(--ldb-ui-font-size-md);
             line-height: 1.35; cursor: pointer; user-select: none; font-weight: 600; box-shadow: var(--ldb-ui-shadow-xs);
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), transform var(--ldb-ui-duration-instant) var(--ldb-ui-ease-out), box-shadow var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
@@ -667,7 +727,7 @@ const DesignSystem = {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            font-size: 13px;
+            font-size: var(--ldb-ui-font-size-md);
             font-weight: 650;
             letter-spacing: -0.01em;
             margin-bottom: 10px;
@@ -680,17 +740,17 @@ const DesignSystem = {
         .ldb-mb-8 { margin-bottom: 8px; }
         .ldb-flex-gap { display: flex; gap: 8px; }
         .ldb-nowrap-badge { padding: 6px 10px; white-space: nowrap; }
-        .ldb-hint { font-size: 12px; color: var(--ldb-ui-muted); line-height: 1.5; }
+        .ldb-hint { font-size: calc(13.5px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); line-height: 1.5; }
         .ldb-section-divider { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ldb-ui-border); }
         .ldb-flex-center-gap { display: flex; align-items: center; gap: 8px; }
         .ldb-inline-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
         .ldb-setting-row { margin-bottom: 8px; }
-        .ldb-setting-row label { font-size: 12px; color: var(--ldb-ui-text); }
-        .ldb-check-label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--ldb-ui-text); }
+        .ldb-setting-row label { font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); }
+        .ldb-check-label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); }
         .ldb-checkbox-group { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
         .ldb-checkbox-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); }
         .ldb-sub-group { padding: 10px; border-radius: var(--ldb-ui-radius-sm); border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); margin-bottom: 10px; }
-        .ldb-sub-group-title { font-size: 11.5px; font-weight: 650; color: var(--ldb-ui-text); opacity: 0.88; letter-spacing: 0.01em; margin-bottom: 8px; }
+        .ldb-sub-group-title { font-size: calc(13.5px * var(--ldb-ui-font-scale, 1)); font-weight: 650; color: var(--ldb-ui-text); opacity: 0.88; letter-spacing: 0.01em; margin-bottom: 8px; }
 
         .ldb-section {
             padding: 10px 0;
@@ -712,8 +772,8 @@ const DesignSystem = {
         .gclip-field label,
         .ldb-form-group label {
             display: block;
-            margin-bottom: 5px;
-            font-size: 12px;
+            margin-bottom: 6px;
+            font-size: var(--ldb-ui-font-size-sm);
             font-weight: 600;
             color: var(--ldb-ui-muted);
         }
@@ -724,20 +784,20 @@ const DesignSystem = {
         }
 
         .ldb-tip {
-            margin-top: 5px;
-            font-size: 11.5px;
-            line-height: 1.5;
+            margin-top: 6px;
+            font-size: calc(13px * var(--ldb-ui-font-scale, 1));
+            line-height: 1.55;
             color: var(--ldb-ui-muted);
         }
 
         .ldb-tip code {
-            font-family: var(--ldb-ui-font-mono); font-size: 11px; padding: 1px 4px;
+            font-family: var(--ldb-ui-font-mono); font-size: var(--ldb-ui-font-size-xs); padding: 1px 5px;
             border-radius: 4px; background: var(--ldb-ui-surface-3); word-break: break-all;
         }
         .ldb-help-details { margin-top: 6px; }
         .ldb-help-details > summary {
-            font-size: 11.5px; color: var(--ldb-ui-muted); cursor: pointer; user-select: none;
-            padding: 3px 0; list-style-position: inside;
+            font-size: calc(13px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); cursor: pointer; user-select: none;
+            padding: 4px 0; list-style-position: inside;
         }
         .ldb-help-details > summary:hover { color: var(--ldb-ui-text); }
         .ldb-help-details[open] > .ldb-tip {
@@ -761,7 +821,7 @@ const DesignSystem = {
             border: 1px solid var(--ldb-ui-border);
             background: var(--ldb-ui-surface-2);
             color: var(--ldb-ui-text);
-            font-size: 12px;
+            font-size: var(--ldb-ui-font-size-sm);
             line-height: 1.5;
             margin-top: 8px;
         }
@@ -817,6 +877,7 @@ const DesignSystem = {
         @media (pointer: coarse) {
             .ldb-panel .ldb-theme-btn,
             .ldb-notion-panel .ldb-theme-btn,
+            .ldb-font-btn,
             .ldb-header-btn,
             .ldb-notion-header-btn,
             .gclip-panel-header .close-btn,
@@ -884,7 +945,7 @@ const DesignSystem = {
         .ldb-confirm-dialog {
             position: relative; background: var(--ldb-ui-surface); color: var(--ldb-ui-text);
             border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius);
-            box-shadow: var(--ldb-ui-shadow); max-width: 420px; width: calc(100vw - 48px);
+            box-shadow: var(--ldb-ui-shadow); max-width: clamp(420px, calc(480px * var(--ldb-ui-font-scale, 1)), calc(100vw - 48px)); width: calc(100vw - 48px);
             max-height: 80vh; overflow-y: auto; overflow-x: hidden; padding: 18px 20px 20px;
             box-sizing: border-box; animation: ldb-modal-in var(--ldb-ui-duration-normal) var(--ldb-ui-ease-out);
         }
@@ -964,7 +1025,7 @@ const DesignSystem = {
         }
         .ldb-confirm-countdown-fill { width: 100%; height: 100%; background: var(--ldb-ui-danger-btn); transition: width 1s linear; }
         .ldb-confirm-dialog .ldb-btn {
-            padding: 6px 14px; border-radius: var(--ldb-ui-radius-sm);
+            padding: 7px 15px; border-radius: var(--ldb-ui-radius-sm);
             border: 1px solid var(--ldb-ui-border); cursor: pointer; font-size: var(--ldb-ui-font-size-sm); box-shadow: none;
         }
         .ldb-confirm-dialog .ldb-btn-secondary { background: var(--ldb-ui-surface-2); color: var(--ldb-ui-text); }
@@ -1001,13 +1062,13 @@ const DesignSystem = {
             color: var(--ldb-ui-text);
         }
         .ldb-onboarding-step-badge {
-            width: 18px;
-            height: 18px;
+            width: 20px;
+            height: 20px;
             border-radius: var(--ldb-ui-radius-pill);
             border: 1px solid var(--ldb-ui-border);
             background: var(--ldb-ui-surface);
             color: var(--ldb-ui-muted);
-            font-size: 10.5px;
+            font-size: calc(12px * var(--ldb-ui-font-scale, 1));
             font-weight: 650;
             font-variant-numeric: tabular-nums;
             display: inline-flex;
@@ -1025,8 +1086,8 @@ const DesignSystem = {
             color: var(--ldb-ui-success);
         }
         .ldb-chat-stop-btn {
-            height: 32px;
-            padding: 0 10px;
+            height: 38px;
+            padding: 0 12px;
             border-radius: var(--ldb-ui-radius-sm);
             font-size: var(--ldb-ui-font-size-sm);
             white-space: nowrap;

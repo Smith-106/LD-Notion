@@ -2,7 +2,7 @@
 
 const UI_CSS = `
             .ldb-panel {
-                position: fixed; top: 72px; right: 20px; width: 392px;
+                position: fixed; top: 72px; right: 20px; width: clamp(380px, calc(424px * var(--ldb-ui-font-scale, 1)), min(540px, calc(100vw - 32px)));
                 max-width: calc(100vw - 32px); max-height: 90vh; max-height: 90dvh;
                 z-index: var(--ldb-ui-z-index-panel);
                 display: flex; flex-direction: column; overflow: hidden;
@@ -10,8 +10,8 @@ const UI_CSS = `
             .ldb-header { cursor: move; border-top-left-radius: var(--ldb-ui-radius); border-top-right-radius: var(--ldb-ui-radius); }
             .ldb-header-btns { display: flex; align-items: center; gap: 4px; }
             .ldb-runtime-badge {
-                margin-left: 2px; padding: 1px 7px; border-radius: var(--ldb-ui-radius-pill);
-                font-size: 10.5px; font-weight: 600; line-height: 1.65; letter-spacing: 0.01em;
+                margin-left: 2px; padding: 2px 8px; border-radius: var(--ldb-ui-radius-pill);
+                font-size: calc(12px * var(--ldb-ui-font-scale, 1)); font-weight: 600; line-height: 1.5; letter-spacing: 0.01em;
                 border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-3);
                 color: var(--ldb-ui-muted); vertical-align: middle;
             }
@@ -43,7 +43,7 @@ const UI_CSS = `
             .ldb-section { padding: 8px 0; }
             .ldb-btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
             .ldb-btn-primary { /* alias for .ldb-btn */ }
-            .ldb-btn-small { padding: 5px 10px; border-radius: var(--ldb-ui-radius-xs); font-size: var(--ldb-ui-font-size-sm); }
+            .ldb-btn-small { padding: 6px 11px; border-radius: var(--ldb-ui-radius-xs); font-size: var(--ldb-ui-font-size-sm); }
             .ldb-link { color: var(--ldb-ui-accent); }
             .ldb-checkbox-group { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
             .ldb-checkbox-item {
@@ -128,7 +128,7 @@ const UI_CSS = `
                 padding: 12px 14px; border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md);
                 background: var(--ldb-ui-surface-2);
             }
-            .ldb-bookmarks-count { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--ldb-ui-text); }
+            .ldb-bookmarks-count { font-size: calc(28px * var(--ldb-ui-font-scale, 1)); font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--ldb-ui-text); }
             .ldb-bookmarks-label { font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); text-align: right; }
 
             .ldb-select-all {
@@ -157,15 +157,15 @@ const UI_CSS = `
             .ldb-bookmark-item input[type="checkbox"] { flex-shrink: 0; }
             .ldb-bookmark-item .title { flex: 1; min-width: 0; font-size: var(--ldb-ui-font-size-sm); font-weight: 550; line-height: 1.45; color: var(--ldb-ui-text); overflow-wrap: anywhere; }
             .ldb-bookmark-item .status {
-                flex-shrink: 0; padding: 2px 7px; border-radius: var(--ldb-ui-radius-pill);
-                font-size: 10.5px; font-weight: 600; line-height: 1.4; color: var(--ldb-ui-muted); background: var(--ldb-ui-surface-3);
+                flex-shrink: 0; padding: 2px 8px; border-radius: var(--ldb-ui-radius-pill);
+                font-size: calc(12px * var(--ldb-ui-font-scale, 1)); font-weight: 600; line-height: 1.4; color: var(--ldb-ui-muted); background: var(--ldb-ui-surface-3);
             }
             .ldb-bookmark-item .status.exported { color: var(--ldb-ui-success); background: var(--ldb-ui-success-alpha-12); }
             .ldb-bookmark-item .status.pending { color: var(--ldb-ui-warning); background: var(--ldb-ui-warning-alpha-12); }
 
             .ldb-view-header { margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
             .ldb-view-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-            .ldb-view-action-btn { padding: 5px 10px; font-size: var(--ldb-ui-font-size-xs); white-space: nowrap; }
+            .ldb-view-action-btn { padding: 6px 11px; font-size: calc(13px * var(--ldb-ui-font-scale, 1)); white-space: nowrap; }
             .ldb-actions-more { position: relative; }
             .ldb-actions-more > summary { list-style: none; }
             .ldb-actions-more > summary::-webkit-details-marker { display: none; }
@@ -185,11 +185,11 @@ const UI_CSS = `
             .ldb-view-card { border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md); padding: 12px; background: var(--ldb-ui-surface-2); }
             .ldb-view-card.full { grid-column: 1 / -1; }
             .ldb-view-card-title { font-size: var(--ldb-ui-font-size-xs); font-weight: 600; color: var(--ldb-ui-muted); margin-bottom: 8px; }
-            .ldb-view-metric-value { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ldb-ui-text); line-height: 1.1; }
+            .ldb-view-metric-value { font-size: calc(26px * var(--ldb-ui-font-scale, 1)); font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ldb-ui-text); line-height: 1.1; }
             .ldb-view-metric-meta { margin-top: 5px; font-size: var(--ldb-ui-font-size-xs); color: var(--ldb-ui-muted); }
             .ldb-view-bars, .ldb-view-timeline, .ldb-view-link-graph, .ldb-view-funnel { display: flex; flex-direction: column; gap: 8px; }
-            .ldb-view-bar-row { display: grid; grid-template-columns: minmax(0, 84px) 1fr auto; gap: 8px; align-items: center; }
-            .ldb-view-timeline-item { display: grid; grid-template-columns: minmax(0, 68px) 1fr auto; gap: 8px; align-items: center; }
+            .ldb-view-bar-row { display: grid; grid-template-columns: minmax(0, 96px) 1fr auto; gap: 8px; align-items: center; }
+            .ldb-view-timeline-item { display: grid; grid-template-columns: minmax(0, 76px) 1fr auto; gap: 8px; align-items: center; }
             .ldb-view-bar-label, .ldb-view-timeline-label, .ldb-view-link-path, .ldb-view-funnel-label {
                 font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }
@@ -218,7 +218,7 @@ const UI_CSS = `
             .ldb-permission-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--ldb-ui-border); }
             .ldb-permission-row:last-child { border-bottom: none; }
             .ldb-permission-label { font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); font-weight: 500; }
-            .ldb-permission-select { min-width: 140px; }
+            .ldb-permission-select { min-width: 152px; }
 
             .ldb-log-panel { border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md); overflow: hidden; background: var(--ldb-ui-surface-2); margin-top: 4px; }
             .ldb-log-header {
@@ -245,7 +245,7 @@ const UI_CSS = `
             .ldb-log-actions { margin-top: 10px; display: flex; justify-content: flex-end; }
             .ldb-log-clear-btn {
                 border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); color: var(--ldb-ui-text);
-                border-radius: var(--ldb-ui-radius-xs); padding: 5px 10px; cursor: pointer; font-size: var(--ldb-ui-font-size-xs); font-weight: 550;
+                border-radius: var(--ldb-ui-radius-xs); padding: 6px 11px; cursor: pointer; font-size: calc(13px * var(--ldb-ui-font-scale, 1)); font-weight: 550;
                 transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
             }
             .ldb-log-clear-btn:hover { background: var(--ldb-ui-surface-3); }
@@ -255,7 +255,7 @@ const UI_CSS = `
             .ldb-tabs { display: flex; border-bottom: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); padding: 0 8px; gap: 2px; }
             .ldb-tab {
                 flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-                padding: 9px 6px; border: none; background: transparent; color: var(--ldb-ui-muted);
+                padding: 10px 6px; border: none; background: transparent; color: var(--ldb-ui-muted);
                 font-size: var(--ldb-ui-font-size-sm); font-weight: 550; cursor: pointer; text-align: center;
                 border-bottom: 2px solid transparent; user-select: none; font-family: inherit; white-space: nowrap;
                 transition: color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
@@ -264,6 +264,36 @@ const UI_CSS = `
             .ldb-tab.active { color: var(--ldb-ui-accent); font-weight: 650; border-bottom-color: var(--ldb-ui-accent); }
             .ldb-tab-content { display: none; }
             .ldb-tab-content.active { display: block; }
+
+            /* 界面字号缩放控制卡 */
+            .ldb-font-card {
+                border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md);
+                background: var(--ldb-ui-surface-2); padding: 12px;
+            }
+            .ldb-font-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+            .ldb-font-scale-value {
+                padding: 2px 8px; border-radius: var(--ldb-ui-radius-pill); font-size: var(--ldb-ui-font-size-xs);
+                font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ldb-ui-accent);
+                background: var(--ldb-ui-accent-alpha-12); border: 1px solid var(--ldb-ui-accent-alpha-22);
+            }
+            .ldb-font-slider-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+            .ldb-font-step-btn {
+                min-width: 34px; height: 32px; padding: 0 8px; border-radius: var(--ldb-ui-radius-xs);
+                border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface); color: var(--ldb-ui-text);
+                font-size: var(--ldb-ui-font-size-sm); font-weight: 600; cursor: pointer;
+                transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
+            }
+            .ldb-font-step-btn:hover { background: var(--ldb-ui-surface-3); border-color: var(--ldb-ui-accent-alpha-35); }
+            .ldb-font-slider { flex: 1; padding: 0 !important; border: none !important; background: transparent !important; accent-color: var(--ldb-ui-accent); cursor: pointer; }
+            .ldb-font-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+            .ldb-font-preset-btn {
+                padding: 6px 4px; border-radius: var(--ldb-ui-radius-xs); border: 1px solid var(--ldb-ui-border);
+                background: var(--ldb-ui-surface); color: var(--ldb-ui-muted); font-size: var(--ldb-ui-font-size-xs);
+                font-weight: 550; cursor: pointer; text-align: center; white-space: nowrap;
+                transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
+            }
+            .ldb-font-preset-btn:hover { color: var(--ldb-ui-text); border-color: var(--ldb-ui-accent-alpha-35); }
+            .ldb-font-preset-btn.active { border-color: var(--ldb-ui-accent); background: var(--ldb-ui-accent-alpha-12); color: var(--ldb-ui-accent); font-weight: 650; }
 
             /* 响应式：平板档在前，手机档在后 */
             @media (max-width: 768px) {

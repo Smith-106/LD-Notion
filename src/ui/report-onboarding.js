@@ -85,8 +85,8 @@ function buildReportHtml(results, options = {}) {
         }
         html += `<div class="ldb-report-item failed" style="display:block;padding:10px 12px;margin-bottom:8px;border-radius:8px;border:1px solid var(--ldb-ui-danger-alpha-35);background:var(--ldb-ui-danger-alpha-12);">
             <div class="ldb-flex-center-gap" style="font-weight:600;color:var(--ldb-ui-danger);">${Icons.svg("xCircle", 14)}<span>${authTitle}</span></div>
-            <div style="margin-top:4px;font-size:12px;color:var(--ldb-ui-muted);">${Utils.escapeHtml(Utils.truncateText(String(authAborted.reason || ""), 160))}</div>
-            <div style="margin-top:4px;font-size:12px;color:var(--ldb-ui-muted);">${authHint}</div>
+            <div style="margin-top:4px;font-size:var(--ldb-ui-font-size-sm);color:var(--ldb-ui-muted);">${Utils.escapeHtml(Utils.truncateText(String(authAborted.reason || ""), 160))}</div>
+            <div style="margin-top:4px;font-size:var(--ldb-ui-font-size-sm);color:var(--ldb-ui-muted);">${authHint}</div>
             ${reauthorizeBtnHtml}
         </div>`;
     }
@@ -113,7 +113,7 @@ function buildReportHtml(results, options = {}) {
         html += '<div class="ldb-report-section">';
         html += `<div class="ldb-report-section-title" style="justify-content:space-between;">
             <span class="ldb-flex-center-gap"><span style="color:var(--ldb-ui-danger);">${Icons.svg("xCircle", 14)}</span><span>失败 (${failed.length})</span></span>
-            <button type="button" class="ldb-btn ldb-btn-secondary ldb-retry-failed-btn" style="padding:4px 10px;font-size:12px;">${Icons.svg("refresh", 12)}重试失败项 (${failed.length})</button>
+            <button type="button" class="ldb-btn ldb-btn-secondary ldb-retry-failed-btn" style="padding:5px 11px;font-size:var(--ldb-ui-font-size-sm);">${Icons.svg("refresh", 13)}重试失败项 (${failed.length})</button>
         </div>`;
 
         let renderedCount = 0;
@@ -187,7 +187,7 @@ function renderOnboardingChecklist(ctx = {}) {
     container.innerHTML = `
         <div class="ldb-onboarding-header">
             <span class="ldb-flex-center-gap">${Icons.svg("compass", 14)}<span>首次配置检查清单（3 步就绪）</span></span>
-            <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-onboarding-dismiss" style="padding:2px 8px;font-size:11px;">不再显示</button>
+            <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-onboarding-dismiss" style="padding:4px 10px;font-size:var(--ldb-ui-font-size-xs);">不再显示</button>
         </div>
         <div class="ldb-onboarding-step ${hasAuth ? "done" : ""}" data-step="1">
             ${stepBadge(hasAuth, "1")}

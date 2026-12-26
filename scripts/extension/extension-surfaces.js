@@ -514,6 +514,7 @@ function buildPopupHtml() {
     const svg = (p, s = 15, cls = "") => `<svg${cls ? ` class="${cls}"` : ""} width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
     const chev = svg('<path d="m9 18 6-6-6-6"/>', 14, "chev");
     const brandIcon = svg('<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/>', 17);
+    const fontIcon = svg('<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>', 15);
     const items = [
         `<a class="action-btn" id="goto-linuxdo" href="https://linux.do" target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true">${svg('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>')}</span><div class="meta"><div class="label">Linux.do \u6536\u85cf</div><div class="desc">\u6253\u5f00\u6536\u85cf\u9875\u9762\uff0c\u5bfc\u51fa\u5e16\u5b50\u5230 Notion</div></div>${chev}</a>`,
         `<a class="action-btn" id="goto-notion" href="https://www.notion.so" target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true">${svg('<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>')}</span><div class="meta"><div class="label">Notion AI \u52a9\u624b</div><div class="desc">\u5728 Notion \u4e2d\u4f7f\u7528 AI \u5bf9\u8bdd\u52a9\u624b</div></div>${chev}</a>`,
@@ -526,32 +527,35 @@ function buildPopupHtml() {
 <head>
 <meta charset="UTF-8">
 <style>
-:root { color-scheme:light; --ldb-ui-surface:#ffffff; --ldb-ui-surface-2:#f9fafb; --ldb-ui-surface-3:#f3f4f6; --ldb-ui-text:#111827; --ldb-ui-muted:#525866; --ldb-ui-accent:#4f46e5; --ldb-ui-accent-2:#4338ca; --ldb-ui-accent-soft:rgba(79,70,229,0.10); --ldb-ui-border:rgba(17,24,39,0.10); --ldb-ui-success:#15803d; --ldb-ui-danger:#dc2626; --ldb-ui-focus-ring:rgba(79,70,229,0.34); }
+:root { color-scheme:light; --ldb-ui-font-scale:1; --ldb-ui-surface:#ffffff; --ldb-ui-surface-2:#f9fafb; --ldb-ui-surface-3:#f3f4f6; --ldb-ui-text:#111827; --ldb-ui-muted:#525866; --ldb-ui-accent:#4f46e5; --ldb-ui-accent-2:#4338ca; --ldb-ui-accent-soft:rgba(79,70,229,0.10); --ldb-ui-border:rgba(17,24,39,0.10); --ldb-ui-success:#15803d; --ldb-ui-danger:#dc2626; --ldb-ui-focus-ring:rgba(79,70,229,0.34); }
 :root[data-ldb-theme="dark"] { ${darkVars} }
 @media (prefers-color-scheme: dark) { :root:not([data-ldb-theme="light"]) { ${darkVars} } }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { width: 336px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; background: var(--ldb-ui-surface); color: var(--ldb-ui-text); -webkit-font-smoothing: antialiased; }
-.header { padding: 14px 16px; border-bottom: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); display: flex; align-items: center; gap: 10px; }
-.brand-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--ldb-ui-accent-soft); color: var(--ldb-ui-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+body { width: clamp(340px, calc(372px * var(--ldb-ui-font-scale, 1)), 480px); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; background: var(--ldb-ui-surface); color: var(--ldb-ui-text); -webkit-font-smoothing: antialiased; }
+.header { padding: 14px 16px; border-bottom: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); display: flex; align-items: center; gap: 11px; }
+.brand-mark { width: 34px; height: 34px; border-radius: 8px; background: var(--ldb-ui-accent-soft); color: var(--ldb-ui-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .header-text { min-width: 0; flex: 1; }
-.header-title { display: flex; align-items: center; gap: 6px; }
-.header h1 { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
-.badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--ldb-ui-accent-soft); color: var(--ldb-ui-accent); }
-.header p { font-size: 11.5px; color: var(--ldb-ui-muted); margin-top: 2px; }
-.actions { padding: 12px; display: flex; flex-direction: column; gap: 7px; }
-.action-btn { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); cursor: pointer; transition: border-color .15s ease, background .15s ease, transform .1s ease; text-decoration: none; color: var(--ldb-ui-text); text-align: left; font-family: inherit; }
+.header-title { display: flex; align-items: center; gap: 7px; }
+.header h1 { font-size: calc(16.5px * var(--ldb-ui-font-scale, 1)); font-weight: 650; letter-spacing: -0.01em; }
+.badge { font-size: calc(12px * var(--ldb-ui-font-scale, 1)); font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--ldb-ui-accent-soft); color: var(--ldb-ui-accent); }
+.header p { font-size: calc(13.5px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); margin-top: 2px; }
+.font-btn { width: 30px; height: 30px; flex-shrink: 0; border-radius: 7px; border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface); color: var(--ldb-ui-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: border-color .15s ease, color .15s ease, background .15s ease; }
+.font-btn:hover { border-color: var(--ldb-ui-accent); color: var(--ldb-ui-accent); background: var(--ldb-ui-accent-soft); }
+.font-btn:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 3px var(--ldb-ui-focus-ring); }
+.actions { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.action-btn { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 9px; border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); cursor: pointer; transition: border-color .15s ease, background .15s ease, transform .1s ease; text-decoration: none; color: var(--ldb-ui-text); text-align: left; font-family: inherit; }
 .action-btn:hover { border-color: var(--ldb-ui-accent); background: var(--ldb-ui-surface); }
 .action-btn:active { transform: scale(0.99); }
 .action-btn:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 3px var(--ldb-ui-focus-ring); }
-@media (forced-colors: active) { .action-btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } }
-.action-btn .icon { width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0; background: var(--ldb-ui-surface); border: 1px solid var(--ldb-ui-border); color: var(--ldb-ui-accent); display: flex; align-items: center; justify-content: center; }
+@media (forced-colors: active) { .action-btn:focus-visible, .font-btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } }
+.action-btn .icon { width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0; background: var(--ldb-ui-surface); border: 1px solid var(--ldb-ui-border); color: var(--ldb-ui-accent); display: flex; align-items: center; justify-content: center; }
 .action-btn .meta { flex: 1; min-width: 0; }
-.action-btn .label { font-size: 13px; font-weight: 600; line-height: 1.35; }
-.action-btn .desc { font-size: 11px; color: var(--ldb-ui-muted); margin-top: 2px; line-height: 1.35; }
+.action-btn .label { font-size: calc(15px * var(--ldb-ui-font-scale, 1)); font-weight: 600; line-height: 1.38; }
+.action-btn .desc { font-size: calc(13px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); margin-top: 2px; line-height: 1.4; }
 .action-btn .chev { color: var(--ldb-ui-muted); flex-shrink: 0; transition: transform .15s ease, color .15s ease; }
 .action-btn:hover .chev { color: var(--ldb-ui-accent); transform: translateX(2px); }
-.status { padding: 10px 14px 12px; border-top: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); }
-.status-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--ldb-ui-muted); padding: 4px 0; }
+.status { padding: 11px 15px 13px; border-top: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); }
+.status-row { display: flex; justify-content: space-between; align-items: center; font-size: calc(14px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); padding: 5px 0; }
 .status-label { display: inline-flex; align-items: center; gap: 7px; }
 .status-val { font-weight: 500; color: var(--ldb-ui-muted); font-variant-numeric: tabular-nums; }
 .status-val.ok { color: var(--ldb-ui-text); font-weight: 550; }
@@ -569,6 +573,7 @@ body { width: 336px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
         <div class="header-title"><h1>LD-Notion</h1><span class="badge">Hub</span></div>
         <p>Notion AI \u52a9\u624b & \u591a\u6e90\u6536\u85cf\u7ba1\u7406</p>
     </div>
+    <button class="font-btn" id="popup-font-toggle" type="button" title="\u8c03\u6574\u5b57\u4f53\u5927\u5c0f" aria-label="\u8c03\u6574\u5b57\u4f53\u5927\u5c0f">${fontIcon}</button>
 </div>
 <div class="actions">
     ${items}
@@ -593,17 +598,31 @@ const initPopup = async () => {
         "ldb_notion_oauth_meta",
         "ldb_notion_oauth_workspace_name",
         "ldb_theme_preference",
+        "ldb_font_scale",
     ]);
 
-    // 同步用户主题偏好（auto 交由 prefers-color-scheme 回退）
+    // 同步用户主题与字号缩放偏好（auto 交由 prefers-color-scheme 回退）
     const pref = data && data.ldb_theme_preference;
     if (document.documentElement && typeof document.documentElement.setAttribute === "function") {
-        if (pref === "dark" || pref === "light") {
-            document.documentElement.setAttribute("data-ldb-theme", pref);
-        } else if (typeof document.documentElement.removeAttribute === "function") {
-            document.documentElement.removeAttribute("data-ldb-theme");
-        }
+        if (pref === "dark" || pref === "light") document.documentElement.setAttribute("data-ldb-theme", pref);
+        else if (typeof document.documentElement.removeAttribute === "function") document.documentElement.removeAttribute("data-ldb-theme");
     }
+    const PRESETS = [0.9, 1, 1.15, 1.3];
+    const clampScale = (v) => { const n = Number.parseFloat(String(v ?? "")); return Number.isFinite(n) ? Math.round(Math.min(1.4, Math.max(0.85, n)) * 100) / 100 : 1; };
+    let fontScale = clampScale(data && data.ldb_font_scale);
+    const applyFont = (s) => {
+        fontScale = clampScale(s);
+        if (document.documentElement && document.documentElement.style) document.documentElement.style.setProperty("--ldb-ui-font-scale", String(fontScale));
+        const btn = document.getElementById("popup-font-toggle");
+        if (btn) { btn.title = "\\u5b57\\u4f53\\u5927\\u5c0f\\uff1a" + Math.round(fontScale * 100) + "%\\uff0c\\u70b9\\u51fb\\u5207\\u6362"; if (typeof btn.setAttribute === "function") btn.setAttribute("aria-label", btn.title); }
+    };
+    applyFont(fontScale);
+    const fontBtn = document.getElementById("popup-font-toggle");
+    if (fontBtn && typeof fontBtn.addEventListener === "function") fontBtn.addEventListener("click", () => {
+        const next = PRESETS.find((p) => p > fontScale + 0.01) || PRESETS[0];
+        applyFont(next);
+        try { chrome.storage.local.set({ ldb_font_scale: String(next) }); } catch (_) {}
+    });
 
     // 检查 Notion API 配置（兼容真实 NotionOAuth 键空间与手动 API Key 双模式）
     const notionDot = document.getElementById("notion-dot");

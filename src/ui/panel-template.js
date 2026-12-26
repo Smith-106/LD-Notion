@@ -16,6 +16,7 @@ function renderPanel(personaName) {
             <div class="ldb-header">
                 <h3><span class="ldb-brand-mark">${Icons.svg("brand", 13)}</span>LD-Notion <span class="ldb-runtime-badge" id="ldb-runtime-badge">检测中...</span></h3>
                 <div class="ldb-header-btns">
+                    <button class="ldb-font-btn" id="ldb-font-size-toggle" title="调整字体大小" aria-label="调整字体大小">${Icons.svg("type", 15)}</button>
                     <button class="ldb-theme-btn" id="ldb-theme-toggle" title="切换主题" aria-label="切换主题">${Icons.svg("contrast", 15)}</button>
                     <button class="ldb-header-btn" id="ldb-minimize" title="最小化" aria-label="最小化面板">${Icons.svg("minus", 14)}</button>
                     <button class="ldb-header-btn" id="ldb-close" title="关闭" aria-label="关闭面板">${Icons.svg("close", 14)}</button>
@@ -307,7 +308,7 @@ function renderPanel(personaName) {
                                 class="ldb-chat-input"
                                 aria-label="输入 AI 对话消息"
                                 placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}"
-                                rows="1"
+                                rows="2"
                             ></textarea>
                             <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="停止生成">${Icons.svg("stop", 12)}停止</button>
                             <button id="ldb-chat-send" class="ldb-chat-send-btn">${Icons.svg("send", 13)}发送</button>
@@ -325,6 +326,28 @@ function renderPanel(personaName) {
                 <!-- ============ Tab 4: 设置 ============ -->
                 <div class="ldb-tab-content" data-tab-content="settings" role="tabpanel" id="ldb-tab-settings">
                     <div class="ldb-section">
+                        <div class="ldb-font-card">
+                            <div class="ldb-font-card-head">
+                                <span class="ldb-section-title" style="margin-bottom: 0;">${Icons.svg("type", 14)}<span>界面字体大小</span></span>
+                                <span class="ldb-font-scale-value" id="ldb-font-scale-value" aria-live="polite">100%（标准）</span>
+                            </div>
+                            <div class="ldb-font-slider-row">
+                                <button type="button" class="ldb-font-step-btn" id="ldb-font-scale-dec" title="缩小字号 (-5%)" aria-label="缩小字号">A-</button>
+                                <input type="range" class="ldb-font-slider" id="ldb-font-scale-range" min="85" max="140" step="5" value="100" aria-label="界面字体缩放比例">
+                                <button type="button" class="ldb-font-step-btn" id="ldb-font-scale-inc" title="放大字号 (+5%)" aria-label="放大字号">A+</button>
+                            </div>
+                            <div class="ldb-font-presets" role="group" aria-label="字体大小预设">
+                                <button type="button" class="ldb-font-preset-btn" data-ldb-font-preset="0.9" aria-pressed="false">小 90%</button>
+                                <button type="button" class="ldb-font-preset-btn active" data-ldb-font-preset="1" aria-pressed="true">标准 100%</button>
+                                <button type="button" class="ldb-font-preset-btn" data-ldb-font-preset="1.15" aria-pressed="false">大 115%</button>
+                                <button type="button" class="ldb-font-preset-btn" data-ldb-font-preset="1.3" aria-pressed="false">超大 130%</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="ldb-divider"></div>
+
+                    <div class="ldb-section">
                         <div class="ldb-section-title">${Icons.svg("database", 14)}<span>Notion 配置</span></div>
                         <div class="ldb-input-group">
                             <label class="ldb-label" for="ldb-auth-mode-manual">认证方式</label>
@@ -339,7 +362,7 @@ function renderPanel(personaName) {
                                 </label>
                             </div>
                             <div class="ldb-tip" data-ldb-auth-mode-status id="ldb-auth-mode-status">当前启用：API Key</div>
-                            <div class="ldb-tip">API Key 与 OAuth 凭证都可预先填写，但只有上方所选模式会被导出 / getAccessToken 使用。</div>
+                            <div class="ldb-tip">API Key 与 OAuth 凭证可分别保存，实际仅按当前所选模式生效。</div>
                         </div>
                         <div class="ldb-input-group" data-ldb-auth-section="manual" id="ldb-auth-section-manual">
                             <label class="ldb-label" for="ldb-api-key">API Key</label>

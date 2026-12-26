@@ -42,7 +42,7 @@ const NotionSiteUI = {
             .ldb-notion-float-btn:active { transform: translateY(0) scale(0.96); }
             .ldb-notion-float-btn.dragging { transform: none; opacity: 0.85; cursor: grabbing; }
             .ldb-notion-panel {
-                position: fixed; right: 24px; bottom: 90px; width: 392px; max-width: calc(100vw - 32px);
+                position: fixed; right: 24px; bottom: 90px; width: clamp(380px, calc(424px * var(--ldb-ui-font-scale, 1)), min(540px, calc(100vw - 32px))); max-width: calc(100vw - 32px);
                 max-height: 76vh; max-height: 76dvh; z-index: var(--ldb-ui-z-index-overlay); overflow: hidden; display: none;
             }
             .ldb-notion-panel.visible { display: flex; flex-direction: column; animation: ldb-modal-in 0.16s var(--ldb-ui-ease-out); }
@@ -172,6 +172,7 @@ const NotionSiteUI = {
             <div class="ldb-notion-header">
                 <h3><span class="ldb-brand-mark">${Icons.svg("sparkles", 13)}</span>AI 助手</h3>
                 <div class="ldb-notion-header-btns">
+                    <button class="ldb-font-btn" id="ldb-notion-font-toggle" title="调整字体大小" aria-label="调整字体大小">${Icons.svg("type", 15)}</button>
                     <button class="ldb-theme-btn" id="ldb-notion-theme-toggle" title="切换主题" aria-label="切换主题">${Icons.svg("contrast", 15)}</button>
                     <button class="ldb-notion-header-btn" id="ldb-notion-close" title="关闭" aria-label="关闭 AI 助手面板">${Icons.svg("close", 14)}</button>
                 </div>
@@ -183,7 +184,7 @@ const NotionSiteUI = {
                 </div>
                 <!-- 输入区域 -->
                 <div class="ldb-chat-input-container">
-                    <textarea id="ldb-chat-input" class="ldb-chat-input" aria-label="输入 AI 对话消息" placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}" rows="1"></textarea>
+                    <textarea id="ldb-chat-input" class="ldb-chat-input" aria-label="输入 AI 对话消息" placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}" rows="2"></textarea>
                     <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="停止生成">${Icons.svg("stop", 12)}停止</button>
                     <button id="ldb-chat-send" class="ldb-chat-send-btn">${Icons.svg("send", 13)}发送</button>
                 </div>
@@ -440,10 +441,9 @@ const NotionSiteUI = {
             NotionSiteUI.togglePanel();
         };
 
-        // 主题切换
-        panel.querySelector("#ldb-notion-theme-toggle").onclick = () => {
-            DesignSystem.toggleTheme();
-        };
+        // 主题切换与字号缩放
+        panel.querySelector("#ldb-notion-theme-toggle").onclick = () => { DesignSystem.toggleTheme(); };
+        DesignSystem.bindFontControls(panel);
 
         // 设置折叠
         const settingsToggle = panel.querySelector("#ldb-notion-settings-toggle");

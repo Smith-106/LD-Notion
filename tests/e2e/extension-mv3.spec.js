@@ -75,7 +75,7 @@ test.describe("Chrome MV3 Extension Dual-Form E2E (chrome-extension-full/)", () 
             // 3. 在 popup 中启用 forced-colors: active 并用键盘 Tab 连续导航，验证多个按钮焦点环均可见
             await popupPage.emulateMedia({ forcedColors: "active" });
             const focusedIds = [];
-            for (let i = 0; i < 3; i++) {
+            for (let i = 0; i < 4; i++) {
                 await popupPage.keyboard.press("Tab");
                 const focusInfo = await popupPage.evaluate(() => {
                     const el = document.activeElement;
@@ -90,6 +90,7 @@ test.describe("Chrome MV3 Extension Dual-Form E2E (chrome-extension-full/)", () 
                 expect(focusInfo.outlineWidth, `popup #${focusInfo.id} outlineWidth < 1px`).toBeGreaterThanOrEqual(1);
                 focusedIds.push(focusInfo.id);
             }
+            expect(focusedIds).toContain("popup-font-toggle");
             expect(focusedIds).toContain("import-bookmarks");
 
             // 4. 在非 linux.do 页（popup 页）点击导入书签 → 打开 linux.do 新标签页并经持久化意图+握手传递至 content.js

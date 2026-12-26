@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LD-Notion Hub — AI 多源知识中枢
 // @namespace    https://linux.do/
-// @version      3.20.0
+// @version      3.20.1
 // @description  将 Linux.do 与 Notion 深度连接：AI 对话式助手管理 Notion 工作区，批量导出帖子到 Notion / Obsidian，知乎内容导出，浏览器书签导入，精细筛选，AI 自动分类与批量打标签
 // @author       基于 flobby 和 JackLiii 的作品改编
 // @license      MIT
@@ -74,7 +74,7 @@
       "use strict";
       var CONFIG2 = {
         // Keep in sync with package.json + userscript @version + build.js header.
-        SCRIPT_VERSION: "3.20.0",
+        SCRIPT_VERSION: "3.20.1",
         // 多端同步配置开关（默认关闭；off 时 main.js 不初始化同步引擎、零网络/零定时器/零 DOM，F-SYNC-11）。
         MULTI_DEVICE_SYNC_ENABLED: false,
         // 存储键
@@ -200,8 +200,9 @@
           PANEL_SIZE_NOTION: "ldb_panel_size_notion",
           PANEL_SIZE_MAIN: "ldb_panel_size_main",
           PANEL_SIZE_GENERIC: "ldb_panel_size_generic",
-          // UI 主题
+          // UI 主题与字号缩放
           THEME_PREFERENCE: "ldb_theme_preference",
+          FONT_SCALE: "ldb_font_scale",
           // 面板 Tab 状态
           ACTIVE_TAB: "ldb_active_tab",
           // 多端同步(F-SYNC-12)
@@ -283,6 +284,7 @@
           ]),
           activeTab: "bookmarks",
           themePreference: "auto",
+          fontScale: 1,
           // 跨源模式默认值
           crossSourceMode: "separate",
           // separate(分库) 或 unified(统一库)
@@ -23643,7 +23645,8 @@ ${safeBody}
         link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
         compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
         skipForward: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>',
-        wand: '<path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/>'
+        wand: '<path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/>',
+        type: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>'
       });
       var Icons = {
         svg: (name, size = 14, extraClass = "") => {
@@ -23730,7 +23733,7 @@ ${safeBody}
 
         .ldb-panel .ldb-chat-welcome-title,
         .ldb-notion-panel .ldb-chat-welcome-title {
-            font-size: 14px;
+            font-size: var(--ldb-ui-font-size-lg);
             font-weight: 650;
             color: var(--ldb-ui-text);
             letter-spacing: -0.01em;
@@ -23738,9 +23741,9 @@ ${safeBody}
 
         .ldb-panel .ldb-chat-welcome-text,
         .ldb-notion-panel .ldb-chat-welcome-text {
-            font-size: 12px;
-            line-height: 1.55;
-            max-width: 290px;
+            font-size: var(--ldb-ui-font-size-sm);
+            line-height: 1.58;
+            max-width: 336px;
             color: var(--ldb-ui-muted);
         }
 
@@ -23748,7 +23751,7 @@ ${safeBody}
         .ldb-notion-panel .ldb-chat-welcome-text small {
             display: block;
             margin-top: 4px;
-            font-size: 11.5px;
+            font-size: calc(13.5px * var(--ldb-ui-font-scale, 1));
             color: var(--ldb-ui-muted);
         }
 
@@ -23765,13 +23768,13 @@ ${safeBody}
         .ldb-notion-panel .ldb-chat-chip {
             display: inline-flex;
             align-items: center;
-            gap: 5px;
-            padding: 5px 10px;
+            gap: 6px;
+            padding: 6px 11px;
             background: var(--ldb-ui-surface);
             border: 1px solid var(--ldb-ui-border);
             border-radius: var(--ldb-ui-radius-pill);
             color: var(--ldb-ui-text);
-            font-size: 12px;
+            font-size: calc(13.5px * var(--ldb-ui-font-scale, 1));
             font-weight: 500;
             cursor: pointer;
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), transform var(--ldb-ui-duration-instant) var(--ldb-ui-ease-out);
@@ -23827,10 +23830,10 @@ ${safeBody}
         .ldb-panel .ldb-chat-bubble,
         .ldb-notion-panel .ldb-chat-bubble {
             max-width: 88%;
-            padding: 9px 12px;
+            padding: 10px 14px;
             border-radius: 12px;
-            font-size: 13px;
-            line-height: 1.58;
+            font-size: var(--ldb-ui-font-size-md);
+            line-height: 1.62;
             word-break: break-word;
             overflow-wrap: anywhere;
             border: 1px solid transparent;
@@ -23862,7 +23865,7 @@ ${safeBody}
         .ldb-panel .ldb-chat-bubble code,
         .ldb-notion-panel .ldb-chat-bubble code {
             font-family: var(--ldb-ui-font-mono);
-            font-size: 11.5px;
+            font-size: calc(13.5px * var(--ldb-ui-font-scale, 1));
             padding: 1px 5px;
             border-radius: var(--ldb-ui-radius-2xs);
             background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 84%);
@@ -23878,13 +23881,13 @@ ${safeBody}
         .ldb-panel .ldb-chat-codeblock,
         .ldb-notion-panel .ldb-chat-codeblock {
             margin: 6px 0;
-            padding: 8px 10px;
+            padding: 10px 12px;
             border-radius: var(--ldb-ui-radius-xs);
             border: 1px solid color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 70%);
             background: var(--ldb-ui-surface-3);
             font-family: var(--ldb-ui-font-mono);
-            font-size: 11.5px;
-            line-height: 1.5;
+            font-size: calc(13.5px * var(--ldb-ui-font-scale, 1));
+            line-height: 1.55;
             overflow-x: auto;
             white-space: pre;
         }
@@ -23966,13 +23969,13 @@ ${safeBody}
         .ldb-notion-panel .ldb-chat-input {
             flex: 1;
             resize: none;
-            min-height: 36px;
-            max-height: 88px;
-            line-height: 1.45;
+            min-height: calc(54px * var(--ldb-ui-font-scale, 1));
+            max-height: calc(116px * var(--ldb-ui-font-scale, 1));
+            line-height: 1.48;
             border: none;
             background: transparent;
-            padding: 7px 8px;
-            font-size: 12.5px;
+            padding: 7px 9px;
+            font-size: calc(14.5px * var(--ldb-ui-font-scale, 1));
             box-shadow: none;
         }
 
@@ -23987,15 +23990,15 @@ ${safeBody}
             align-items: center;
             justify-content: center;
             gap: 5px;
-            height: 34px;
-            padding: 0 12px;
+            min-height: calc(38px * var(--ldb-ui-font-scale, 1));
+            padding: 8px 14px;
             border-radius: var(--ldb-ui-radius-sm);
             border: 1px solid transparent;
             background: var(--ldb-ui-btn-bg);
             color: var(--ldb-ui-btn-text);
             cursor: pointer;
             user-select: none;
-            font-size: 12px;
+            font-size: var(--ldb-ui-font-size-sm);
             font-weight: 600;
             white-space: nowrap;
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), transform var(--ldb-ui-duration-instant) var(--ldb-ui-ease-out);
@@ -24030,15 +24033,15 @@ ${safeBody}
         .ldb-notion-panel .ldb-chat-action-btn {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
-            padding: 5px 9px;
+            gap: 5px;
+            padding: 6px 10px;
             border-radius: var(--ldb-ui-radius-xs);
             border: 1px solid var(--ldb-ui-border);
             background: var(--ldb-ui-surface-2);
             color: var(--ldb-ui-muted);
             cursor: pointer;
             user-select: none;
-            font-size: 11.5px;
+            font-size: calc(13px * var(--ldb-ui-font-scale, 1));
             font-weight: 500;
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
@@ -24071,11 +24074,84 @@ ${safeBody}
           LINUX_DO: "ldb-ui-linux-do",
           GENERIC: "ldb-ui-generic"
         },
-        // 主题管理
+        // 主题与字号缩放管理
         _theme: "auto",
+        _fontScale: 1,
         _mediaQuery: null,
+        FONT_SCALE_MIN: 0.85,
+        FONT_SCALE_MAX: 1.4,
+        FONT_SCALE_DEFAULT: 1,
+        FONT_SCALE_PRESETS: Object.freeze([
+          { value: 0.9, label: "\u5C0F" },
+          { value: 1, label: "\u6807\u51C6" },
+          { value: 1.15, label: "\u5927" },
+          { value: 1.3, label: "\u8D85\u5927" }
+        ]),
+        normalizeFontScale: (raw) => {
+          const n = Number.parseFloat(String(raw ?? ""));
+          return Number.isFinite(n) ? Math.round(Math.min(DesignSystem2.FONT_SCALE_MAX, Math.max(DesignSystem2.FONT_SCALE_MIN, n)) * 100) / 100 : DesignSystem2.FONT_SCALE_DEFAULT;
+        },
+        getFontScale: () => DesignSystem2._fontScale,
+        setFontScale: (scale) => {
+          const next = DesignSystem2.normalizeFontScale(scale);
+          DesignSystem2._fontScale = next;
+          Storage2.set(CONFIG2.STORAGE_KEYS.FONT_SCALE, String(next));
+          DesignSystem2._applyFontScale();
+          return next;
+        },
+        stepFontScale: (delta) => DesignSystem2.setFontScale(DesignSystem2._fontScale + Number(delta || 0)),
+        cycleFontScale: () => {
+          const next = DesignSystem2.FONT_SCALE_PRESETS.find((p) => p.value > DesignSystem2._fontScale + 0.01) || DesignSystem2.FONT_SCALE_PRESETS[0];
+          return DesignSystem2.setFontScale(next.value);
+        },
+        _applyFontScale: () => {
+          const scale = DesignSystem2.normalizeFontScale(DesignSystem2._fontScale);
+          DesignSystem2._fontScale = scale;
+          const pct = Math.round(scale * 100);
+          const matched = DesignSystem2.FONT_SCALE_PRESETS.find((p) => Math.abs(p.value - scale) < 0.015);
+          const label = matched ? `${pct}%\uFF08${matched.label}\uFF09` : `${pct}%`;
+          document.querySelectorAll("[data-ldb-root]").forEach((el) => {
+            if (el && el.style && typeof el.style.setProperty === "function") el.style.setProperty("--ldb-ui-font-scale", String(scale));
+            if (typeof el.querySelector === "function") {
+              const range = el.querySelector("#ldb-font-scale-range");
+              if (range) range.value = String(pct);
+              const valEl = el.querySelector("#ldb-font-scale-value");
+              if (valEl) valEl.textContent = label;
+            }
+          });
+          document.querySelectorAll(".ldb-font-btn").forEach((btn) => {
+            btn.title = `\u5B57\u4F53\u5927\u5C0F\uFF1A${label}\uFF0C\u70B9\u51FB\u5207\u6362\u4E0B\u4E00\u6863`;
+            if (typeof btn.setAttribute === "function") {
+              btn.setAttribute("data-font-scale", String(scale));
+              btn.setAttribute("aria-label", btn.title);
+            }
+          });
+          document.querySelectorAll("[data-ldb-font-preset]").forEach((btn) => {
+            const pVal = Number.parseFloat(btn.getAttribute("data-ldb-font-preset") || "");
+            const active = Number.isFinite(pVal) && Math.abs(pVal - scale) < 0.015;
+            if (btn.classList) btn.classList.toggle("active", active);
+            if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", String(active));
+          });
+        },
+        bindFontControls: (root) => {
+          const scope = root && typeof root.querySelectorAll === "function" ? root : document;
+          scope.querySelectorAll(".ldb-font-btn").forEach((btn) => {
+            btn.onclick = () => DesignSystem2.cycleFontScale();
+          });
+          const range = scope.querySelector("#ldb-font-scale-range");
+          if (range) range.oninput = (e) => DesignSystem2.setFontScale(Number(e.target.value) / 100);
+          const dec = scope.querySelector("#ldb-font-scale-dec");
+          if (dec) dec.onclick = () => DesignSystem2.stepFontScale(-0.05);
+          const inc = scope.querySelector("#ldb-font-scale-inc");
+          if (inc) inc.onclick = () => DesignSystem2.stepFontScale(0.05);
+          scope.querySelectorAll("[data-ldb-font-preset]").forEach((btn) => {
+            btn.onclick = () => DesignSystem2.setFontScale(Number(btn.getAttribute("data-ldb-font-preset")));
+          });
+          DesignSystem2._applyFontScale();
+        },
         initTheme: () => {
           DesignSystem2._theme = Storage2.get(CONFIG2.STORAGE_KEYS.THEME_PREFERENCE, CONFIG2.DEFAULTS.themePreference);
+          DesignSystem2._fontScale = DesignSystem2.normalizeFontScale(Storage2.get(CONFIG2.STORAGE_KEYS.FONT_SCALE, CONFIG2.DEFAULTS.fontScale));
           DesignSystem2._applyTheme();
           if (DesignSystem2._mediaQuery) return;
           DesignSystem2._mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -24102,6 +24178,7 @@ ${safeBody}
           document.querySelectorAll("[data-ldb-root]").forEach((el) => {
             el.setAttribute("data-ldb-theme", effective);
           });
+          DesignSystem2._applyFontScale();
           document.querySelectorAll(".ldb-theme-btn").forEach((btn) => {
             const isDomBtn = typeof btn.setAttribute === "function";
             if (DesignSystem2._theme === "auto") {
@@ -24225,12 +24302,13 @@ ${safeBody}
             --ldb-ui-spacing-xl: 12px;
             --ldb-ui-spacing-2xl: 14px;
             --ldb-ui-spacing-3xl: 18px;
-            --ldb-ui-font-size-xs: 11px;
-            --ldb-ui-font-size-sm: 12px;
-            --ldb-ui-font-size-md: 13px;
-            --ldb-ui-font-size-lg: 14px;
-            --ldb-ui-font-size-xl: 20px;
-            --ldb-ui-font-size-2xl: 22px;
+            --ldb-ui-font-scale: 1;
+            --ldb-ui-font-size-xs: calc(12.5px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-sm: calc(14px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-md: calc(15px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-lg: calc(16.5px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-xl: calc(22px * var(--ldb-ui-font-scale, 1));
+            --ldb-ui-font-size-2xl: calc(24px * var(--ldb-ui-font-scale, 1));
             --ldb-ui-z-index-panel: 2147483640;
             --ldb-ui-z-index-panel-top: 2147483641;
             --ldb-ui-z-index-overlay: 2147483646;
@@ -24411,8 +24489,8 @@ ${safeBody}
             border-radius: var(--ldb-ui-radius-md);
             box-shadow: var(--ldb-ui-shadow);
             backdrop-filter: blur(14px);
-            padding: 11px 14px 14px;
-            max-width: min(420px, calc(100vw - 48px));
+            padding: 12px 15px 15px;
+            max-width: min(448px, calc(100vw - 48px));
             overflow: hidden;
             isolation: isolate;
             opacity: 0;
@@ -24499,14 +24577,14 @@ ${safeBody}
             background: var(--ldb-ui-surface-2);
             border: 1px solid var(--ldb-ui-border);
             border-radius: var(--ldb-ui-radius-sm);
-            padding: 7px 10px;
+            padding: 8px 11px;
             outline: 2px solid transparent;
             transition: border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), box-shadow var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
         .ldb-panel select,
         .ldb-notion-panel select,
         .gclip-panel select {
-            padding-right: 26px;
+            padding-right: 28px;
         }
 
         .ldb-panel input:hover:not(:disabled),
@@ -24608,15 +24686,15 @@ ${safeBody}
             display: inline-flex;
             align-items: center;
             gap: 7px;
-            font-size: 13.5px;
+            font-size: calc(16px * var(--ldb-ui-font-scale, 1));
             font-weight: 650;
             color: var(--ldb-ui-text);
             letter-spacing: -0.01em;
         }
 
         .ldb-brand-mark {
-            width: 22px;
-            height: 22px;
+            width: 24px;
+            height: 24px;
             border-radius: var(--ldb-ui-radius-xs);
             background: var(--ldb-ui-accent-alpha-12);
             color: var(--ldb-ui-accent);
@@ -24627,16 +24705,18 @@ ${safeBody}
         }
 
         .ldb-theme-btn,
+        .ldb-font-btn,
         .ldb-header-btn,
         .ldb-notion-header-btn,
         .gclip-panel-header .close-btn {
-            width: 28px; height: 28px; min-width: 28px; min-height: 28px;
+            width: 30px; height: 30px; min-width: 30px; min-height: 30px;
             border-radius: var(--ldb-ui-radius-xs); border: 1px solid transparent; background: transparent;
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
             color: var(--ldb-ui-muted); cursor: pointer; user-select: none;
             display: inline-flex; align-items: center; justify-content: center; padding: 0; line-height: 1;
         }
         .ldb-theme-btn:hover,
+        .ldb-font-btn:hover,
         .ldb-header-btn:hover,
         .ldb-notion-header-btn:hover,
         .gclip-panel-header .close-btn:hover {
@@ -24647,7 +24727,7 @@ ${safeBody}
         .gclip-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
             border: 1px solid transparent; background: var(--ldb-ui-btn-bg); color: var(--ldb-ui-btn-text);
-            border-radius: var(--ldb-ui-radius-sm); padding: 7px 12px; font-size: var(--ldb-ui-font-size-md);
+            border-radius: var(--ldb-ui-radius-sm); padding: 8px 13px; font-size: var(--ldb-ui-font-size-md);
             line-height: 1.35; cursor: pointer; user-select: none; font-weight: 600; box-shadow: var(--ldb-ui-shadow-xs);
             transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), transform var(--ldb-ui-duration-instant) var(--ldb-ui-ease-out), box-shadow var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
@@ -24716,7 +24796,7 @@ ${safeBody}
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            font-size: 13px;
+            font-size: var(--ldb-ui-font-size-md);
             font-weight: 650;
             letter-spacing: -0.01em;
             margin-bottom: 10px;
@@ -24729,17 +24809,17 @@ ${safeBody}
         .ldb-mb-8 { margin-bottom: 8px; }
         .ldb-flex-gap { display: flex; gap: 8px; }
         .ldb-nowrap-badge { padding: 6px 10px; white-space: nowrap; }
-        .ldb-hint { font-size: 12px; color: var(--ldb-ui-muted); line-height: 1.5; }
+        .ldb-hint { font-size: calc(13.5px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); line-height: 1.5; }
         .ldb-section-divider { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ldb-ui-border); }
         .ldb-flex-center-gap { display: flex; align-items: center; gap: 8px; }
         .ldb-inline-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
         .ldb-setting-row { margin-bottom: 8px; }
-        .ldb-setting-row label { font-size: 12px; color: var(--ldb-ui-text); }
-        .ldb-check-label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--ldb-ui-text); }
+        .ldb-setting-row label { font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); }
+        .ldb-check-label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); }
         .ldb-checkbox-group { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
         .ldb-checkbox-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); }
         .ldb-sub-group { padding: 10px; border-radius: var(--ldb-ui-radius-sm); border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); margin-bottom: 10px; }
-        .ldb-sub-group-title { font-size: 11.5px; font-weight: 650; color: var(--ldb-ui-text); opacity: 0.88; letter-spacing: 0.01em; margin-bottom: 8px; }
+        .ldb-sub-group-title { font-size: calc(13.5px * var(--ldb-ui-font-scale, 1)); font-weight: 650; color: var(--ldb-ui-text); opacity: 0.88; letter-spacing: 0.01em; margin-bottom: 8px; }
 
         .ldb-section {
             padding: 10px 0;
@@ -24761,8 +24841,8 @@ ${safeBody}
         .gclip-field label,
         .ldb-form-group label {
             display: block;
-            margin-bottom: 5px;
-            font-size: 12px;
+            margin-bottom: 6px;
+            font-size: var(--ldb-ui-font-size-sm);
             font-weight: 600;
             color: var(--ldb-ui-muted);
         }
@@ -24773,20 +24853,20 @@ ${safeBody}
         }
 
         .ldb-tip {
-            margin-top: 5px;
-            font-size: 11.5px;
-            line-height: 1.5;
+            margin-top: 6px;
+            font-size: calc(13px * var(--ldb-ui-font-scale, 1));
+            line-height: 1.55;
             color: var(--ldb-ui-muted);
         }
 
         .ldb-tip code {
-            font-family: var(--ldb-ui-font-mono); font-size: 11px; padding: 1px 4px;
+            font-family: var(--ldb-ui-font-mono); font-size: var(--ldb-ui-font-size-xs); padding: 1px 5px;
             border-radius: 4px; background: var(--ldb-ui-surface-3); word-break: break-all;
         }
         .ldb-help-details { margin-top: 6px; }
         .ldb-help-details > summary {
-            font-size: 11.5px; color: var(--ldb-ui-muted); cursor: pointer; user-select: none;
-            padding: 3px 0; list-style-position: inside;
+            font-size: calc(13px * var(--ldb-ui-font-scale, 1)); color: var(--ldb-ui-muted); cursor: pointer; user-select: none;
+            padding: 4px 0; list-style-position: inside;
         }
         .ldb-help-details > summary:hover { color: var(--ldb-ui-text); }
         .ldb-help-details[open] > .ldb-tip {
@@ -24810,7 +24890,7 @@ ${safeBody}
             border: 1px solid var(--ldb-ui-border);
             background: var(--ldb-ui-surface-2);
             color: var(--ldb-ui-text);
-            font-size: 12px;
+            font-size: var(--ldb-ui-font-size-sm);
             line-height: 1.5;
             margin-top: 8px;
         }
@@ -24866,6 +24946,7 @@ ${safeBody}
         @media (pointer: coarse) {
             .ldb-panel .ldb-theme-btn,
             .ldb-notion-panel .ldb-theme-btn,
+            .ldb-font-btn,
             .ldb-header-btn,
             .ldb-notion-header-btn,
             .gclip-panel-header .close-btn,
@@ -24933,7 +25014,7 @@ ${safeBody}
         .ldb-confirm-dialog {
             position: relative; background: var(--ldb-ui-surface); color: var(--ldb-ui-text);
             border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius);
-            box-shadow: var(--ldb-ui-shadow); max-width: 420px; width: calc(100vw - 48px);
+            box-shadow: var(--ldb-ui-shadow); max-width: clamp(420px, calc(480px * var(--ldb-ui-font-scale, 1)), calc(100vw - 48px)); width: calc(100vw - 48px);
             max-height: 80vh; overflow-y: auto; overflow-x: hidden; padding: 18px 20px 20px;
             box-sizing: border-box; animation: ldb-modal-in var(--ldb-ui-duration-normal) var(--ldb-ui-ease-out);
         }
@@ -25013,7 +25094,7 @@ ${safeBody}
         }
         .ldb-confirm-countdown-fill { width: 100%; height: 100%; background: var(--ldb-ui-danger-btn); transition: width 1s linear; }
         .ldb-confirm-dialog .ldb-btn {
-            padding: 6px 14px; border-radius: var(--ldb-ui-radius-sm);
+            padding: 7px 15px; border-radius: var(--ldb-ui-radius-sm);
             border: 1px solid var(--ldb-ui-border); cursor: pointer; font-size: var(--ldb-ui-font-size-sm); box-shadow: none;
         }
         .ldb-confirm-dialog .ldb-btn-secondary { background: var(--ldb-ui-surface-2); color: var(--ldb-ui-text); }
@@ -25050,13 +25131,13 @@ ${safeBody}
             color: var(--ldb-ui-text);
         }
         .ldb-onboarding-step-badge {
-            width: 18px;
-            height: 18px;
+            width: 20px;
+            height: 20px;
             border-radius: var(--ldb-ui-radius-pill);
             border: 1px solid var(--ldb-ui-border);
             background: var(--ldb-ui-surface);
             color: var(--ldb-ui-muted);
-            font-size: 10.5px;
+            font-size: calc(12px * var(--ldb-ui-font-scale, 1));
             font-weight: 650;
             font-variant-numeric: tabular-nums;
             display: inline-flex;
@@ -25074,8 +25155,8 @@ ${safeBody}
             color: var(--ldb-ui-success);
         }
         .ldb-chat-stop-btn {
-            height: 32px;
-            padding: 0 10px;
+            height: 38px;
+            padding: 0 12px;
             border-radius: var(--ldb-ui-radius-sm);
             font-size: var(--ldb-ui-font-size-sm);
             white-space: nowrap;
@@ -26009,7 +26090,7 @@ ${safeBody}
             .ldb-notion-float-btn:active { transform: translateY(0) scale(0.96); }
             .ldb-notion-float-btn.dragging { transform: none; opacity: 0.85; cursor: grabbing; }
             .ldb-notion-panel {
-                position: fixed; right: 24px; bottom: 90px; width: 392px; max-width: calc(100vw - 32px);
+                position: fixed; right: 24px; bottom: 90px; width: clamp(380px, calc(424px * var(--ldb-ui-font-scale, 1)), min(540px, calc(100vw - 32px))); max-width: calc(100vw - 32px);
                 max-height: 76vh; max-height: 76dvh; z-index: var(--ldb-ui-z-index-overlay); overflow: hidden; display: none;
             }
             .ldb-notion-panel.visible { display: flex; flex-direction: column; animation: ldb-modal-in 0.16s var(--ldb-ui-ease-out); }
@@ -26129,6 +26210,7 @@ ${safeBody}
             <div class="ldb-notion-header">
                 <h3><span class="ldb-brand-mark">${Icons.svg("sparkles", 13)}</span>AI \u52A9\u624B</h3>
                 <div class="ldb-notion-header-btns">
+                    <button class="ldb-font-btn" id="ldb-notion-font-toggle" title="\u8C03\u6574\u5B57\u4F53\u5927\u5C0F" aria-label="\u8C03\u6574\u5B57\u4F53\u5927\u5C0F">${Icons.svg("type", 15)}</button>
                     <button class="ldb-theme-btn" id="ldb-notion-theme-toggle" title="\u5207\u6362\u4E3B\u9898" aria-label="\u5207\u6362\u4E3B\u9898">${Icons.svg("contrast", 15)}</button>
                     <button class="ldb-notion-header-btn" id="ldb-notion-close" title="\u5173\u95ED" aria-label="\u5173\u95ED AI \u52A9\u624B\u9762\u677F">${Icons.svg("close", 14)}</button>
                 </div>
@@ -26140,7 +26222,7 @@ ${safeBody}
                 </div>
                 <!-- \u8F93\u5165\u533A\u57DF -->
                 <div class="ldb-chat-input-container">
-                    <textarea id="ldb-chat-input" class="ldb-chat-input" aria-label="\u8F93\u5165 AI \u5BF9\u8BDD\u6D88\u606F" placeholder="${Utils2.escapeHtml(AIWelcomeUI2.getInputPlaceholder())}" rows="1"></textarea>
+                    <textarea id="ldb-chat-input" class="ldb-chat-input" aria-label="\u8F93\u5165 AI \u5BF9\u8BDD\u6D88\u606F" placeholder="${Utils2.escapeHtml(AIWelcomeUI2.getInputPlaceholder())}" rows="2"></textarea>
                     <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="\u505C\u6B62\u751F\u6210">${Icons.svg("stop", 12)}\u505C\u6B62</button>
                     <button id="ldb-chat-send" class="ldb-chat-send-btn">${Icons.svg("send", 13)}\u53D1\u9001</button>
                 </div>
@@ -26380,6 +26462,7 @@ ${safeBody}
           panel.querySelector("#ldb-notion-theme-toggle").onclick = () => {
             DesignSystem2.toggleTheme();
           };
+          DesignSystem2.bindFontControls(panel);
           const settingsToggle = panel.querySelector("#ldb-notion-settings-toggle");
           settingsToggle.onclick = () => {
             const content = panel.querySelector("#ldb-notion-settings-content");
@@ -26968,7 +27051,7 @@ ${safeBody}
       "use strict";
       var UI_CSS2 = `
             .ldb-panel {
-                position: fixed; top: 72px; right: 20px; width: 392px;
+                position: fixed; top: 72px; right: 20px; width: clamp(380px, calc(424px * var(--ldb-ui-font-scale, 1)), min(540px, calc(100vw - 32px)));
                 max-width: calc(100vw - 32px); max-height: 90vh; max-height: 90dvh;
                 z-index: var(--ldb-ui-z-index-panel);
                 display: flex; flex-direction: column; overflow: hidden;
@@ -26976,8 +27059,8 @@ ${safeBody}
             .ldb-header { cursor: move; border-top-left-radius: var(--ldb-ui-radius); border-top-right-radius: var(--ldb-ui-radius); }
             .ldb-header-btns { display: flex; align-items: center; gap: 4px; }
             .ldb-runtime-badge {
-                margin-left: 2px; padding: 1px 7px; border-radius: var(--ldb-ui-radius-pill);
-                font-size: 10.5px; font-weight: 600; line-height: 1.65; letter-spacing: 0.01em;
+                margin-left: 2px; padding: 2px 8px; border-radius: var(--ldb-ui-radius-pill);
+                font-size: calc(12px * var(--ldb-ui-font-scale, 1)); font-weight: 600; line-height: 1.5; letter-spacing: 0.01em;
                 border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-3);
                 color: var(--ldb-ui-muted); vertical-align: middle;
             }
@@ -27009,7 +27092,7 @@ ${safeBody}
             .ldb-section { padding: 8px 0; }
             .ldb-btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
             .ldb-btn-primary { /* alias for .ldb-btn */ }
-            .ldb-btn-small { padding: 5px 10px; border-radius: var(--ldb-ui-radius-xs); font-size: var(--ldb-ui-font-size-sm); }
+            .ldb-btn-small { padding: 6px 11px; border-radius: var(--ldb-ui-radius-xs); font-size: var(--ldb-ui-font-size-sm); }
             .ldb-link { color: var(--ldb-ui-accent); }
             .ldb-checkbox-group { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
             .ldb-checkbox-item {
@@ -27094,7 +27177,7 @@ ${safeBody}
                 padding: 12px 14px; border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md);
                 background: var(--ldb-ui-surface-2);
             }
-            .ldb-bookmarks-count { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--ldb-ui-text); }
+            .ldb-bookmarks-count { font-size: calc(28px * var(--ldb-ui-font-scale, 1)); font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--ldb-ui-text); }
             .ldb-bookmarks-label { font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); text-align: right; }
 
             .ldb-select-all {
@@ -27123,15 +27206,15 @@ ${safeBody}
             .ldb-bookmark-item input[type="checkbox"] { flex-shrink: 0; }
             .ldb-bookmark-item .title { flex: 1; min-width: 0; font-size: var(--ldb-ui-font-size-sm); font-weight: 550; line-height: 1.45; color: var(--ldb-ui-text); overflow-wrap: anywhere; }
             .ldb-bookmark-item .status {
-                flex-shrink: 0; padding: 2px 7px; border-radius: var(--ldb-ui-radius-pill);
-                font-size: 10.5px; font-weight: 600; line-height: 1.4; color: var(--ldb-ui-muted); background: var(--ldb-ui-surface-3);
+                flex-shrink: 0; padding: 2px 8px; border-radius: var(--ldb-ui-radius-pill);
+                font-size: calc(12px * var(--ldb-ui-font-scale, 1)); font-weight: 600; line-height: 1.4; color: var(--ldb-ui-muted); background: var(--ldb-ui-surface-3);
             }
             .ldb-bookmark-item .status.exported { color: var(--ldb-ui-success); background: var(--ldb-ui-success-alpha-12); }
             .ldb-bookmark-item .status.pending { color: var(--ldb-ui-warning); background: var(--ldb-ui-warning-alpha-12); }
 
             .ldb-view-header { margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
             .ldb-view-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-            .ldb-view-action-btn { padding: 5px 10px; font-size: var(--ldb-ui-font-size-xs); white-space: nowrap; }
+            .ldb-view-action-btn { padding: 6px 11px; font-size: calc(13px * var(--ldb-ui-font-scale, 1)); white-space: nowrap; }
             .ldb-actions-more { position: relative; }
             .ldb-actions-more > summary { list-style: none; }
             .ldb-actions-more > summary::-webkit-details-marker { display: none; }
@@ -27151,11 +27234,11 @@ ${safeBody}
             .ldb-view-card { border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md); padding: 12px; background: var(--ldb-ui-surface-2); }
             .ldb-view-card.full { grid-column: 1 / -1; }
             .ldb-view-card-title { font-size: var(--ldb-ui-font-size-xs); font-weight: 600; color: var(--ldb-ui-muted); margin-bottom: 8px; }
-            .ldb-view-metric-value { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ldb-ui-text); line-height: 1.1; }
+            .ldb-view-metric-value { font-size: calc(26px * var(--ldb-ui-font-scale, 1)); font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ldb-ui-text); line-height: 1.1; }
             .ldb-view-metric-meta { margin-top: 5px; font-size: var(--ldb-ui-font-size-xs); color: var(--ldb-ui-muted); }
             .ldb-view-bars, .ldb-view-timeline, .ldb-view-link-graph, .ldb-view-funnel { display: flex; flex-direction: column; gap: 8px; }
-            .ldb-view-bar-row { display: grid; grid-template-columns: minmax(0, 84px) 1fr auto; gap: 8px; align-items: center; }
-            .ldb-view-timeline-item { display: grid; grid-template-columns: minmax(0, 68px) 1fr auto; gap: 8px; align-items: center; }
+            .ldb-view-bar-row { display: grid; grid-template-columns: minmax(0, 96px) 1fr auto; gap: 8px; align-items: center; }
+            .ldb-view-timeline-item { display: grid; grid-template-columns: minmax(0, 76px) 1fr auto; gap: 8px; align-items: center; }
             .ldb-view-bar-label, .ldb-view-timeline-label, .ldb-view-link-path, .ldb-view-funnel-label {
                 font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }
@@ -27184,7 +27267,7 @@ ${safeBody}
             .ldb-permission-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--ldb-ui-border); }
             .ldb-permission-row:last-child { border-bottom: none; }
             .ldb-permission-label { font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-text); font-weight: 500; }
-            .ldb-permission-select { min-width: 140px; }
+            .ldb-permission-select { min-width: 152px; }
 
             .ldb-log-panel { border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md); overflow: hidden; background: var(--ldb-ui-surface-2); margin-top: 4px; }
             .ldb-log-header {
@@ -27211,7 +27294,7 @@ ${safeBody}
             .ldb-log-actions { margin-top: 10px; display: flex; justify-content: flex-end; }
             .ldb-log-clear-btn {
                 border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); color: var(--ldb-ui-text);
-                border-radius: var(--ldb-ui-radius-xs); padding: 5px 10px; cursor: pointer; font-size: var(--ldb-ui-font-size-xs); font-weight: 550;
+                border-radius: var(--ldb-ui-radius-xs); padding: 6px 11px; cursor: pointer; font-size: calc(13px * var(--ldb-ui-font-scale, 1)); font-weight: 550;
                 transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
             }
             .ldb-log-clear-btn:hover { background: var(--ldb-ui-surface-3); }
@@ -27221,7 +27304,7 @@ ${safeBody}
             .ldb-tabs { display: flex; border-bottom: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); padding: 0 8px; gap: 2px; }
             .ldb-tab {
                 flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-                padding: 9px 6px; border: none; background: transparent; color: var(--ldb-ui-muted);
+                padding: 10px 6px; border: none; background: transparent; color: var(--ldb-ui-muted);
                 font-size: var(--ldb-ui-font-size-sm); font-weight: 550; cursor: pointer; text-align: center;
                 border-bottom: 2px solid transparent; user-select: none; font-family: inherit; white-space: nowrap;
                 transition: color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
@@ -27230,6 +27313,36 @@ ${safeBody}
             .ldb-tab.active { color: var(--ldb-ui-accent); font-weight: 650; border-bottom-color: var(--ldb-ui-accent); }
             .ldb-tab-content { display: none; }
             .ldb-tab-content.active { display: block; }
+
+            /* \u754C\u9762\u5B57\u53F7\u7F29\u653E\u63A7\u5236\u5361 */
+            .ldb-font-card {
+                border: 1px solid var(--ldb-ui-border); border-radius: var(--ldb-ui-radius-md);
+                background: var(--ldb-ui-surface-2); padding: 12px;
+            }
+            .ldb-font-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+            .ldb-font-scale-value {
+                padding: 2px 8px; border-radius: var(--ldb-ui-radius-pill); font-size: var(--ldb-ui-font-size-xs);
+                font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ldb-ui-accent);
+                background: var(--ldb-ui-accent-alpha-12); border: 1px solid var(--ldb-ui-accent-alpha-22);
+            }
+            .ldb-font-slider-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+            .ldb-font-step-btn {
+                min-width: 34px; height: 32px; padding: 0 8px; border-radius: var(--ldb-ui-radius-xs);
+                border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface); color: var(--ldb-ui-text);
+                font-size: var(--ldb-ui-font-size-sm); font-weight: 600; cursor: pointer;
+                transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
+            }
+            .ldb-font-step-btn:hover { background: var(--ldb-ui-surface-3); border-color: var(--ldb-ui-accent-alpha-35); }
+            .ldb-font-slider { flex: 1; padding: 0 !important; border: none !important; background: transparent !important; accent-color: var(--ldb-ui-accent); cursor: pointer; }
+            .ldb-font-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+            .ldb-font-preset-btn {
+                padding: 6px 4px; border-radius: var(--ldb-ui-radius-xs); border: 1px solid var(--ldb-ui-border);
+                background: var(--ldb-ui-surface); color: var(--ldb-ui-muted); font-size: var(--ldb-ui-font-size-xs);
+                font-weight: 550; cursor: pointer; text-align: center; white-space: nowrap;
+                transition: background var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), border-color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), color var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
+            }
+            .ldb-font-preset-btn:hover { color: var(--ldb-ui-text); border-color: var(--ldb-ui-accent-alpha-35); }
+            .ldb-font-preset-btn.active { border-color: var(--ldb-ui-accent); background: var(--ldb-ui-accent-alpha-12); color: var(--ldb-ui-accent); font-weight: 650; }
 
             /* \u54CD\u5E94\u5F0F\uFF1A\u5E73\u677F\u6863\u5728\u524D\uFF0C\u624B\u673A\u6863\u5728\u540E */
             @media (max-width: 768px) {
@@ -27270,6 +27383,7 @@ ${safeBody}
             <div class="ldb-header">
                 <h3><span class="ldb-brand-mark">${Icons.svg("brand", 13)}</span>LD-Notion <span class="ldb-runtime-badge" id="ldb-runtime-badge">\u68C0\u6D4B\u4E2D...</span></h3>
                 <div class="ldb-header-btns">
+                    <button class="ldb-font-btn" id="ldb-font-size-toggle" title="\u8C03\u6574\u5B57\u4F53\u5927\u5C0F" aria-label="\u8C03\u6574\u5B57\u4F53\u5927\u5C0F">${Icons.svg("type", 15)}</button>
                     <button class="ldb-theme-btn" id="ldb-theme-toggle" title="\u5207\u6362\u4E3B\u9898" aria-label="\u5207\u6362\u4E3B\u9898">${Icons.svg("contrast", 15)}</button>
                     <button class="ldb-header-btn" id="ldb-minimize" title="\u6700\u5C0F\u5316" aria-label="\u6700\u5C0F\u5316\u9762\u677F">${Icons.svg("minus", 14)}</button>
                     <button class="ldb-header-btn" id="ldb-close" title="\u5173\u95ED" aria-label="\u5173\u95ED\u9762\u677F">${Icons.svg("close", 14)}</button>
@@ -27561,7 +27675,7 @@ ${safeBody}
                                 class="ldb-chat-input"
                                 aria-label="\u8F93\u5165 AI \u5BF9\u8BDD\u6D88\u606F"
                                 placeholder="${Utils2.escapeHtml(AIWelcomeUI2.getInputPlaceholder())}"
-                                rows="1"
+                                rows="2"
                             ></textarea>
                             <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="\u505C\u6B62\u751F\u6210">${Icons.svg("stop", 12)}\u505C\u6B62</button>
                             <button id="ldb-chat-send" class="ldb-chat-send-btn">${Icons.svg("send", 13)}\u53D1\u9001</button>
@@ -27579,6 +27693,28 @@ ${safeBody}
                 <!-- ============ Tab 4: \u8BBE\u7F6E ============ -->
                 <div class="ldb-tab-content" data-tab-content="settings" role="tabpanel" id="ldb-tab-settings">
                     <div class="ldb-section">
+                        <div class="ldb-font-card">
+                            <div class="ldb-font-card-head">
+                                <span class="ldb-section-title" style="margin-bottom: 0;">${Icons.svg("type", 14)}<span>\u754C\u9762\u5B57\u4F53\u5927\u5C0F</span></span>
+                                <span class="ldb-font-scale-value" id="ldb-font-scale-value" aria-live="polite">100%\uFF08\u6807\u51C6\uFF09</span>
+                            </div>
+                            <div class="ldb-font-slider-row">
+                                <button type="button" class="ldb-font-step-btn" id="ldb-font-scale-dec" title="\u7F29\u5C0F\u5B57\u53F7 (-5%)" aria-label="\u7F29\u5C0F\u5B57\u53F7">A-</button>
+                                <input type="range" class="ldb-font-slider" id="ldb-font-scale-range" min="85" max="140" step="5" value="100" aria-label="\u754C\u9762\u5B57\u4F53\u7F29\u653E\u6BD4\u4F8B">
+                                <button type="button" class="ldb-font-step-btn" id="ldb-font-scale-inc" title="\u653E\u5927\u5B57\u53F7 (+5%)" aria-label="\u653E\u5927\u5B57\u53F7">A+</button>
+                            </div>
+                            <div class="ldb-font-presets" role="group" aria-label="\u5B57\u4F53\u5927\u5C0F\u9884\u8BBE">
+                                <button type="button" class="ldb-font-preset-btn" data-ldb-font-preset="0.9" aria-pressed="false">\u5C0F 90%</button>
+                                <button type="button" class="ldb-font-preset-btn active" data-ldb-font-preset="1" aria-pressed="true">\u6807\u51C6 100%</button>
+                                <button type="button" class="ldb-font-preset-btn" data-ldb-font-preset="1.15" aria-pressed="false">\u5927 115%</button>
+                                <button type="button" class="ldb-font-preset-btn" data-ldb-font-preset="1.3" aria-pressed="false">\u8D85\u5927 130%</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="ldb-divider"></div>
+
+                    <div class="ldb-section">
                         <div class="ldb-section-title">${Icons.svg("database", 14)}<span>Notion \u914D\u7F6E</span></div>
                         <div class="ldb-input-group">
                             <label class="ldb-label" for="ldb-auth-mode-manual">\u8BA4\u8BC1\u65B9\u5F0F</label>
@@ -27593,7 +27729,7 @@ ${safeBody}
                                 </label>
                             </div>
                             <div class="ldb-tip" data-ldb-auth-mode-status id="ldb-auth-mode-status">\u5F53\u524D\u542F\u7528\uFF1AAPI Key</div>
-                            <div class="ldb-tip">API Key \u4E0E OAuth \u51ED\u8BC1\u90FD\u53EF\u9884\u5148\u586B\u5199\uFF0C\u4F46\u53EA\u6709\u4E0A\u65B9\u6240\u9009\u6A21\u5F0F\u4F1A\u88AB\u5BFC\u51FA / getAccessToken \u4F7F\u7528\u3002</div>
+                            <div class="ldb-tip">API Key \u4E0E OAuth \u51ED\u8BC1\u53EF\u5206\u522B\u4FDD\u5B58\uFF0C\u5B9E\u9645\u4EC5\u6309\u5F53\u524D\u6240\u9009\u6A21\u5F0F\u751F\u6548\u3002</div>
                         </div>
                         <div class="ldb-input-group" data-ldb-auth-section="manual" id="ldb-auth-section-manual">
                             <label class="ldb-label" for="ldb-api-key">API Key</label>
@@ -28079,8 +28215,8 @@ ${safeBody}
           }
           html += `<div class="ldb-report-item failed" style="display:block;padding:10px 12px;margin-bottom:8px;border-radius:8px;border:1px solid var(--ldb-ui-danger-alpha-35);background:var(--ldb-ui-danger-alpha-12);">
             <div class="ldb-flex-center-gap" style="font-weight:600;color:var(--ldb-ui-danger);">${Icons.svg("xCircle", 14)}<span>${authTitle}</span></div>
-            <div style="margin-top:4px;font-size:12px;color:var(--ldb-ui-muted);">${Utils2.escapeHtml(Utils2.truncateText(String(authAborted.reason || ""), 160))}</div>
-            <div style="margin-top:4px;font-size:12px;color:var(--ldb-ui-muted);">${authHint}</div>
+            <div style="margin-top:4px;font-size:var(--ldb-ui-font-size-sm);color:var(--ldb-ui-muted);">${Utils2.escapeHtml(Utils2.truncateText(String(authAborted.reason || ""), 160))}</div>
+            <div style="margin-top:4px;font-size:var(--ldb-ui-font-size-sm);color:var(--ldb-ui-muted);">${authHint}</div>
             ${reauthorizeBtnHtml}
         </div>`;
         }
@@ -28103,7 +28239,7 @@ ${safeBody}
           html += '<div class="ldb-report-section">';
           html += `<div class="ldb-report-section-title" style="justify-content:space-between;">
             <span class="ldb-flex-center-gap"><span style="color:var(--ldb-ui-danger);">${Icons.svg("xCircle", 14)}</span><span>\u5931\u8D25 (${failed.length})</span></span>
-            <button type="button" class="ldb-btn ldb-btn-secondary ldb-retry-failed-btn" style="padding:4px 10px;font-size:12px;">${Icons.svg("refresh", 12)}\u91CD\u8BD5\u5931\u8D25\u9879 (${failed.length})</button>
+            <button type="button" class="ldb-btn ldb-btn-secondary ldb-retry-failed-btn" style="padding:5px 11px;font-size:var(--ldb-ui-font-size-sm);">${Icons.svg("refresh", 13)}\u91CD\u8BD5\u5931\u8D25\u9879 (${failed.length})</button>
         </div>`;
           let renderedCount = 0;
           for (const group of groups) {
@@ -28168,7 +28304,7 @@ ${safeBody}
         container.innerHTML = `
         <div class="ldb-onboarding-header">
             <span class="ldb-flex-center-gap">${Icons.svg("compass", 14)}<span>\u9996\u6B21\u914D\u7F6E\u68C0\u67E5\u6E05\u5355\uFF083 \u6B65\u5C31\u7EEA\uFF09</span></span>
-            <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-onboarding-dismiss" style="padding:2px 8px;font-size:11px;">\u4E0D\u518D\u663E\u793A</button>
+            <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-onboarding-dismiss" style="padding:4px 10px;font-size:var(--ldb-ui-font-size-xs);">\u4E0D\u518D\u663E\u793A</button>
         </div>
         <div class="ldb-onboarding-step ${hasAuth ? "done" : ""}" data-step="1">
             ${stepBadge(hasAuth, "1")}
@@ -33449,7 +33585,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
             const name = Utils2.escapeHtml(t.name || "\u672A\u547D\u540D");
             const prompt = Utils2.escapeHtml((t.prompt || "").substring(0, 50));
             return `<div class="ldb-setting-row" style="justify-content: space-between; padding: var(--ldb-ui-spacing-3xs) 0;">
-                    <span style="font-size: 12px;">${icon} <strong>${name}</strong> <span style="color: var(--ldb-ui-muted);">${prompt}${t.prompt && t.prompt.length > 50 ? "..." : ""}</span></span>
+                    <span style="font-size: var(--ldb-ui-font-size-sm);">${icon} <strong>${name}</strong> <span style="color: var(--ldb-ui-muted);">${prompt}${t.prompt && t.prompt.length > 50 ? "..." : ""}</span></span>
                     <button class="ldb-btn ldb-btn-secondary" data-template-delete="${i}" style="padding: var(--ldb-ui-spacing-3xs) var(--ldb-ui-spacing-sm); font-size: var(--ldb-ui-font-size-xs);">\u5220\u9664</button>
                 </div>`;
           }).join("");
@@ -33596,6 +33732,7 @@ ${progress.message || progress.stage}${progress.isPaused ? " (\u5DF2\u6682\u505C
           refs.themeToggleBtn.onclick = () => {
             DesignSystem2.toggleTheme();
           };
+          DesignSystem2.bindFontControls(panel);
           refs.tabs.forEach((tab) => {
             tab.setAttribute("tabindex", tab.classList.contains("active") ? "0" : "-1");
             tab.onclick = () => {
@@ -34793,7 +34930,7 @@ ${preview}${more}
             .gclip-float-btn.error { background: var(--ldb-ui-danger-btn); color: var(--ldb-ui-on-danger); }
             @keyframes gclip-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
             .gclip-panel {
-                position: fixed; bottom: 84px; right: 24px; width: 348px;
+                position: fixed; bottom: 84px; right: 24px; width: clamp(348px, calc(380px * var(--ldb-ui-font-scale, 1)), min(480px, calc(100vw - 32px)));
                 max-width: calc(100vw - 32px); max-height: calc(100vh - 108px);
                 z-index: var(--ldb-ui-z-index-overlay); display: none; overflow: hidden;
                 transform: translateY(10px); opacity: 0;
@@ -34862,7 +34999,10 @@ ${preview}${more}
           panel.innerHTML = `
             <div class="gclip-panel-header">
                 <span class="gclip-title"><span class="ldb-brand-mark">${Icons.svg("paperclip", 13)}</span>\u5BFC\u51FA\u5230 Notion</span>
-                <button class="close-btn" id="gclip-close" aria-label="\u5173\u95ED\u5BFC\u51FA\u9762\u677F">${Icons.svg("close", 14)}</button>
+                <div class="ldb-header-btns">
+                    <button class="ldb-font-btn" id="gclip-font-toggle" title="\u8C03\u6574\u5B57\u4F53\u5927\u5C0F" aria-label="\u8C03\u6574\u5B57\u4F53\u5927\u5C0F">${Icons.svg("type", 15)}</button>
+                    <button class="close-btn" id="gclip-close" aria-label="\u5173\u95ED\u5BFC\u51FA\u9762\u677F">${Icons.svg("close", 14)}</button>
+                </div>
             </div>
             <div class="gclip-panel-body">
                 <div class="gclip-preview">
@@ -34888,7 +35028,7 @@ ${preview}${more}
                             </label>
                         </div>
                         <div data-ldb-auth-mode-status id="gclip-auth-mode-status" style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-sm);">\u5F53\u524D\u542F\u7528\uFF1AAPI Key</div>
-                        <div style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-xs);">API Key \u4E0E OAuth \u51ED\u8BC1\u90FD\u53EF\u9884\u5148\u586B\u5199\uFF0C\u4F46\u53EA\u6709\u6240\u9009\u6A21\u5F0F\u4F1A\u88AB\u5BFC\u51FA\u4F7F\u7528\u3002</div>
+                        <div style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-xs);">API Key \u4E0E OAuth \u51ED\u8BC1\u53EF\u5206\u522B\u4FDD\u5B58\uFF0C\u4EC5\u5F53\u524D\u6240\u9009\u6A21\u5F0F\u751F\u6548\u3002</div>
                     </div>
                     <div class="gclip-field" data-ldb-auth-section="manual" id="gclip-auth-section-manual">
                         <label for="gclip-api-key-input">Notion API Key</label>
@@ -34901,7 +35041,7 @@ ${preview}${more}
                         <label>Notion OAuth\uFF08\u516C\u5F00\u96C6\u6210\uFF09</label>
                         <input type="text" id="gclip-oauth-client-id" class="gclip-input" placeholder="Client ID" aria-label="OAuth Client ID">
                         <input type="password" id="gclip-oauth-client-secret" class="gclip-input" placeholder="Client Secret" aria-label="OAuth Client Secret" style="margin-top:var(--ldb-ui-spacing-md);">
-                        <input type="text" id="gclip-oauth-redirect-uri" class="gclip-input" placeholder="Redirect URI" aria-label="OAuth Redirect URI" style="margin-top:var(--ldb-ui-spacing-md);font-size:var(--ldb-ui-font-size-xs);font-family:var(--ldb-ui-font-mono);">
+                        <input type="text" id="gclip-oauth-redirect-uri" class="gclip-input" placeholder="Redirect URI" aria-label="OAuth Redirect URI" style="margin-top:var(--ldb-ui-spacing-md);font-size:calc(11.5px * var(--ldb-ui-font-scale, 1));font-family:var(--ldb-ui-font-mono);">
                         <div style="display:flex;gap:var(--ldb-ui-spacing-md);flex-wrap:wrap;margin-top:var(--ldb-ui-spacing-md);">
                             <button class="gclip-btn gclip-btn-primary" id="gclip-oauth-authorize" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">${Icons.svg("lock", 13)}<span data-ldb-auth-label>\u4E00\u952E\u6388\u6743</span></button>
                             <button class="gclip-btn gclip-btn-secondary" id="gclip-oauth-clear" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">\u65AD\u5F00\u6388\u6743</button>
@@ -35144,6 +35284,7 @@ ${preview}${more}
             if (GenericUI2._isUntrustedEvent(e)) return;
             GenericUI2.togglePanel(false);
           });
+          DesignSystem2.bindFontControls(panel);
           panel.querySelector("#gclip-export-type").addEventListener("change", (e) => {
             if (GenericUI2._isUntrustedEvent(e)) return;
             const isPage = panel.querySelector("#gclip-export-type").value === "page";

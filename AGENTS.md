@@ -19,7 +19,7 @@ npm run verify:baseline   # 测试 + 语法检查 + UI 校验(改动前的基线
 
 ## 项目速览
 
-LD-Notion Hub v3.20.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一连接 Linux.do、浏览器书签、知乎与通用网页 → Notion。(v3.15 起 RSS 桥接已删除,v3.17 起 GitHub 收藏源已移除)**纯前端,无后端/服务端,无外部数据库。**
+LD-Notion Hub v3.20.1 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一连接 Linux.do、浏览器书签、知乎与通用网页 → Notion。(v3.15 起 RSS 桥接已删除,v3.17 起 GitHub 收藏源已移除)**纯前端,无后端/服务端,无外部数据库。**
 
 | 维度 | 约定 |
 | --- | --- |

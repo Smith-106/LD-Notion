@@ -44,7 +44,7 @@ const GenericUI = {
             .gclip-float-btn.error { background: var(--ldb-ui-danger-btn); color: var(--ldb-ui-on-danger); }
             @keyframes gclip-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
             .gclip-panel {
-                position: fixed; bottom: 84px; right: 24px; width: 348px;
+                position: fixed; bottom: 84px; right: 24px; width: clamp(348px, calc(380px * var(--ldb-ui-font-scale, 1)), min(480px, calc(100vw - 32px)));
                 max-width: calc(100vw - 32px); max-height: calc(100vh - 108px);
                 z-index: var(--ldb-ui-z-index-overlay); display: none; overflow: hidden;
                 transform: translateY(10px); opacity: 0;
@@ -123,7 +123,10 @@ const GenericUI = {
         panel.innerHTML = `
             <div class="gclip-panel-header">
                 <span class="gclip-title"><span class="ldb-brand-mark">${Icons.svg("paperclip", 13)}</span>导出到 Notion</span>
-                <button class="close-btn" id="gclip-close" aria-label="关闭导出面板">${Icons.svg("close", 14)}</button>
+                <div class="ldb-header-btns">
+                    <button class="ldb-font-btn" id="gclip-font-toggle" title="调整字体大小" aria-label="调整字体大小">${Icons.svg("type", 15)}</button>
+                    <button class="close-btn" id="gclip-close" aria-label="关闭导出面板">${Icons.svg("close", 14)}</button>
+                </div>
             </div>
             <div class="gclip-panel-body">
                 <div class="gclip-preview">
@@ -149,7 +152,7 @@ const GenericUI = {
                             </label>
                         </div>
                         <div data-ldb-auth-mode-status id="gclip-auth-mode-status" style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-sm);">当前启用：API Key</div>
-                        <div style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-xs);">API Key 与 OAuth 凭证都可预先填写，但只有所选模式会被导出使用。</div>
+                        <div style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-xs);">API Key 与 OAuth 凭证可分别保存，仅当前所选模式生效。</div>
                     </div>
                     <div class="gclip-field" data-ldb-auth-section="manual" id="gclip-auth-section-manual">
                         <label for="gclip-api-key-input">Notion API Key</label>
@@ -162,7 +165,7 @@ const GenericUI = {
                         <label>Notion OAuth（公开集成）</label>
                         <input type="text" id="gclip-oauth-client-id" class="gclip-input" placeholder="Client ID" aria-label="OAuth Client ID">
                         <input type="password" id="gclip-oauth-client-secret" class="gclip-input" placeholder="Client Secret" aria-label="OAuth Client Secret" style="margin-top:var(--ldb-ui-spacing-md);">
-                        <input type="text" id="gclip-oauth-redirect-uri" class="gclip-input" placeholder="Redirect URI" aria-label="OAuth Redirect URI" style="margin-top:var(--ldb-ui-spacing-md);font-size:var(--ldb-ui-font-size-xs);font-family:var(--ldb-ui-font-mono);">
+                        <input type="text" id="gclip-oauth-redirect-uri" class="gclip-input" placeholder="Redirect URI" aria-label="OAuth Redirect URI" style="margin-top:var(--ldb-ui-spacing-md);font-size:calc(11.5px * var(--ldb-ui-font-scale, 1));font-family:var(--ldb-ui-font-mono);">
                         <div style="display:flex;gap:var(--ldb-ui-spacing-md);flex-wrap:wrap;margin-top:var(--ldb-ui-spacing-md);">
                             <button class="gclip-btn gclip-btn-primary" id="gclip-oauth-authorize" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">${Icons.svg("lock", 13)}<span data-ldb-auth-label>一键授权</span></button>
                             <button class="gclip-btn gclip-btn-secondary" id="gclip-oauth-clear" style="padding:var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-xl);font-size:var(--ldb-ui-font-size-sm);">断开授权</button>
@@ -437,11 +440,12 @@ const GenericUI = {
     bindEvents: () => {
         const panel = GenericUI.panel;
 
-        // 关闭按钮
+        // 关闭与字号缩放
         panel.querySelector("#gclip-close").addEventListener("click", (e) => {
             if (GenericUI._isUntrustedEvent(e)) return;
             GenericUI.togglePanel(false);
         });
+        DesignSystem.bindFontControls(panel);
 
         // 导出类型切换（S_CONFIRM RES-02：防宿主页面伪造 change 事件枚举工作区缓存目标）
         panel.querySelector("#gclip-export-type").addEventListener("change", (e) => {

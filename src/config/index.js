@@ -5,7 +5,7 @@
 // ===========================================
 const CONFIG = {
     // Keep in sync with package.json + userscript @version + build.js header.
-    SCRIPT_VERSION: "3.20.0",
+    SCRIPT_VERSION: "3.20.1",
 
     // 多端同步配置开关（默认关闭；off 时 main.js 不初始化同步引擎、零网络/零定时器/零 DOM，F-SYNC-11）。
     MULTI_DEVICE_SYNC_ENABLED: false,
@@ -133,8 +133,9 @@ const CONFIG = {
         PANEL_SIZE_NOTION: "ldb_panel_size_notion",
         PANEL_SIZE_MAIN: "ldb_panel_size_main",
         PANEL_SIZE_GENERIC: "ldb_panel_size_generic",
-        // UI 主题
+        // UI 主题与字号缩放
         THEME_PREFERENCE: "ldb_theme_preference",
+        FONT_SCALE: "ldb_font_scale",
         // 面板 Tab 状态
         ACTIVE_TAB: "ldb_active_tab",
         // 多端同步(F-SYNC-12)
@@ -205,6 +206,7 @@ const CONFIG = {
         ]),
         activeTab: "bookmarks",
         themePreference: "auto",
+        fontScale: 1,
         // 跨源模式默认值
         crossSourceMode: "separate",  // separate(分库) 或 unified(统一库)
         // 同步间隔默认值 (分钟)

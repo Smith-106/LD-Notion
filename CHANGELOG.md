@@ -1,3 +1,18 @@
+## [3.20.1] - 2026-12-26
+
+### feat & ux (桌面中文字号放大、全端实时可调字号系统与排版细节精修)
+
+- **默认字号升级（桌面中文舒适阅读档）**：
+  - 将基础字号阶梯整体放大 `+2px`（`xs 12.5px` / `sm 14px` / `md 15px` / `lg 16.5px` / `xl 22px` / `2xl 24px`），并同步适度加宽主面板、Notion 侧栏、通用剪藏与扩展 Popup 基础宽度，显著提升桌面高分屏中文可读性。
+- **全端实时可调字号系统（`85%`–`140%`）**：
+  - 在 `src/ui/design-system.js` 新增 `--ldb-ui-font-scale` 缩放因子及 `normalizeFontScale` / `getFontScale` / `setFontScale` / `stepFontScale` / `cycleFontScale` / `bindFontControls` 接口，全量字号与面板宽度（`clamp(..., calc(... * var(--ldb-ui-font-scale, 1)), ...)`）实时联动；面板内 DOM 查询严格作用域至 `[data-ldb-root]`（遵循 `ARCH-08`）。
+  - 在 `src/config/index.js` 新增 `STORAGE_KEYS.FONT_SCALE`（`ldb_font_scale`），同步接入 `scripts/extension/content-storage-shim.js`（MV3 跨站存储水合）与 `src/sync/SyncSerializer.js`。
+  - **顶栏一键切换**：Linux.do 主面板、Notion 悬浮面板、通用/知乎剪藏面板与 Chrome MV3 扩展 Popup 顶栏均新增 `T` 线性 SVG 按钮，一键在 `小 90% / 标准 100% / 大 115% / 超大 130%` 间循环切换并持久化同步。
+  - **设置页精细微调**：主面板「设置」页顶部新增「界面字体大小」控制卡，支持 `A-` / 滑块（`85%`–`140%`，`5%` 步进）/ `A+` 及 4 档快捷预设实时预览。
+- **排版细节精修**：
+  - 修复 AI 对话输入框在大字号下 2 行占位符被纵向裁切的问题（`rows="2"` + `min-height: calc(54px * var(--ldb-ui-font-scale, 1))`）；扩展确认弹窗基准宽至 `480px` 消除正文单字孤行；优化通用剪藏 Redirect URI 展示与认证提示断句。
+- **验证**：15 张 Light/Dark 实机 Chromium 截图独立视觉复检通过（主面板 `9.4/10`、跨端界面 `9.6/10`，`0 Critical / 0 Major`）；新增可调字号全路径单测于 `tests/ux-craft-a11y.test.js`；Vitest 140 文件 / 2105 用例 + legacy 三件套、`verify:delivery`（13 维度）、`verify:e2e`（5/5 Chromium 双形态）、`verify-contrast-tokens.js`、`perf-baseline.js`、6 端版本与 `SHA256SUMS.txt` 复验及 `docs:build` 全绿通过。
+
 ## [3.20.0] - 2026-12-26
 
 ### feat, style & ux (全端 Notion / Linear 现代极简视觉重构、线性 SVG 图标库与体验升级)

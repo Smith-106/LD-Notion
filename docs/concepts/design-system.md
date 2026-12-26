@@ -71,16 +71,18 @@ LD-Notion 采用**现代极简工作台（Notion / Linear 质感）**视觉语�
 | `--ldb-ui-z-index-overlay` | `2147483646` | Notion 与通用剪藏浮窗层 |
 | `--ldb-ui-z-index-float` | `2147483647` | 浮动按钮与撤销提示 Toast 层（始终高于遮罩） |
 | `--ldb-ui-spacing-3xs` ~ `3xl` | `2px` / `4px` / `6px` / `8px` / `10px` / `12px` / `14px` / `18px` | 统一间距阶梯 |
-| `--ldb-ui-font-size-xs` ~ `2xl` | `11px` / `12px` / `13px` / `14px` / `20px` / `22px` | 统一字号阶梯 |
+| `--ldb-ui-font-scale` | `1`（范围 `0.85`–`1.4`） | 全端字号动态缩放因子（经 `ldb_font_scale` 持久化并同步至扩展 Popup） |
+| `--ldb-ui-font-size-xs` ~ `2xl` | `calc(12.5px..24px * var(--ldb-ui-font-scale, 1))` | 统一可缩放字号阶梯（桌面中文舒适阅读档） |
 | `--ldb-ui-disabled-opacity` | `0.54` | 禁用态透明度 |
 
 > **硬编码零容忍门禁**：`node scripts/verify-contrast-tokens.js` 自动校验亮/暗双主题全部 30 组 WCAG 2.2 AA（≥ 4.5:1）前景色/背景色配对，并确保令牌块之外零原始 `#hex`/`rgb`/`rgba` 色值、零硬编码 `z-index`、零裸 `outline: none`。
 
-## 主题切换
+## 主题切换与字号调节
 
 - **三态循环**：`auto`（跟随系统）→ `light`（亮色）→ `dark`（暗色），真实 DOM 按钮渲染对应线性 SVG（`contrast` / `sun` / `moon`）并写入 `data-theme-mode` 与 `aria-label`
 - **手动切换**：`DesignSystem.toggleTheme()` 同步更新所有 `[data-ldb-root]` 的 `data-ldb-theme="dark|light"`
-- **持久化与跨端同步**：`Storage.set(CONFIG.STORAGE_KEYS.THEME_PREFERENCE)`，Chrome 扩展 Popup 启动时自动读取 `ldb_theme_preference` 并同步主题
+- **实时字号调节（`85%`–`140%`）**：`DesignSystem.setFontScale()` / `stepFontScale()` / `cycleFontScale()` 写入 `--ldb-ui-font-scale` 并自动按比例延展面板宽度；支持所有面板顶栏 `A` 按钮（`.ldb-font-btn`）一键在 `90% / 100% / 115% / 130%` 间循环，亦可在主面板「设置」页通过 `A-` / 滑块（`5%` 步进）/ `A+` 与 4 档预设精细微调
+- **持久化与跨端同步**：分别经 `Storage.set(CONFIG.STORAGE_KEYS.THEME_PREFERENCE)` 与 `Storage.set(CONFIG.STORAGE_KEYS.FONT_SCALE)` 持久化，Chrome 扩展 Popup 启动时自动读取 `ldb_theme_preference` 与 `ldb_font_scale` 并支持在 Popup 内直接切换同步
 - **系统回退**：`auto` 模式下通过 `@media (prefers-color-scheme: dark)` 与 `matchMedia` 监听自动响应系统外观变化
 
 ## 交互状态与微动效规范

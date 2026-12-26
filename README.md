@@ -6,7 +6,7 @@
 
 [![安装脚本](https://img.shields.io/badge/安装脚本-Tampermonkey-green?style=for-the-badge&logo=tampermonkey)](https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA) [![使用教程](https://img.shields.io/badge/使用教程-TUTORIAL-blue?style=for-the-badge)](./TUTORIAL.md) [![文档站](https://img.shields.io/badge/文档站-GitHub%20Pages-6f42c1?style=for-the-badge&logo=githubpages)](https://smith-106.github.io/LD-Notion/) [![安装浏览器扩展](https://img.shields.io/badge/安装浏览器扩展-Release-orange?style=for-the-badge&logo=googlechrome)](https://github.com/Smith-106/LD-Notion/releases/latest)
 
-- 当前仓库源码版本：`v3.20.0`
+- 当前仓库源码版本：`v3.20.1`
 - 最新 Release 页面：<https://github.com/Smith-106/LD-Notion/releases/latest>
 - 文档站：<https://smith-106.github.io/LD-Notion/>
 - 脚本安装（GreasyFork 页面）：<https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA>
@@ -375,6 +375,12 @@ A: 请检查：
 ## 更新日志
 
 > 完整变更历史请查看 [CHANGELOG.md](./CHANGELOG.md)。
+
+### v3.20.1
+
+- **桌面中文默认字号放大与全端实时可调字号系统（`85%`–`140%`）**：默认基础字号整体放大 `+2px`（正文/按钮/输入提升至 `14px`–`15px`，标题 `16px`–`16.5px`），并基于 `--ldb-ui-font-scale` 实现全端实时字号缩放与面板宽度弹性延展。
+- **双入口快捷调节与跨端同步**：Linux.do 主面板、Notion AI 侧栏、通用/知乎剪藏面板与 Chrome MV3 扩展 Popup 顶栏均新增 `T` 快捷字号切换按钮（`90% / 100% / 115% / 130%` 循环）；主面板「设置」页顶部新增「界面字体大小」调节卡（`A-` / 滑块 `5%` 步进 / `A+` + 4 档预设），经 `ldb_font_scale` 持久化并自动同步至扩展 Popup 与多端设置同步白名单。
+- **排版细节精修**：AI 对话输入框改为 2 行弹性高度彻底消除大字号占位符裁切；优化确认弹窗宽度与通用剪藏 Redirect URI 展示，避免孤字换行。
 
 ### v3.20.0
 
