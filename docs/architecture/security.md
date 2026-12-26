@@ -69,10 +69,10 @@ v3.7.0 对用户脚本权限域和 AI 输入链路做了系统性加固：
 
 `setLevel` 方法现在强制校验输入值必须为 0-3 的整数，拒绝 `NaN`、`Infinity`、负数或超范围值，防止无效权限级别绕过权限系统。
 
-### 已知待办
+### 历史待办与闭环状态
 
-- ~~**Extension SSRF 白名单严格匹配**：当前 background service worker 的 URL 白名单使用简单字符串匹配，可被 `evil.amazonaws.com.attacker.com` 绕过。应改用 URL 构造函数解析 hostname 后精确匹配，并限制协议为 https、端口为默认端口。~~（已在 v3.7.4 修复）
-- **Extension CredentialVault 移植**：Chrome Extension 版本中 API key 通过 `chrome.storage.local` 明文存储，与 userscript 侧 v3.14.2 起的 GM 明文模型一致。
+- ~~**Extension SSRF 白名单严格匹配**：当前 background service worker 的 URL 白名单使用简单字符串匹配，可被 `evil.amazonaws.com.attacker.com` 绕过。应改用 URL 构造函数解析 hostname 后精确匹配，并限制协议为 https、端口为默认端口。~~（已在 v3.7.4 修复，并于 v3.18.0–v3.19.0 进一步收紧 `new URL()` 校验与重定向拦截）
+- ~~**Extension CredentialVault 移植**~~（已退役：CredentialVault 机制已于 v3.14.3 退役并在 v3.19.0 清理死代码；userscript 与 Chrome Extension 统一采用浏览器隔离存储 + `REDACT_IN_LOGS` 全链路审计脱敏，迁移备份可通过 `StorageBackup` 启用 WebCrypto `AES-256-GCM` 口令加密）
 
 ## v3.7.8 安全加固
 

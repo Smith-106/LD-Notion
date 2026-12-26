@@ -29,7 +29,7 @@
 
 - 脚本安装：<https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA>
 - 脚本安装直链：<https://update.greasyfork.org/scripts/566681/LD-Notion%20Hub%20%E2%80%94%20AI%20%E5%A4%9A%E6%BA%90%E7%9F%A5%E8%AF%86%E4%B8%AD%E6%9E%A2.user.js>
-- 扩展 ZIP：前往 [Releases](https://github.com/Smith-106/LD-Notion/releases/latest) 下载对应版本的 `ld-notion-extension-vX.Y.Z.zip`
+- 扩展 ZIP：前往 [Releases](https://github.com/Smith-106/LD-Notion/releases/latest) 下载对应版本的 `LD-Notion-chrome-extension-full-vX.Y.Z.zip`
 - 安装浏览器扩展（Release）：<https://github.com/Smith-106/LD-Notion/releases/latest>
 
 ### 方式 A：Tampermonkey 脚本版
@@ -57,11 +57,11 @@
 
 <!-- 📸 Tampermonkey 管理面板，脚本已启用 -->
 
-#### 3) （可选）装书签桥接扩展
+#### 3) （可选）装书签扩展（`chrome-extension-full/`）
 
-如果你要导入浏览器书签，脚本版还需要一个轻量桥接扩展（不是独立完整版扩展）。
+如果你要导入浏览器书签，需安装配套 Chrome 扩展（早期独立的 `chrome-extension/` 已废弃并由 `chrome-extension-full/` 统一替代）。
 
-本地开发安装时，请在 `chrome://extensions/` 里加载项目目录下的 `chrome-extension/`。
+本地开发安装时，请先执行 `npm run build:extension`，再在 `chrome://extensions/` 中加载项目目录下的 `chrome-extension-full/`（或直接下载 Release 中的 `LD-Notion-chrome-extension-full-vX.Y.Z.zip`）。
 
 <!-- 📸 书签桥接扩展已安装 -->
 
@@ -284,8 +284,8 @@ https://www.notion.so/xxx/这里32位就是ID?v=xxx
 
 书签导入分两种安装形态：
 
-- **脚本版**：需要先装配套桥接扩展（`chrome-extension/`）
-- **独立扩展版**：书签能力内置（`chrome-extension-full/`），不需要桥接扩展
+- **脚本版**：需配套安装 `chrome-extension-full/` 扩展提供浏览器书签桥接（早期 `chrome-extension/` 已废弃）
+- **独立扩展版**：书签能力内置于 `chrome-extension-full/`，无需 Tampermonkey 与额外桥接扩展
 
 装好后，在同一套来源分区里切到书签，加载并勾选后直接导出。
 

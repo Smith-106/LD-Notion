@@ -23,7 +23,7 @@ function loadUserscriptWithE2EHook() {
     return raw.replace(anchor, replacement);
 }
 
-function createGmShimInitScript(seedStore = {}, xhrResponseMap = {}) {
+function createGmShimInitScript() {
     return ({ seed, xhrMap, version }) => {
         const store = Object.assign({}, seed || {});
         const listeners = new Map();
