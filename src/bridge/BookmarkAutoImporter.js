@@ -9,6 +9,14 @@ const { SyncLock } = require("../sync-lock");
 
 const { BookmarkBridge } = require("./BookmarkBridge");
 const { BookmarkExporter } = require("./BookmarkExporter");
+const {
+    SEMANTIC_FIELD_ALIASES,
+    resolveBookmarkSchemaFields,
+    buildTrackedPagesFilter,
+    attachPaginationMeta,
+    resolvePageProp,
+    persistBookmarkCheckpoint,
+} = require("./bookmark-sync-helpers");
 const { emit } = require("../coordination/event-bus");
 
 const BookmarkAutoImporter = {
@@ -99,14 +107,7 @@ const BookmarkAutoImporter = {
         };
     },
 
-    // 自动同步写入审计（CWE-862 审计完整性，C1）。
-    // 自动同步是系统级 actor 批量写/删 Notion，不经 OperationGuard.execute（会弹
-    // ConfirmationDialog 阻塞批量），但必须留 OperationLog 审计痕迹——成功/失败都记，
-    // 谁在何时建/更/归档了哪些页面可事后追溯。与归档 canExecute 闸门（3.7.7）互补：
-    // 闸门管权限，审计管可观测性。
-    // actor/source 经 context 注入以支持用户触发路径复用（ISS-20260724-011：导出路径
-    // 传 actor="user"/source="bookmark-export"）；未传时保持自动同步默认值，
-    // 向后兼容现有调用方。
+    // 自动同步写入审计（向后兼容历史调用方；主写入已统一收束至 GuardedWrite）。
     _auditAutoSync: (operation, status, context = {}) => {
         try {
             const { OperationLog } = require("../security");
@@ -125,62 +126,68 @@ const BookmarkAutoImporter = {
 
     getPageRichText: (page, propertyName) => {
         const richText = page?.properties?.[propertyName]?.rich_text;
-        if (!Array.isArray(richText)) return "";
-        return richText.map((item) => item?.plain_text || item?.text?.content || "").join("").trim();
+        return Array.isArray(richText) ? richText.map((item) => item?.plain_text || item?.text?.content || "").join("").trim() : "";
     },
-
     getPageUrl: (page, propertyName) => String(page?.properties?.[propertyName]?.url || "").trim(),
-
     getPageDate: (page, propertyName) => SyncState.normalizeTime(page?.properties?.[propertyName]?.date?.start || ""),
 
-    extractPageMeta: (page) => ({
-        pageId: String(page?.id || "").trim(),
-        bookmarkId: BookmarkAutoImporter.getPageRichText(page, "书签ID"),
-        url: BookmarkAutoImporter.getPageUrl(page, "链接"),
-        title: Utils.getPageTitle(page, "").trim(),
-        folderPath: BookmarkAutoImporter.getPageRichText(page, "书签路径"),
-        dateAdded: BookmarkAutoImporter.getPageDate(page, "收藏时间"),
-        archived: !!page?.archived,
-    }),
-
-    fetchTrackedPages: async (databaseId, apiKey) => {
-        const filter = {
-            and: [
-                { property: "来源", rich_text: { equals: "浏览器书签" } },
-                { property: "来源类型", rich_text: { equals: "书签" } },
-            ],
+    extractPageMeta: (page, fieldMap = null) => {
+        const readRich = (prop) => Array.isArray(prop?.rich_text)
+            ? prop.rich_text.map((item) => item?.plain_text || item?.text?.content || "").join("").trim()
+            : "";
+        return {
+            pageId: String(page?.id || "").trim(),
+            bookmarkId: readRich(resolvePageProp(page, fieldMap?.bookmarkId?.name, SEMANTIC_FIELD_ALIASES.bookmarkId)),
+            url: String(resolvePageProp(page, fieldMap?.url?.name, SEMANTIC_FIELD_ALIASES.url)?.url || "").trim(),
+            title: Utils.getPageTitle(page, "").trim(),
+            folderPath: readRich(resolvePageProp(page, fieldMap?.folderPath?.name, SEMANTIC_FIELD_ALIASES.folderPath)),
+            dateAdded: SyncState.normalizeTime(resolvePageProp(page, fieldMap?.dateAdded?.name, SEMANTIC_FIELD_ALIASES.dateAdded)?.date?.start || ""),
+            archived: !!page?.archived,
         };
+    },
+
+    fetchTrackedPages: async (databaseId, apiKey, options = {}) => {
+        const schemaProps = options?.schema?.properties || options?.schemaProperties || null;
+        const fieldMap = resolveBookmarkSchemaFields(schemaProps);
+        const filter = buildTrackedPagesFilter(fieldMap);
         const pages = [];
         const seenCursors = new Set();
-        const MAX_TRACKED_PAGES = 100;
+        const rawMax = Number(options?.maxPages);
+        const maxPages = Number.isFinite(rawMax) && rawMax > 0 ? Math.min(Math.floor(rawMax), 500) : 100;
         let cursor = null;
         let pageCount = 0;
+        let truncated = false;
         try {
             do {
                 const response = await NotionAPI.queryDatabase(databaseId, filter, null, cursor, apiKey);
                 pages.push(...(response?.results || []));
                 pageCount++;
                 const nextCursor = response?.has_more ? response.next_cursor : null;
-                if (!nextCursor || seenCursors.has(nextCursor)) {
+                if (!nextCursor) {
+                    cursor = null;
+                } else if (seenCursors.has(nextCursor)) {
+                    truncated = true;
                     cursor = null;
                 } else {
                     seenCursors.add(nextCursor);
                     cursor = nextCursor;
+                    if (pageCount >= maxPages) truncated = true;
                 }
-            } while (cursor && pageCount < MAX_TRACKED_PAGES);
+            } while (cursor && pageCount < maxPages);
         } catch (error) {
-            // 20260914: 手建库缺「来源/来源类型」属性时 Notion 查询 400(validation_error) ——
-            // 返回空索引自举: 首轮导出经 Exporter 自动补建 schema, 后续轮次过滤恢复;
-            // 硬失败反而永久阻断自动导入。非属性类错误原样上抛。
-            if (/could not find property|validation/i.test(String(error?.message || ""))) return [];
+            if (/could not find property|validation/i.test(String(error?.message || ""))) {
+                return attachPaginationMeta([], { truncated: false, totalFetched: 0, nextCursor: null });
+            }
             throw error;
         }
-        return pages
-            .map((page) => BookmarkAutoImporter.extractPageMeta(page))
-            // F8 共识(归档复活): archived 页必须保留于索引中,
-            // 否则用户在 Notion 归档的页面被当作不存在 → 下一轮自动同步重建页面。
-            // 是否重建由 processBookmark 的 archived 分支决定。
+        const extracted = pages
+            .map((page) => BookmarkAutoImporter.extractPageMeta(page, fieldMap))
             .filter((page) => page.pageId);
+        return attachPaginationMeta(extracted, {
+            truncated,
+            totalFetched: pages.length,
+            nextCursor: truncated ? cursor : null,
+        });
     },
 
     buildPageIndex: (pages = []) => {
@@ -402,18 +409,17 @@ BookmarkAutoImporter.run = async () => {
             : {};
         const currentBookmarks = await BookmarkAutoImporter.loadCurrentBookmarks();
         const currentMap = new Map(currentBookmarks.map((bookmark) => [String(bookmark.id), bookmark]));
-        const trackedPages = await BookmarkAutoImporter.fetchTrackedPages(settings.databaseId, settings.apiKey);
-        // pageIndex 是页面对象索引（byBookmarkId/byUrl/byPageId），非遍历序号。
-        // 此前命名 index 与 processBookmark/processDeleted 的 itemIndex 参数混淆，
-        // 导致 delay 条件 `index < length-1` 引用对象（NaN）恒 false、REQUEST_DELAY 失效（ISS 修正）。
+        const trackedPages = await BookmarkAutoImporter.fetchTrackedPages(settings.databaseId, settings.apiKey, {
+            schema: setupResult.database || null,
+        });
+        const trackedTruncated = Boolean(trackedPages?._truncated);
         const pageIndex = BookmarkAutoImporter.buildPageIndex(trackedPages);
-        // v3.14.6 (CC-08): 批次内同 URL 先行声明 —— F9 的 byUrl 检查在并发批次内双方均查空,
-        // 同批两个同 URL 书签可双建页; 声明(url → {bookmarkId, promise})同步登记,
-        // 后续项 await 先建者的 pageId 共用页面(处理完批次清空)
         const pendingUrlClaim = new Map();
         const nextSnapshot = {};
+        const archivedIds = new Set();
         const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
         const enrichContext = { aiUsedCount: 0, aiMaxItems: 20 };
+        const { GuardedWrite } = require("../security/guarded-write");
 
         batchTrace.itemTotal = currentBookmarks.length;
 
@@ -502,24 +508,22 @@ BookmarkAutoImporter.run = async () => {
                         pendingUrlClaim.set(bookmark.url, { bookmarkId, promise: claimPromise });
                     }
                     BookmarkAutoImporter.updateStatus(`📄 正在新增书签 (${itemIndex + 1}/${currentBookmarks.length}): ${bookmark.title}`);
-                    // createDatabasePage 是 level 1 写操作，自动同步不可裸调 NotionAPI（C1 审计完整性）。
-                    // canExecute 非阻塞（只查 permissionLevel，不弹 dialog），权限不足跳过并记审计。
-                    const { OperationGuard } = require("../security");
-                    if (!OperationGuard.canExecute("createDatabasePage")) {
-                        BookmarkAutoImporter._auditAutoSync("createDatabasePage", "denied",
-                            { bookmarkId, itemName: bookmark.title, reason: "权限不足：自动同步建页需 level≥1" });
-                        deniedCount++;
-                        // F1: 声明已登记必须决议(null), 否则同批同 URL await 方永久悬挂(run 卡死)
-                        if (claimResolve) claimResolve(null);
-                        if (snapshotEntry) nextSnapshot[bookmarkId] = snapshotEntry;
-                        return;
-                    }
                     performedNetwork = true;
-                    const enriched = await BookmarkExporter.enrichBookmark(bookmark, settings, enrichContext);
-                    const page = await NotionAPI.request("POST", "/pages", {
-                        parent: { database_id: settings.databaseId },
-                        properties: BookmarkExporter.buildProperties(enriched),
-                    }, settings.apiKey);
+                    const page = await GuardedWrite._executeGuardedDatabaseWrite(
+                        "createDatabasePage",
+                        settings.databaseId,
+                        async () => {
+                            const enriched = await BookmarkExporter.enrichBookmark(bookmark, settings, enrichContext);
+                            return NotionAPI.createDatabasePage(
+                                settings.databaseId,
+                                BookmarkExporter.buildProperties(enriched),
+                                [],
+                                settings.apiKey
+                            );
+                        },
+                        settings.apiKey,
+                        { actor: "system", source: "bookmark-auto-sync", nonInteractive: true, bookmarkId, itemName: bookmark.title }
+                    );
                     pageMeta = {
                         pageId: String(page?.id || "").trim(),
                         bookmarkId,
@@ -528,15 +532,8 @@ BookmarkAutoImporter.run = async () => {
                         folderPath: bookmark.folderPath,
                         dateAdded: SyncState.normalizeTime(bookmark.dateAdded),
                     };
-                    // v3.14.6 (CC-08): 建页成功后决议声明, 批次内同 URL 后续项共享此页
                     if (claimResolve) claimResolve(pageMeta.pageId);
-                    BookmarkAutoImporter._auditAutoSync("createDatabasePage", "success",
-                        { pageId: pageMeta.pageId, bookmarkId, itemName: bookmark.title, databaseId: settings.databaseId });
-                    // F10 共识(自动不污染手动): 仅新创建页才写入手动导入去重集合;
-                    // updated/unchanged 分支不标记 → 用户清除手动记录后不会被下一轮自动同步重新填满。
                     BookmarkExporter.markExported(bookmark.url);
-                    // F6 落账补全(全盘审计 find 8) & IMP-H23: 直接调用 DedupStore.markSeen 落账，
-                    // 消除 bridge -> adapter 循环依赖边且与 SyncCoordinator.markItemSeen 语义完全等价。
                     DedupStore.markSeen("bookmark", `bookmark:${bookmarkId}`);
                     created++;
                     successfulIds.add(bookmarkId);
@@ -544,22 +541,19 @@ BookmarkAutoImporter.run = async () => {
                     && BookmarkAutoImporter.needsUpdate(bookmark, snapshotEntry, pageMeta)) {
                     BookmarkAutoImporter.updateStatus(`📧 正在更新书签 (${itemIndex + 1}/${currentBookmarks.length}): ${bookmark.title}`);
                     auditOp = "updatePage";
-                    // updatePage 是 level 1 写操作，同样过 canExecute 闸门 + 审计（C1）。
-                    const { OperationGuard } = require("../security");
-                    if (!OperationGuard.canExecute("updatePage")) {
-                        BookmarkAutoImporter._auditAutoSync("updatePage", "denied",
-                            { pageId: pageMeta.pageId, bookmarkId, itemName: bookmark.title, reason: "权限不足：自动同步更新需 level≥1" });
-                        deniedCount++;
-                        nextSnapshot[bookmarkId] = snapshotEntry || BookmarkAutoImporter.buildSnapshotEntry(bookmark, pageMeta.pageId);
-                        return;
-                    }
                     performedNetwork = true;
-                    const properties = BookmarkAutoImporter.needsFullRefresh(bookmark, snapshotEntry, pageMeta)
-                        ? BookmarkExporter.buildProperties(await BookmarkExporter.enrichBookmark(bookmark, settings, enrichContext))
-                        : BookmarkAutoImporter.buildMinimalProperties(bookmark);
-                    await NotionAPI.updatePage(pageMeta.pageId, properties, settings.apiKey);
-                    BookmarkAutoImporter._auditAutoSync("updatePage", "success",
-                        { pageId: pageMeta.pageId, bookmarkId, itemName: bookmark.title });
+                    await GuardedWrite._executeGuardedPageWrite(
+                        "updatePage",
+                        { id: pageMeta.pageId, name: bookmark.title },
+                        async () => {
+                            const properties = BookmarkAutoImporter.needsFullRefresh(bookmark, snapshotEntry, pageMeta)
+                                ? BookmarkExporter.buildProperties(await BookmarkExporter.enrichBookmark(bookmark, settings, enrichContext))
+                                : BookmarkAutoImporter.buildMinimalProperties(bookmark);
+                            return NotionAPI.updatePage(pageMeta.pageId, properties, settings.apiKey);
+                        },
+                        settings.apiKey,
+                        { actor: "system", source: "bookmark-auto-sync", nonInteractive: true, bookmarkId, itemName: bookmark.title }
+                    );
                     updated++;
                     successfulIds.add(bookmarkId);
                 } else {
@@ -580,20 +574,25 @@ BookmarkAutoImporter.run = async () => {
                 pageIndex.byBookmarkId.set(bookmarkId, syncedMeta);
                 if (syncedMeta.url) pageIndex.byUrl.set(syncedMeta.url, syncedMeta);
                 nextSnapshot[bookmarkId] = BookmarkAutoImporter.buildSnapshotEntry(bookmark, pageId);
+                if (performedNetwork) {
+                    persistBookmarkCheckpoint(SyncState, previousSnapshot, nextSnapshot, archivedIds);
+                }
             } catch (error) {
-                // v3.14.6 (CC-08): 失败决议 null, 防同批 await 方悬挂
                 if (claimResolve) claimResolve(null);
-                // v3.14.13 (P1-3): 认证终态错误(401/403)不吞——抛原 error 让 processInBatches
-                // fail-fast 中止整批, 避免剩余项重复注定失败的请求(仅信 isAuthTerminal 标记,
-                // 消息子串会误杀瞬态续签失败, 对齐 export/index.js:810 模式); 原 error 携带
-                // authCode 供外层 catch 按场景分支文案。
                 if (error && error.isAuthTerminal === true) {
                     throw error;
                 }
+                if (error && error.isPermissionDenied === true) {
+                    deniedCount++;
+                    if (snapshotEntry) {
+                        nextSnapshot[bookmarkId] = snapshotEntry;
+                    } else if (pageMeta?.pageId) {
+                        nextSnapshot[bookmarkId] = BookmarkAutoImporter.buildSnapshotEntry(bookmark, pageMeta.pageId);
+                    }
+                    return;
+                }
                 console.error(`[LD-Notion] 浏览器书签自动同步失败: ${bookmark.title || bookmark.url}`, error);
-                // P4 收敛(c06): 共用 catch 的审计操作名须与分支一致——否则更新失败被记成建页失败
-                BookmarkAutoImporter._auditAutoSync(auditOp, "failed",
-                    { bookmarkId, itemName: bookmark.title || bookmark.url, reason: String(error?.message || error) });
+                if (!error?._auditedByGuard) BookmarkAutoImporter._auditAutoSync(auditOp, "failed", { bookmarkId, itemName: bookmark.title || bookmark.url, reason: String(error?.message || error) });
                 failed++;
                 if (failedErrors.length < 20) {
                     failedErrors.push(String(error?.message || error));
@@ -639,9 +638,18 @@ BookmarkAutoImporter.run = async () => {
             throw new Error("检测到书签树异常为空（防雪崩保护已中止本轮归档，保留已有快照与页面）");
         }
         const deletedIds = prevKeys.filter((bookmarkId) => !currentMap.has(bookmarkId));
+        let truncationNotice = "";
+        if (trackedTruncated && deletedIds.length > 0) {
+            truncationNotice = "远端书签查询达到分页上限已截断，已跳过归档以防误删未扫描页面";
+            BookmarkAutoImporter.updateStatus(`⚠️ ${truncationNotice}`);
+            for (const bookmarkId of deletedIds) {
+                if (previousSnapshot[bookmarkId]) {
+                    nextSnapshot[bookmarkId] = previousSnapshot[bookmarkId];
+                }
+            }
+        }
 
         const processDeleted = async (bookmarkId, itemIndex) => {
-            // S1: 租约已失(他 tab 接管)则不再开工新项, 缩小双持有写窗口
             if (leaseLost) return;
             const snapshotEntry = previousSnapshot[bookmarkId];
             const pageMeta = (snapshotEntry?.pageId ? pageIndex.byPageId.get(snapshotEntry.pageId) : null)
@@ -650,52 +658,42 @@ BookmarkAutoImporter.run = async () => {
 
             if (!pageMeta?.pageId) {
                 archived++;
+                archivedIds.add(bookmarkId);
                 return;
             }
-            // 页面已被本轮新书签接管(同 URL): 只移除旧 id 快照, 绝不归档他人在用的页面
             if (claimedPageIds.has(pageMeta.pageId)) {
                 return;
             }
 
             try {
-                // v3.14.13 (P1-3): 归档阶段每项开工前重读 token(OAuth 续签后快照失效),
-                // 与 processBookmark 对齐——过期快照直发 401 后重读可自愈, 不再整轮复用失效值。
                 settings.apiKey = NotionOAuth.getAccessToken("");
                 const itemLabel = snapshotEntry?.title || snapshotEntry?.url || bookmarkId;
                 BookmarkAutoImporter.updateStatus(`🗃️ 正在归档已删除书签 (${itemIndex + 1}/${deletedIds.length}): ${itemLabel}`);
-                // deletePage 是 level 2 危险操作（DANGEROUS_OPERATIONS），自动同步循环不可绕过
-                // OperationGuard 裸调 NotionAPI.deletePage（CWE-862/639 授权绕过）。
-                // 此处不调用 OperationGuard.execute（会弹 ConfirmationDialog 阻塞批量循环），
-                // 但必须过 canExecute 权限闸门：权限不足则跳过归档并记审计，绝不裸调。
-                // lazy require 避免加载期环（security→api，运行时整张图已加载）。
-                const { OperationGuard, OperationLog } = require("../security");
-                if (!OperationGuard.canExecute("deletePage")) {
-                    // v3.14.6 (XN-06): 统一构造器(phase=precheck)
-                    OperationGuard.auditDenied("deletePage", {
-                        pageId: pageMeta.pageId,
-                        bookmarkId,
-                        itemName: itemLabel,
+                await GuardedWrite._executeGuardedPageWrite(
+                    "deletePage",
+                    { id: pageMeta.pageId, name: itemLabel },
+                    () => NotionAPI.deletePage(pageMeta.pageId, settings.apiKey),
+                    settings.apiKey,
+                    {
                         actor: "system",
                         source: "bookmark-auto-sync",
                         trigger: "auto_sync_archive",
-                    }, { phase: "precheck", reason: "权限不足：自动归档需 level≥2" });
-                    // L3: 与 create/update 口径对齐 —— 权限跳过计入 deniedCount 而非 failed,
-                    // 下轮重试语义不变, 用户可见「N 项因权限不足跳过」而非误报「失败」
+                        nonInteractive: true,
+                        bookmarkId,
+                        itemName: itemLabel,
+                    }
+                );
+                archived++;
+                archivedIds.add(bookmarkId);
+                persistBookmarkCheckpoint(SyncState, previousSnapshot, nextSnapshot, archivedIds);
+            } catch (error) {
+                if (error && error.isAuthTerminal === true) throw error;
+                if (error && error.isPermissionDenied === true) {
                     deniedCount++;
                     nextSnapshot[bookmarkId] = snapshotEntry;
                     return;
                 }
-                await NotionAPI.deletePage(pageMeta.pageId, settings.apiKey);
-                BookmarkAutoImporter._auditAutoSync("deletePage", "success",
-                    { pageId: pageMeta.pageId, bookmarkId, itemName: snapshotEntry?.title || snapshotEntry?.url || bookmarkId });
-                archived++;
-            } catch (error) {
-                // v3.14.13 (M4): 认证终态错误向上抛——processInBatches 的 rejected 检查捕获后
-                // authAborted → 中止归档批次, 删除项不再逐项 401 风暴(与 processBookmark 对齐)。
-                if (error && error.isAuthTerminal === true) throw error;
                 console.error(`[LD-Notion] 浏览器书签归档失败: ${snapshotEntry?.title || snapshotEntry?.url || bookmarkId}`, error);
-                BookmarkAutoImporter._auditAutoSync("deletePage", "failed",
-                    { pageId: pageMeta?.pageId, bookmarkId, itemName: snapshotEntry?.title || snapshotEntry?.url || bookmarkId, reason: String(error?.message || error) });
                 failed++;
                 if (failedErrors.length < 20) {
                     failedErrors.push(String(error?.message || error));
@@ -708,7 +706,9 @@ BookmarkAutoImporter.run = async () => {
             }
         };
 
-        await processInBatches(deletedIds, (id, idx) => processDeleted(id, idx));
+        if (!trackedTruncated) {
+            await processInBatches(deletedIds, (id, idx) => processDeleted(id, idx));
+        }
 
         // P4 收敛(c06): 归档阶段同样可能触发认证终态错误/失租 —— 不检查会落盘快照并报「同步完成」,
         // 静默掩盖 token 失效(与建改阶段 581/586 同口径)。未归档项仍保留在 nextSnapshot, 下轮重试。
@@ -732,16 +732,16 @@ BookmarkAutoImporter.run = async () => {
             lastSuccessAt: (created + updated + archived) > 0
                 ? Date.now()
                 : (failed === 0 ? Date.now() : previousState.lastSuccessAt || 0),
-            lastOutcome: failed > 0 ? "partial" : "success",
-            lastError: failed > 0 ? (failedErrors[0] || `部分失败 (${failed} 项)`) : "",
+            lastOutcome: failed > 0 ? "partial" : (trackedTruncated ? "partial" : "success"),
+            lastError: failed > 0 ? (failedErrors[0] || `部分失败 (${failed} 项)`) : truncationNotice,
             lastStats: {
                 created,
                 updated,
                 archived,
                 unchanged,
                 failed,
-                // F3: P0-4 的 deniedCount 须同落持久化, 否则同步中心读态丢失 denied 计数
                 denied: deniedCount,
+                truncated: trackedTruncated,
             },
         });
 

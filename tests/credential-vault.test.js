@@ -96,4 +96,19 @@ describe("CredentialVault", () => {
             expect(afterInject).toBe("secret_plaintext");
         });
     });
+
+    describe("M6 retired vault dead-code cleanup", () => {
+        it("removes retired vault UI & encryption methods while preserving compat shims and redactText", () => {
+            expect(CredentialVault.attachControls).toBeUndefined();
+            expect(CredentialVault.promptUnlock).toBeUndefined();
+            expect(CredentialVault.unlock).toBeUndefined();
+            expect(CredentialVault._decryptPayload).toBeUndefined();
+            expect(CredentialVault._deriveKey).toBeUndefined();
+            expect(CredentialVault._persistCurrentState).toBeUndefined();
+            expect(CredentialVault.hasVault()).toBe(false);
+            expect(CredentialVault.isUnlocked()).toBe(false);
+            expect(CredentialVault.getStatus()).toEqual({ hasVault: false, unlocked: false, legacyCount: 0, sensitiveCount: 0 });
+            expect(CredentialVault.redactText("Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig")).toBe("Bearer ***REDACTED***");
+        });
+    });
 });

@@ -14,7 +14,7 @@ LD-Notion Hub 有两种交付形态：Tampermonkey 用户脚本和独立 Chrome 
 1. 安装脚本版或扩展版。
 2. 在 Notion 创建 Integration，并授予 `Read content`、`Update content`、`Insert content`。
 3. 把 Integration 连接到目标数据库或页面。
-4. 打开已匹配站点（Linux.do / Notion / 知乎），确认 LD-Notion 面板出现。油猴脚本**不再**自动注入任意网页；通用剪藏请用 Chrome 扩展，或在 Tampermonkey 中自行添加 `@match`。
+4. 打开已匹配站点（Linux.do / Notion / 知乎），确认 LD-Notion 面板出现。油猴脚本与 Chrome 扩展均**不再**在任意网页默认自动注入；通用网页剪藏可通过扩展工具栏按需触发（`activeTab` + `scripting`），或在 Tampermonkey 中自行添加 `@match`。
 5. 点击刷新工作区列表，选择数据库或页面。
 6. 先导入少量内容做 smoke test，再开启批量导入或自动导入。
 
@@ -50,17 +50,18 @@ sequenceDiagram
 
 - Linux.do：打开收藏页或任意已登录的 Linux.do 页面，使用侧边面板导出收藏。
 - Notion：右下角浮动 AI 图标用于对话式管理工作区。
-- 通用网页：Chrome 扩展版在任意网页右下角提供剪藏；油猴脚本仅在显式 `@match` 站点注入（见下方列表）。
+- 通用网页：Chrome 扩展版通过 `activeTab` + `scripting` 按需注入提供剪藏，不再全网常驻注入；油猴脚本仅在显式 `@match` 站点注入（见下方列表）。
 
-## 油猴脚本 `@match`（v3.14.8）
+## 显式匹配站点（油猴 `@match` & 扩展 `content_scripts.matches`）
 
-脚本仅在以下模式注入（审计移除任意网页 catch-all 后）：
+脚本与 Chrome 扩展均仅在以下显式站点自动注入（已移除任意网页 catch-all）：
 
 - `https://linux.do/*`、`https://*.linux.do/*`
 - `https://www.notion.so/*`、`https://notion.so/*`、`https://*.notion.so/*`
+- `https://smith-106.github.io/LD-Notion/*`（Notion OAuth 共享回调页）
 - `https://www.zhihu.com/*`、`https://zhuanlan.zhihu.com/*`
 
-Chrome 扩展仍包含 `http://*/*` / `https://*/*` 通用匹配（另有搜索引擎等 exclude）。需要在未列出站点使用油猴剪藏时，请在 Tampermonkey 中为该站点添加用户 `@match`。
+自 v3.19.0 起，Chrome 扩展的 `content_scripts.matches` 已与油猴 `@match` 对齐收窄（并保留搜索引擎/邮箱/本地地址 `exclude_matches`）；通用网页剪藏改为按需通过 `activeTab` + `scripting` 注入，自定义 HTTPS AI 代理通过 `optional_host_permissions`（`https://*/*`）运行期按需申请授权。需要在未列出站点使用油猴剪藏时，请在 Tampermonkey 中为该站点添加用户 `@match`。
 
 ## 下一步
 

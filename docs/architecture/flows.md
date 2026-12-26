@@ -26,7 +26,7 @@ sequenceDiagram
   participant User as 用户
   participant Panel as LD-Notion 面板
   participant Notion as Notion OAuth
-  participant Store as 浏览器本地存储 + 加密保险箱 + 配置存储
+  participant Store as 浏览器本地存储（GM / chrome.storage.local）
 
   User->>Panel: 填写 Client ID / Secret / Redirect URI
   User->>Panel: 点击一键授权

@@ -87,11 +87,11 @@ class CustomEventStub {
 }
 
 function instrumentBuiltContent(source) {
-    const pattern = /\n\s*main\(\);\s*\n\s*\}\)\(\);\s*$/;
+    const pattern = /([;\n}])\s*main\(\);?\s*\n?\s*\}\)\(\);\s*$/;
     if (!pattern.test(source)) {
         throw new Error("无法定位 built content script 的 main() 收尾锚点");
     }
-    return source.replace(pattern, `\n${TEST_OVERRIDE_INJECTION}\n    main();\n})();`);
+    return source.replace(pattern, `$1\n${TEST_OVERRIDE_INJECTION}\n    main();\n})();`);
 }
 
 function createHarness(url, events) {
@@ -294,7 +294,11 @@ async function main() {
         const contentSource = instrumentBuiltContent(fs.readFileSync(contentPath, "utf8"));
 
         assert.ok(manifest.content_scripts?.[0]?.matches?.includes("https://www.zhihu.com/*"));
-        assert.ok(manifest.content_scripts?.[0]?.matches?.includes("https://*/*"));
+        assert.ok(!manifest.content_scripts?.[0]?.matches?.includes("https://*/*"), "content_scripts 不应全网注入 https://*/*");
+        assert.ok(!manifest.content_scripts?.[0]?.matches?.includes("http://*/*"), "content_scripts 不应全网注入 http://*/*");
+        assert.ok(manifest.permissions?.includes("scripting"), "manifest 应声明 scripting 权限以支持通用网页按需注入");
+        assert.ok(manifest.optional_host_permissions?.includes("https://*/*"), "manifest 应声明 optional_host_permissions 支持自定义 HTTPS AI 代理");
+        assert.ok(manifest.host_permissions?.includes("https://*.zhimg.com/*"), "host_permissions 应包含 *.zhimg.com");
         assert.ok(manifest.content_scripts?.[0]?.exclude_matches?.includes("*://localhost/*"));
         assert.ok(manifest.content_scripts?.[0]?.exclude_matches?.includes("*://127.0.0.1/*"));
 

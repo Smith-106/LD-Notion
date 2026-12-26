@@ -18,23 +18,24 @@ const { UI } = require("../src/ui/main-ui.js");
 
 describe("P4 收敛(c10): 去重读取侧 TTL / 审计账本并集", () => {
     afterEach(() => {
+        try { GM_deleteValue(DedupStore.keyFor("zhihu")); } catch (_) { /* 忽略 */ }
         try { GM_deleteValue(DedupStore.keyFor("bookmark")); } catch (_) { /* 忽略 */ }
         try { GM_deleteValue(DedupStore.keyFor("linuxdo")); } catch (_) { /* 忽略 */ }
         try { GM_deleteValue(CONFIG.STORAGE_KEYS.OPERATION_LOG); } catch (_) { /* 忽略 */ }
     });
 
     it("URL 键源: 过期条目读取侧不判重复, 新鲜条目判重复", () => {
-        // 直接写入存储(绕过 markSeen 的写回淘汰)—— 模拟历史/陈旧账本条目
+        // 直接写入存储(绕过 markSeen 的写回淘汰)—— 模拟历史/陈旧去重条目（zhihu/generic 保留 90d TTL；bookmark 归口 10k 导出事实账本零 TTL）
         const expired = Date.now() - 91 * 24 * 60 * 60 * 1000;
-        const key = DedupStore.keyFor("bookmark");
+        const key = DedupStore.keyFor("zhihu");
         GM_setValue(key, JSON.stringify({ "https://example.com/old": expired }));
-        expect(DedupStore.isDuplicate("bookmark", "https://example.com/old")).toBe(false);
+        expect(DedupStore.isDuplicate("zhihu", "https://example.com/old")).toBe(false);
         // 哈希键路径同样受读取侧 TTL 约束
-        const hashed = DedupStore._hashKeyFor("bookmark", "https://example.com/old2");
+        const hashed = DedupStore._hashKeyFor("zhihu", "https://example.com/old2");
         GM_setValue(key, JSON.stringify({ [hashed]: expired }));
-        expect(DedupStore.isDuplicate("bookmark", "https://example.com/old2")).toBe(false);
+        expect(DedupStore.isDuplicate("zhihu", "https://example.com/old2")).toBe(false);
         GM_setValue(key, JSON.stringify({ "https://example.com/new": Date.now() }));
-        expect(DedupStore.isDuplicate("bookmark", "https://example.com/new")).toBe(true);
+        expect(DedupStore.isDuplicate("zhihu", "https://example.com/new")).toBe(true);
     });
 
     it("id 键源(导出账本)不受 TTL 影响", () => {

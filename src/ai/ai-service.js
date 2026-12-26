@@ -194,8 +194,8 @@ const AIService = {
         return categories[categories.length - 1];
     },
 
-    // 对话式请求（支持更长输出）
-    requestChat: async (prompt, settings, maxTokens = 1000) => {
+    // 对话式请求（支持更长输出与 AbortSignal）
+    requestChat: async (prompt, settings, maxTokens = 1000, options = {}) => {
         const { aiService, aiApiKey, aiModel, aiBaseUrl } = settings;
         const provider = AIService.PROVIDERS[aiService];
         if (!provider) throw new Error(`未知的 AI 服务: ${aiService}`);
@@ -203,11 +203,11 @@ const AIService = {
         const model = aiModel || provider.defaultModel;
 
         if (aiService === "openai") {
-            return await AIService.requestOpenAIChat(prompt, model, aiApiKey, aiBaseUrl, maxTokens);
+            return await AIService.requestOpenAIChat(prompt, model, aiApiKey, aiBaseUrl, maxTokens, options);
         } else if (aiService === "claude") {
-            return await AIService.requestClaudeChat(prompt, model, aiApiKey, aiBaseUrl, maxTokens);
+            return await AIService.requestClaudeChat(prompt, model, aiApiKey, aiBaseUrl, maxTokens, options);
         } else if (aiService === "gemini") {
-            return await AIService.requestGeminiChat(prompt, model, aiApiKey, aiBaseUrl, maxTokens);
+            return await AIService.requestGeminiChat(prompt, model, aiApiKey, aiBaseUrl, maxTokens, options);
         }
         throw new Error(`不支持的 AI 服务: ${aiService}`);
     },
@@ -230,21 +230,29 @@ const AIService = {
         return null;
     },
 
-    // OpenAI 对话请求
-    // AI 请求重试包装（M1 reliability）：瞬时网络抖动/超时/5xx/429 重试 2 次（1s/2s 指数退避，429 遵循 Retry-After），
-    // 400/401/403/404/422 等不可重试错误直接 reject。对比 NotionAPI 429 重试。
-    _retryable: async (requestFn, retries = 2, context = "") => {
+    _createAbortError: (message = "AI 对话请求已取消") => {
+        const err = new Error(message);
+        err.name = "AbortError";
+        err.isAborted = true;
+        return err;
+    },
+
+    _retryable: async (requestFn, retries = 2, context = "", options = {}) => {
+        const signal = options?.signal || null;
         let lastError;
         for (let attempt = 0; attempt <= retries; attempt++) {
+            if (signal?.aborted) {
+                throw AIService._createAbortError();
+            }
             try {
                 return await requestFn();
             } catch (error) {
                 lastError = error;
+                if (error?.name === "AbortError" || error?.isAborted === true || signal?.aborted) {
+                    throw error;
+                }
                 const status = Number(error?.status ?? error?.statusCode);
                 const msg = String(error?.message || error);
-                // 不可重试：鉴权失败/参数错误/资源不存在（400/401/403/404/422），直接抛出
-                // P4 收敛(c03): 裸 invalid 子串会误伤瞬时错误(如 "invalid upstream response"/"500 invalid JSON")
-                // → 收紧为结构化 status + 状态码词边界 + 具体凭证/请求类错误码
                 if (
                     status === 400 || status === 401 || status === 403 || status === 404 || status === 422 ||
                     /\b(401|403|400|404|422)\b|鉴权|授权|unauthorized|forbidden|invalid[_ -]?(api[ _-]?key|token|client|grant|request|param)/i.test(msg)
@@ -255,29 +263,70 @@ const AIService = {
                     const retryAfterMs = (status === 429 && Number.isFinite(error?.retryAfterSec) && error.retryAfterSec > 0)
                         ? Math.min(60, error.retryAfterSec) * 1000
                         : null;
-                    const delay = retryAfterMs ?? (1000 * Math.pow(2, attempt)); // 429 Retry-After 或 1s/2s
-                    await new Promise((r) => setTimeout(r, delay));
+                    const delay = retryAfterMs ?? (1000 * Math.pow(2, attempt));
+                    await new Promise((resolve, reject) => {
+                        const onAbort = () => {
+                            clearTimeout(timer);
+                            reject(AIService._createAbortError());
+                        };
+                        const timer = setTimeout(() => {
+                            if (signal && typeof signal.removeEventListener === "function") {
+                                signal.removeEventListener("abort", onAbort);
+                            }
+                            resolve();
+                        }, delay);
+                        if (signal && typeof signal.addEventListener === "function") {
+                            signal.addEventListener("abort", onAbort, { once: true });
+                        }
+                    });
                 }
             }
         }
-        // M1 observability：AI 请求最终失败留 warn（provider/model 上下文），便于诊断配额/限流/模型不存在。
         const ctxPrefix = context ? `[${context}] ` : "";
         console.warn(`[LD-Notion] ${ctxPrefix}AI 请求最终失败（已重试）:`, String(lastError?.message || lastError));
         throw lastError;
     },
 
-    // 公共 AI 对话请求骨架（MAINT-004）：封装 GM_xmlhttpRequest Promise + _retryable +
-    // onload/onerror/timeout 模板。三 provider 仅声明差异部分（url/headers/body/extractResponse/errorPrefix）。
-    // timeout 默认 90000（长对话）；分类请求（requestOpenAI/Claude/Gemini）传 30000（DISCOVER P6 同类去重）。
-    // 90000ms 超时是长对话请求统一值（MAINT-007 已常量化建议，此处暂留内联）。
-    // ISS-20260728-020 (OBS-001): onUsage 可选回调 —— 提取 result.usage token 用量,
-    // 此前 extractResponse 只取 content 丢弃 usage(observability 缺口)。调用方(runAgentLoop)
-    // 传入记录函数将 per-invocation token 累计落 AgentTrace.usage。
-    _chatRequest: (url, headers, body, extractResponse, errorPrefix, timeout = 90000, onUsage = null) => {
+    _chatRequest: (url, headers, body, extractResponse, errorPrefix, timeout = 90000, onUsage = null, options = {}) => {
+        const signal = options?.signal || null;
         const modelHint = body?.model || (typeof url === "string" && url.match(/\/models\/([^:?/]+)/)?.[1]) || "";
         const retryContext = [errorPrefix, modelHint].filter(Boolean).join("/");
         return AIService._retryable(() => new Promise((resolve, reject) => {
-            GM_xmlhttpRequest({
+            if (signal?.aborted) {
+                reject(AIService._createAbortError());
+                return;
+            }
+            let settled = false;
+            let reqHandle = null;
+            const cleanup = () => {
+                if (signal && typeof signal.removeEventListener === "function") {
+                    signal.removeEventListener("abort", onSignalAbort);
+                }
+            };
+            const finishResolve = (val) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve(val);
+            };
+            const finishReject = (err) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(err);
+            };
+            const onSignalAbort = () => {
+                try {
+                    if (reqHandle && typeof reqHandle.abort === "function") {
+                        reqHandle.abort();
+                    }
+                } catch { /* 忽略底层句柄取消异常 */ }
+                finishReject(AIService._createAbortError());
+            };
+            if (signal && typeof signal.addEventListener === "function") {
+                signal.addEventListener("abort", onSignalAbort, { once: true });
+            }
+            reqHandle = GM_xmlhttpRequest({
                 method: "POST",
                 url: url,
                 anonymous: true,
@@ -288,7 +337,7 @@ const AIService = {
                         const err = new Error(`${errorPrefix}错误: 检测到跨源重定向，已拒绝响应`);
                         err.status = 403;
                         err.statusCode = 403;
-                        reject(err);
+                        finishReject(err);
                         return;
                     }
                     const status = Number(response?.status || 0);
@@ -301,17 +350,16 @@ const AIService = {
                     }
                     if (status >= 200 && status < 300) {
                         if (parseErr) {
-                            reject(new Error(`解析响应失败: ${parseErr.message}`));
+                            finishReject(new Error(`解析响应失败: ${parseErr.message}`));
                             return;
                         }
-                        // OBS-001 & REV-L01: 先上报 usage 再提取 content —— OpenAI/Claude 返回 usage，Gemini 返回 usageMetadata
                         if (typeof onUsage === "function") {
                             try { onUsage(result?.usage || result?.usageMetadata); } catch { /* 用量记录失败不阻断主流程 */ }
                         }
                         try {
-                            resolve(extractResponse(result));
+                            finishResolve(extractResponse(result));
                         } catch (e) {
-                            reject(new Error(`解析响应失败: ${e.message}`));
+                            finishReject(new Error(`解析响应失败: ${e.message}`));
                         }
                     } else {
                         const err = new Error(
@@ -327,19 +375,18 @@ const AIService = {
                             const retryAfterSec = AIService._parseRetryAfterSec(response.responseHeaders);
                             if (retryAfterSec !== null) err.retryAfterSec = retryAfterSec;
                         }
-                        reject(err);
+                        finishReject(err);
                     }
                 },
-                onerror: (error) => reject(new Error(`网络请求失败: ${Utils.formatRequestError(error)}`)),
-                onabort: () => reject(new Error("AI 对话请求已取消")),
+                onerror: (error) => finishReject(new Error(`网络请求失败: ${Utils.formatRequestError(error)}`)),
+                onabort: () => finishReject(AIService._createAbortError()),
                 timeout: timeout,
-                ontimeout: () => reject(new Error("AI 对话请求超时")),
+                ontimeout: () => finishReject(new Error("AI 对话请求超时")),
             });
-        }), 2, retryContext);
+        }), 2, retryContext, options);
     },
 
-    requestOpenAIChat: (prompt, model, apiKey, baseUrl, maxTokens) => {
-        // 标准化 baseUrl：移除末尾的 / 和 /v1，避免重复路径
+    requestOpenAIChat: (prompt, model, apiKey, baseUrl, maxTokens, options = {}) => {
         const normalizedBase = AIService._normalizeBaseUrl(baseUrl, "v1");
         const url = normalizedBase
             ? `${normalizedBase}/v1/chat/completions`
@@ -350,13 +397,15 @@ const AIService = {
             { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
             { model, messages: [{ role: "user", content: prompt }], max_completion_tokens: maxTokens, temperature: 0.7 },
             (result) => result.choices?.[0]?.message?.content?.trim() || "",
-            "OpenAI"
+            "OpenAI",
+            90000,
+            null,
+            options
         );
     },
 
     // Claude 对话请求
-    requestClaudeChat: (prompt, model, apiKey, baseUrl, maxTokens) => {
-        // 标准化 baseUrl：移除末尾的 / 和 /v1，避免重复路径
+    requestClaudeChat: (prompt, model, apiKey, baseUrl, maxTokens, options = {}) => {
         const normalizedBase = AIService._normalizeBaseUrl(baseUrl, "v1");
         const url = normalizedBase
             ? `${normalizedBase}/v1/messages`
@@ -367,13 +416,15 @@ const AIService = {
             { "x-api-key": apiKey, "Content-Type": "application/json", "anthropic-version": "2023-06-01" },
             { model, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }], max_tokens: maxTokens },
             (result) => result.content?.[0]?.text?.trim() || "",
-            "Claude"
+            "Claude",
+            90000,
+            null,
+            options
         );
     },
 
     // Gemini 对话请求
-    requestGeminiChat: (prompt, model, apiKey, baseUrl, maxTokens) => {
-        // 标准化 baseUrl：移除末尾的 / 和 /v1beta，避免重复路径
+    requestGeminiChat: (prompt, model, apiKey, baseUrl, maxTokens, options = {}) => {
         const normalizedBase = AIService._normalizeBaseUrl(baseUrl, "v1beta");
         const modelSeg = AIService._modelPathSegment(model);
         const url = normalizedBase
@@ -385,15 +436,14 @@ const AIService = {
             { "Content-Type": "application/json", "x-goog-api-key": apiKey },
             { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7 } },
             (result) => result.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "",
-            "Gemini"
+            "Gemini",
+            90000,
+            null,
+            options
         );
     },
 
-    // Agent 多轮对话请求 —— v3.14.6 (S-02): 系统指令与不可信用户内容角色分离,
-    // OpenAI messages[role=system] / Anthropic 顶层 system / Gemini systemInstruction;
-    // 不支持通道保留原压平 + 防伪前缀
-    // ISS-20260728-020: onUsage 可选 —— runAgentLoop 传入,逐次 AI 调用提取 result.usage 落 trace
-    requestAgentChat: async (systemPrompt, messages, settings, maxTokens = 1500, onUsage = null) => {
+    requestAgentChat: async (systemPrompt, messages, settings, maxTokens = 1500, onUsage = null, options = {}) => {
         const { aiService, aiApiKey, aiModel, aiBaseUrl } = settings;
         const provider = AIService.PROVIDERS[aiService];
         if (!provider) throw new Error(`未知的 AI 服务: ${aiService}`);
@@ -416,7 +466,8 @@ const AIService = {
                 (result) => result.choices?.[0]?.message?.content?.trim() || "",
                 "OpenAI",
                 90000,
-                onUsage
+                onUsage,
+                options
             );
         }
         if (aiService === "claude") {
@@ -431,7 +482,8 @@ const AIService = {
                 (result) => result.content?.[0]?.text?.trim() || "",
                 "Claude",
                 90000,
-                onUsage
+                onUsage,
+                options
             );
         }
         if (aiService === "gemini") {
@@ -447,11 +499,11 @@ const AIService = {
                 (result) => result.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "",
                 "Gemini",
                 90000,
-                onUsage
+                onUsage,
+                options
             );
         }
 
-        // 不支持通道: 保留压平 + 防伪前缀(用户内容仍经调用方 isolateContent 隔离, 纵深防御)
         let prompt = `[系统指令]\n${systemText}\n\n`;
         for (const msg of normalizedMessages) {
             if (msg.role === "user") {
@@ -460,7 +512,7 @@ const AIService = {
                 prompt += `[助手]: ${msg.content}\n\n`;
             }
         }
-        return await AIService.requestChat(prompt, settings, maxTokens);
+        return await AIService.requestChat(prompt, settings, maxTokens, options);
     },
 
     // 获取可用模型列表
@@ -553,15 +605,15 @@ const AIService = {
                     try {
                         const result = JSON.parse(response.responseText);
                         if (response.status >= 200 && response.status < 300) {
-                            // 过滤出聊天模型
+                            // 过滤掉明显非对话模型（embedding/tts/whisper/dall-e/moderation/rerank 等），兼容 OpenAI 及各类兼容中转站模型
+                            const nonChatRe = /(?:^|[-_/:])(embedding|text-embedding|whisper|tts|dall-e|gpt-image|moderation|audio-preview|realtime|transcribe|rerank|babbage|davinci)(?:$|[-_/:0-9])/i;
                             const chatModels = (result.data || [])
-                                .filter(m => m.id.includes("gpt") || m.id.includes("o1") || m.id.includes("o3"))
-                                .map(m => m.id)
+                                .filter((m) => m && typeof m.id === "string" && m.id.trim() && !nonChatRe.test(m.id))
+                                .map((m) => m.id)
                                 .sort((a, b) => {
-                                    // 优先显示常用模型
-                                    const priority = ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4", "gpt-3.5-turbo"];
-                                    const aIdx = priority.findIndex(p => a.startsWith(p));
-                                    const bIdx = priority.findIndex(p => b.startsWith(p));
+                                    const priority = ["gpt-4o", "gpt-4o-mini", "o4", "o3", "claude", "gemini", "deepseek", "gpt-4-turbo", "gpt-4", "gpt-3.5-turbo"];
+                                    const aIdx = priority.findIndex((p) => a.toLowerCase().includes(p));
+                                    const bIdx = priority.findIndex((p) => b.toLowerCase().includes(p));
                                     if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
                                     if (aIdx !== -1) return -1;
                                     if (bIdx !== -1) return 1;

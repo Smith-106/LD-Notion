@@ -29,8 +29,14 @@ const BookmarkBridge = {
 
             BookmarkBridge._pendingRequests[requestId] = { resolve, reject, timeout };
 
+            const marker = document.querySelector('meta[name="ld-notion-ext"][content="ready"]');
+            const nonce = (marker && typeof marker.getAttribute === "function" && marker.getAttribute("data-nonce"))
+                || (marker && marker.dataset && marker.dataset.nonce)
+                || (marker && marker["data-nonce"])
+                || "";
+
             window.dispatchEvent(new CustomEvent(eventName, {
-                detail: { requestId, ...detail }
+                detail: nonce ? { requestId, nonce, ...detail } : { requestId, ...detail }
             }));
         });
     },

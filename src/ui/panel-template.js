@@ -23,14 +23,15 @@ function renderPanel(personaName) {
                 </div>
             </div>
             <div class="ldb-tabs" role="tablist" aria-orientation="horizontal">
-                <button class="ldb-tab active" data-tab="bookmarks" role="tab" aria-selected="true" aria-controls="ldb-tab-bookmarks">📚 收藏</button>
-                <button class="ldb-tab" data-tab="visuals" role="tab" aria-selected="false" aria-controls="ldb-tab-visuals">📊 视图</button>
-                <button class="ldb-tab" data-tab="ai" role="tab" aria-selected="false" aria-controls="ldb-tab-ai">🤖 AI</button>
-                <button class="ldb-tab" data-tab="settings" role="tab" aria-selected="false" aria-controls="ldb-tab-settings">⚙️ 设置</button>
+                <button class="ldb-tab active" data-tab="bookmarks" role="tab" aria-selected="true" tabindex="0" aria-controls="ldb-tab-bookmarks">📚 收藏</button>
+                <button class="ldb-tab" data-tab="visuals" role="tab" aria-selected="false" tabindex="-1" aria-controls="ldb-tab-visuals">📊 视图</button>
+                <button class="ldb-tab" data-tab="ai" role="tab" aria-selected="false" tabindex="-1" aria-controls="ldb-tab-ai">🤖 AI</button>
+                <button class="ldb-tab" data-tab="settings" role="tab" aria-selected="false" tabindex="-1" aria-controls="ldb-tab-settings">⚙️ 设置</button>
             </div>
             <div class="ldb-body">
                 <!-- ============ Tab 1: 收藏 ============ -->
                 <div class="ldb-tab-content active" data-tab-content="bookmarks" role="tabpanel" id="ldb-tab-bookmarks">
+                    <div id="ldb-onboarding-checklist" class="ldb-onboarding-card" style="display: none;" aria-live="polite"></div>
                     <!-- 收藏信息 -->
                     <div class="ldb-section">
                         <div class="ldb-bookmarks-info">
@@ -62,7 +63,7 @@ function renderPanel(personaName) {
                             </div>
                             <div id="ldb-auto-import-options" style="display: none; margin-bottom: var(--ldb-ui-spacing-md);">
                                 <div class="ldb-setting-row ldb-flex-center-gap">
-                                    <label id="ldb-auto-import-interval-label" style="white-space: nowrap;">轮询间隔</label>
+                                    <label id="ldb-auto-import-interval-label" for="ldb-auto-import-interval" style="white-space: nowrap;">轮询间隔</label>
                                     <select id="ldb-auto-import-interval" class="ldb-input ldb-flex-1">
                                         <option value="0">仅页面加载时</option>
                                         <option value="3">每 3 分钟</option>
@@ -90,7 +91,7 @@ function renderPanel(personaName) {
                                     </select>
                                 </div>
                             </div>
-                            <div id="ldb-bookmark-auto-import-status" style="font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); margin-bottom: var(--ldb-ui-spacing-md);"></div>
+                            <div id="ldb-bookmark-auto-import-status" aria-live="polite" style="font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); margin-bottom: var(--ldb-ui-spacing-md);"></div>
                             <!-- F-UI-05:各来源「立即导入」按钮(不依赖 AI 指令,直接触发完整同步) -->
                             <div class="ldb-input-group ldb-mt-12">
                                 <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-import-now-linuxdo">立即导入 Linux.do</button>
@@ -116,7 +117,7 @@ function renderPanel(personaName) {
                             <div class="ldb-setting-row ldb-mb-8">
                                 <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-recompute-export-status" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-lg);">按 Notion 重算导出状态</button>
                             </div>
-                            <div class="ldb-tip" id="ldb-export-status-diff-tip" style="display: none;"></div>
+                            <div class="ldb-tip" id="ldb-export-status-diff-tip" aria-live="polite" style="display: none;"></div>
                             <div class="ldb-setting-row ldb-mb-8">
                                 <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-align-ledger-to-snapshot" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-lg);">按快照对齐本地账本（去残留）</button>
                             </div>
@@ -140,7 +141,7 @@ function renderPanel(personaName) {
                                     <option value="unified">统一库（所有来源同一数据库）</option>
                                 </select>
                             </div>
-                            <div id="ldb-auto-import-status" style="font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); margin-bottom: var(--ldb-ui-spacing-md);"></div>
+                            <div id="ldb-auto-import-status" aria-live="polite" style="font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); margin-bottom: var(--ldb-ui-spacing-md);"></div>
 
                             <div class="ldb-setting-row ldb-flex-center-gap ldb-mb-8">
                                 <button class="ldb-btn ldb-btn-secondary" id="ldb-update-check-btn" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-lg);">检查更新</button>
@@ -159,7 +160,7 @@ function renderPanel(personaName) {
                                     </select>
                                 </div>
                             </div>
-                            <div id="ldb-update-check-status" style="font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); margin-bottom: var(--ldb-ui-spacing-xs);"></div>
+                            <div id="ldb-update-check-status" aria-live="polite" style="font-size: var(--ldb-ui-font-size-sm); color: var(--ldb-ui-muted); margin-bottom: var(--ldb-ui-spacing-xs);"></div>
                         </div>
 
                         <div class="ldb-btn-group" style="margin-bottom: var(--ldb-ui-spacing-xl);">
@@ -324,9 +325,11 @@ function renderPanel(personaName) {
                             <textarea
                                 id="ldb-chat-input"
                                 class="ldb-chat-input"
+                                aria-label="输入 AI 对话消息"
                                 placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}"
                                 rows="1"
                             ></textarea>
+                            <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="停止生成">⏹ 停止</button>
                             <button id="ldb-chat-send" class="ldb-chat-send-btn">发送</button>
                         </div>
 
@@ -348,7 +351,7 @@ function renderPanel(personaName) {
                     <div class="ldb-section">
                         <div class="ldb-section-title">Notion 配置</div>
                         <div class="ldb-input-group">
-                            <label class="ldb-label">认证方式</label>
+                            <label class="ldb-label" for="ldb-auth-mode-manual">认证方式</label>
                             <div class="ldb-checkbox-group ldb-mb-8" role="radiogroup" aria-label="Notion 认证方式">
                                 <label class="ldb-checkbox-item">
                                     <input type="radio" name="ldb-auth-mode" data-ldb-auth-mode="manual" id="ldb-auth-mode-manual" value="manual">
@@ -370,7 +373,7 @@ function renderPanel(personaName) {
                             </div>
                         </div>
                         <div class="ldb-input-group" data-ldb-auth-section="oauth" id="ldb-auth-section-oauth">
-                            <label class="ldb-label">公开 OAuth 授权（可选）</label>
+                            <label class="ldb-label" for="ldb-oauth-client-id">公开 OAuth 授权（可选）</label>
                             <input type="text" class="ldb-input" id="ldb-oauth-client-id" placeholder="Client ID" aria-label="OAuth Client ID">
                             <input type="password" class="ldb-input ldb-mt-8" id="ldb-oauth-client-secret" placeholder="Client Secret" aria-label="OAuth Client Secret">
                             <input type="text" class="ldb-input ldb-mt-8" id="ldb-oauth-redirect-uri" placeholder="Redirect URI" aria-label="OAuth Redirect URI">
@@ -378,7 +381,7 @@ function renderPanel(personaName) {
                                 <button class="ldb-btn ldb-btn-primary" id="ldb-oauth-authorize">🔐 一键授权</button>
                                 <button class="ldb-btn ldb-btn-secondary" id="ldb-oauth-clear">断开授权</button>
                             </div>
-                            <div class="ldb-tip" id="ldb-oauth-status" style="margin-top: var(--ldb-ui-spacing-sm);"></div>
+                            <div class="ldb-tip" id="ldb-oauth-status" aria-live="polite" style="margin-top: var(--ldb-ui-spacing-sm);"></div>
                             <div class="ldb-tip">如果你使用 Notion 公开集成：① Redirect URI 推荐填共享回调 <code>https://smith-106.github.io/LD-Notion/oauth-callback</code>（须与 Notion 后台逐字符一致；Notion 新连接表单已拒绝 <code>https://www.notion.so/</code>，终端用户无需自建网站）；② Notion 要求公开集成<strong>提交审核并通过后</strong> Authorization URL 才会生效。若授权页提示「客户端 ID 缺失或不完整」，请核对 Client ID 为完整 UUID（不是 Client Secret）、URI 已注册、集成已通过审核。敏感凭证保存在浏览器本地（GM 存储），脚本更新后无需重新输入。</div>
                         </div>
                         <div class="ldb-input-group">
@@ -390,7 +393,7 @@ function renderPanel(personaName) {
                                 <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-refresh-workspace" title="刷新工作区页面列表" aria-label="刷新工作区页面列表">🔄</button>
                             </div>
                             <div class="ldb-input-group" id="ldb-manual-db-wrap" style="display: none; margin-top: var(--ldb-ui-spacing-md);">
-                                <input type="text" class="ldb-input ldb-flex-1" id="ldb-database-id" placeholder="手动输入 32 位数据库 ID（高级）">
+                                <input type="text" class="ldb-input ldb-flex-1" id="ldb-database-id" aria-label="手动输入数据库 ID" placeholder="手动输入 32 位数据库 ID（高级）">
                             </div>
                             <button class="ldb-btn ldb-btn-secondary" id="ldb-toggle-manual-db" style="margin-top: var(--ldb-ui-spacing-sm); padding: var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-lg); font-size: var(--ldb-ui-font-size-sm);">高级：手动输入数据库 ID</button>
                             <div class="ldb-tip" id="ldb-workspace-tip">
@@ -400,8 +403,8 @@ function renderPanel(personaName) {
 
                         <!-- 导出目标类型选择 -->
                         <div class="ldb-input-group">
-                            <label class="ldb-label">导出目标</label>
-                            <div class="ldb-checkbox-group ldb-mb-8">
+                            <label class="ldb-label" for="ldb-export-target-database">导出目标</label>
+                            <div class="ldb-checkbox-group ldb-mb-8" role="radiogroup" aria-label="导出目标">
                                 <label class="ldb-checkbox-item">
                                     <input type="radio" name="ldb-export-target" id="ldb-export-target-database" value="database" checked>
                                     <span>数据库（推荐）</span>
@@ -428,13 +431,13 @@ function renderPanel(personaName) {
                         <div style="display: flex; gap: var(--ldb-ui-spacing-md); align-items: center; flex-wrap: wrap;">
                             <button class="ldb-btn ldb-btn-secondary" id="ldb-validate-config">验证配置</button>
                             <button class="ldb-btn ldb-btn-primary" id="ldb-setup-database" title="自动在数据库中创建所需属性">自动设置数据库</button>
-                            <span id="ldb-config-status" style="font-size: var(--ldb-ui-font-size-sm); margin-left: var(--ldb-ui-spacing-xs);"></span>
+                            <span id="ldb-config-status" aria-live="polite" style="font-size: var(--ldb-ui-font-size-sm); margin-left: var(--ldb-ui-spacing-xs);"></span>
                         </div>
 
                         <!-- 权限设置 -->
                         <div class="ldb-permission-panel ldb-mt-12">
                             <div class="ldb-permission-row">
-                                <span class="ldb-permission-label">权限级别</span>
+                                <label class="ldb-permission-label" for="ldb-permission-level">权限级别</label>
                                 <select class="ldb-permission-select" id="ldb-permission-level">
                                     <option value="0">只读</option>
                                     <option value="1">标准</option>
@@ -443,16 +446,16 @@ function renderPanel(personaName) {
                                 </select>
                             </div>
                             <div class="ldb-permission-row">
-                                <span class="ldb-permission-label">危险操作确认</span>
+                                <span class="ldb-permission-label" id="ldb-require-confirm-label">危险操作确认</span>
                                 <label class="ldb-toggle-switch">
-                                    <input type="checkbox" id="ldb-require-confirm" checked>
+                                    <input type="checkbox" id="ldb-require-confirm" aria-labelledby="ldb-require-confirm-label" checked>
                                     <span class="ldb-toggle-slider"></span>
                                 </label>
                             </div>
                             <div class="ldb-permission-row">
-                                <span class="ldb-permission-label">审计日志</span>
+                                <span class="ldb-permission-label" id="ldb-enable-audit-log-label">审计日志</span>
                                 <label class="ldb-toggle-switch">
-                                    <input type="checkbox" id="ldb-enable-audit-log" checked>
+                                    <input type="checkbox" id="ldb-enable-audit-log" aria-labelledby="ldb-enable-audit-log-label" checked>
                                     <span class="ldb-toggle-slider"></span>
                                 </label>
                             </div>
@@ -481,7 +484,7 @@ function renderPanel(personaName) {
                                 </div>
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">楼层范围</label>
+                                <label class="ldb-label" for="ldb-range-start">楼层范围</label>
                                 <div class="ldb-range-group">
                                     <input type="number" id="ldb-range-start" value="1" min="1" aria-label="起始楼层">
                                     <span>至</span>
@@ -596,12 +599,12 @@ function renderPanel(personaName) {
                                         <option value="">当前配置的数据库</option>
                                         <option value="__all__">所有工作区数据库</option>
                                     </select>
-                                    <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-ai-refresh-dbs">🔄</button>
+                                    <button class="ldb-btn ldb-btn-secondary ldb-nowrap-badge" id="ldb-ai-refresh-dbs" title="刷新可查询数据库列表" aria-label="刷新可查询数据库列表">🔄</button>
                                 </div>
                                 <div class="ldb-tip">AI 查询数据库时的目标范围</div>
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">刷新页数上限</label>
+                                <label class="ldb-label" for="ldb-workspace-max-pages">刷新页数上限</label>
                                 <select class="ldb-select" id="ldb-workspace-max-pages">
                                     <option value="5">5 页 (500 条)</option>
                                     <option value="10">10 页 (1000 条)</option>
@@ -613,7 +616,7 @@ function renderPanel(personaName) {
                             </div>
                             <div class="ldb-btn-group ldb-flex-center-gap">
                                 <button class="ldb-btn ldb-btn-secondary" id="ldb-ai-test">测试连接</button>
-                                <span id="ldb-ai-test-status" style="font-size: var(--ldb-ui-font-size-sm);"></span>
+                                <span id="ldb-ai-test-status" aria-live="polite" style="font-size: var(--ldb-ui-font-size-sm);"></span>
                             </div>
 
                             <!-- AI 输出模板管理 -->
@@ -622,12 +625,12 @@ function renderPanel(personaName) {
                             </div>
                             <div id="ldb-template-list" style="margin-bottom: var(--ldb-ui-spacing-md);"></div>
                             <div class="ldb-setting-row ldb-flex-center-gap ldb-mb-8">
-                                <input type="text" class="ldb-input" id="ldb-template-name" placeholder="模板名称" style="width: 80px;">
-                                <input type="text" class="ldb-input" id="ldb-template-icon" placeholder="图标" style="width: 50px;">
+                                <input type="text" class="ldb-input" id="ldb-template-name" aria-label="模板名称" placeholder="模板名称" style="width: 80px;">
+                                <input type="text" class="ldb-input" id="ldb-template-icon" aria-label="模板图标" placeholder="图标" style="width: 50px;">
                                 <button class="ldb-btn ldb-btn-secondary" id="ldb-template-add" style="padding: var(--ldb-ui-spacing-xs) var(--ldb-ui-spacing-md); font-size: var(--ldb-ui-font-size-sm);">添加</button>
                             </div>
                             <div class="ldb-input-group" style="margin-bottom: var(--ldb-ui-spacing-xs);">
-                                <textarea class="ldb-input" id="ldb-template-prompt" rows="2" placeholder="模板 prompt，用于 AI 生成内容" style="resize: vertical;"></textarea>
+                                <textarea class="ldb-input" id="ldb-template-prompt" aria-label="模板提示词" rows="2" placeholder="模板 prompt，用于 AI 生成内容" style="resize: vertical;"></textarea>
                             </div>
                             <div class="ldb-tip">添加后可在 AI 对话中使用「用xx模板总结xxx页面」</div>
 
@@ -636,11 +639,11 @@ function renderPanel(personaName) {
                                 <span class="ldb-hint">🤖 Agent 个性化</span>
                             </div>
                             <div class="ldb-input-group ldb-mt-8">
-                                <label class="ldb-label">助手名字</label>
+                                <label class="ldb-label" for="ldb-agent-persona-name">助手名字</label>
                                 <input type="text" class="ldb-input" id="ldb-agent-persona-name" placeholder="AI 助手">
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">语气风格</label>
+                                <label class="ldb-label" for="ldb-agent-persona-tone">语气风格</label>
                                 <select class="ldb-select" id="ldb-agent-persona-tone">
                                     <option value="友好">友好</option>
                                     <option value="专业">专业</option>
@@ -650,22 +653,22 @@ function renderPanel(personaName) {
                                 </select>
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">专业领域</label>
+                                <label class="ldb-label" for="ldb-agent-persona-expertise">专业领域</label>
                                 <input type="text" class="ldb-input" id="ldb-agent-persona-expertise" placeholder="Notion 工作区管理">
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">自定义指令 (可选)</label>
+                                <label class="ldb-label" for="ldb-agent-persona-instructions">自定义指令 (可选)</label>
                                 <textarea class="ldb-input" id="ldb-agent-persona-instructions" rows="2" placeholder="额外的行为指令，如：总是用列表格式回复" style="resize: vertical;"></textarea>
                                 <div class="ldb-tip">Agent 每次对话都会遵循的个性化指令</div>
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">Agent 最大执行步数</label>
+                                <label class="ldb-label" for="ldb-agent-max-iterations">Agent 最大执行步数</label>
                                 <select class="ldb-select" id="ldb-agent-max-iterations">
                                     <option value="4">4 步 (快速)</option>
                                     <option value="8" selected>8 步 (默认)</option>
                                     <option value="12">12 步 (深入)</option>
                                     <option value="16">16 步 (复杂任务)</option>
-                                    <option value="24">24 步 (极限)</option>
+                                    <option value="20">20 步 (极限)</option>
                                 </select>
                                 <div class="ldb-tip">Agent 循环的最大工具调用次数</div>
                             </div>
@@ -683,19 +686,19 @@ function renderPanel(personaName) {
                         </div>
                         <div class="ldb-toggle-content collapsed" id="ldb-obs-settings-content">
                             <div class="ldb-input-group ldb-mt-12">
-                                <label class="ldb-label">API 地址</label>
+                                <label class="ldb-label" for="ldb-obs-api-url">API 地址</label>
                                 <input type="text" class="ldb-input" id="ldb-obs-api-url" placeholder="https://127.0.0.1:27124">
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">API Key</label>
+                                <label class="ldb-label" for="ldb-obs-api-key">API Key</label>
                                 <input type="password" class="ldb-input" id="ldb-obs-api-key" placeholder="Obsidian Local REST API Key">
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">导出目录</label>
+                                <label class="ldb-label" for="ldb-obs-dir">导出目录</label>
                                 <input type="text" class="ldb-input" id="ldb-obs-dir" placeholder="Linux.do">
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">图片模式</label>
+                                <label class="ldb-label" for="ldb-obs-img-mode">图片模式</label>
                                 <select class="ldb-select" id="ldb-obs-img-mode">
                                     <option value="file">保存图片并引用</option>
                                     <option value="base64">Base64 内嵌</option>
@@ -703,7 +706,7 @@ function renderPanel(personaName) {
                                 </select>
                             </div>
                             <div class="ldb-input-group">
-                                <label class="ldb-label">图片目录</label>
+                                <label class="ldb-label" for="ldb-obs-img-dir">图片目录</label>
                                 <input type="text" class="ldb-input" id="ldb-obs-img-dir" placeholder="Linux.do/attachments">
                                 <div class="ldb-tip">仅"保存图片并引用"模式有效</div>
                             </div>
@@ -734,7 +737,7 @@ function renderPanel(personaName) {
                             <button class="ldb-btn ldb-btn-secondary" id="ldb-self-check-btn" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-lg); font-size: var(--ldb-ui-font-size-sm);">执行自检</button>
                             <button class="ldb-btn ldb-btn-secondary" id="ldb-copy-diagnostics-btn" style="padding: var(--ldb-ui-spacing-sm) var(--ldb-ui-spacing-lg); font-size: var(--ldb-ui-font-size-sm);">复制诊断信息</button>
                         </div>
-                        <div id="ldb-self-check-result" class="ldb-hint"></div>
+                        <div id="ldb-self-check-result" class="ldb-hint" aria-live="polite"></div>
                     </div>
 
                     <div class="ldb-divider"></div>
@@ -755,7 +758,7 @@ function renderPanel(personaName) {
                             <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-clear-ai-traces">清除 AI 调用链</button>
                             <button type="button" class="ldb-btn ldb-btn-secondary" id="ldb-reset-panel-size">重置面板尺寸</button>
                         </div>
-                        <div id="ldb-ai-traces-result" class="ldb-hint" style="margin-top: var(--ldb-ui-spacing-sm);"></div>
+                        <div id="ldb-ai-traces-result" class="ldb-hint" aria-live="polite" style="margin-top: var(--ldb-ui-spacing-sm);"></div>
                     </div>
 
                     <!-- 操作日志面板 -->

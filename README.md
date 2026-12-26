@@ -6,7 +6,7 @@
 
 [![安装脚本](https://img.shields.io/badge/安装脚本-Tampermonkey-green?style=for-the-badge&logo=tampermonkey)](https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA) [![使用教程](https://img.shields.io/badge/使用教程-TUTORIAL-blue?style=for-the-badge)](./TUTORIAL.md) [![文档站](https://img.shields.io/badge/文档站-GitHub%20Pages-6f42c1?style=for-the-badge&logo=githubpages)](https://smith-106.github.io/LD-Notion/) [![安装浏览器扩展](https://img.shields.io/badge/安装浏览器扩展-Release-orange?style=for-the-badge&logo=googlechrome)](https://github.com/Smith-106/LD-Notion/releases/latest)
 
-- 当前仓库源码版本：`v3.18.0`
+- 当前仓库源码版本：`v3.19.0`
 - 最新 Release 页面：<https://github.com/Smith-106/LD-Notion/releases/latest>
 - 文档站：<https://smith-106.github.io/LD-Notion/>
 - 脚本安装（GreasyFork 页面）：<https://greasyfork.org/zh-CN/scripts/566681-ld-notion-notion-ai-%E5%8A%A9%E6%89%8B-linux-do-%E6%94%B6%E8%97%8F%E5%AF%BC%E5%87%BA>
@@ -119,7 +119,7 @@ AI 助手仍采用 ReAct / Agent Loop 架构，但现在不再是早期那套固
 
 ### 方式 A：油猴脚本（推荐）
 
-> **v3.14.9 提示**：油猴脚本仅匹配 Linux.do / Notion / 知乎（含 `*.linux.do` / `*.notion.so` 子域）；**不再**在任意网页自动出现面板。通用剪藏请用 Chrome 扩展，或自行添加 Tampermonkey `@match`。
+> **提示**：油猴脚本与 Chrome 扩展均仅自动匹配 Linux.do / Notion / OAuth 回调页 / 知乎（含 `*.linux.do` / `*.notion.so` 子域），**不再**在任意网页默认自动出现面板。通用网页剪藏可通过 Chrome 扩展按需触发（`activeTab` + `scripting`），或在 Tampermonkey 中自行添加 `@match`。
 
 
 #### 1. 安装 Tampermonkey
@@ -358,8 +358,10 @@ A: 请检查：
   4. 如涉及书签桥接扩展：`npm run verify:bridge-extension`
   5. 如涉及扩展交付：`node scripts/build-extension.js`
   6. 最后按 `docs/ui-regression-checklist.md` 做 Linux.do / Notion / 通用网页 / `chrome-extension-full` 手工 smoke
-- 一键交付验证：`npm run verify:delivery`（包含 baseline、`bounded_hosts` smoke、bridge runtime smoke 与默认扩展构建）
-- `npm test`：109 个测试文件、1827 个用例（另有 legacy 三件套），覆盖 SyncStateV2、DedupStore、Config、OperationLog、AIService、AI Schema/Trace/Handlers、API 模块、书签/通用导出、UI 基线与**双出口内容保真**（`tests/dom-exit-surface.test.js`）等模块（RSS 源已于 v3.15.0 移除）
+- 一键交付验证：`npm run verify:delivery`（包含 `verify:baseline` + `ARCH-01~ARCH-10` 护栏、`verify:build`、默认扩展构建、`bounded_hosts` smoke、bridge/surfaces 与打包等价性校验）
+- Playwright 无头 Chromium 双形态 E2E：`npm run verify:e2e`（同时校验 userscript 与真实加载的 `chrome-extension-full/` MV3 扩展）
+- 专项门禁：`node scripts/verify-contrast-tokens.js`（WCAG 2.2 AA 对比度与令牌卫生）、`node scripts/perf-baseline.js`（10k 账本 `<50ms` 基准）、`node scripts/verify-release-integrity.js --out/--verify SHA256SUMS.txt`（6 端版本一致与发布产物 SHA-256 校验）
+- `npm test`：140 个测试文件、2101 个用例（另有 legacy 三件套），覆盖存储韧性/隔离/加密备份、MV3 对等性、4 源同步与分片写、AI 安全闭环与 ReAct 熔断、WCAG 2.2 AA 无障碍、双出口内容保真等全链路模块（RSS 源已于 v3.15.0 移除，GitHub 收藏源已于 v3.17.0 移除）
 - Node 测试会直接读取并执行当前 `LinuxDo-Bookmarks-to-Notion.user.js` 的核心代码，并复用 `scripts/build-extension.js` 的提取/构建 seam，而不是维护一份单独的测试副本
 - 当前自动化验证重点覆盖：Utils 辅助函数、OAuth 回调与 refresh fallback、`TargetState`、`quickParseIntent` 正/反例、`assistant_result v1` 输出契约，以及 `scripts/build-extension.js` 的锚点、builder seam、manifest profile、bridge runtime 边界与构建冒烟
 - 语法检查：`node --check LinuxDo-Bookmarks-to-Notion.user.js`（如无 Node 可跳过）
@@ -371,6 +373,15 @@ A: 请检查：
 - 四级权限模型 + `OperationGuard` 统一保护用户触发与 AI 触发的写入入口；危险操作额外确认，撤销窗口只覆盖危险操作
 
 ## 更新日志
+
+> 完整变更历史请查看 [CHANGELOG.md](./CHANGELOG.md)。
+
+### v3.19.0
+
+- **存储韧性与发布完整性（M1）**：新增 `CorruptQuarantine` 损坏 JSON 隔离备份（零静默覆盖）、写失败保留脏态与事件告警、`SchemaRegistry` 幂等迁移、`BackupCrypto`（纯 WebCrypto `AES-256-GCM`）与 `StorageBackup` 脱敏/加密配置备份一键恢复回滚，以及 `verify-release-integrity.js` 6 端版本一致性与 `SHA256SUMS.txt` 校验。
+- **Chrome MV3 对等与权限收窄（M2）**：`content_scripts.matches` 收窄至显式支持站点（通用网页改为 `activeTab` + `scripting` 按需注入），新增 `optional_host_permissions` 自定义 HTTPS 代理按需授权、`*.zhimg.com` 知乎图片权限、64KB 分片存储与同步回读、跨 Tab 原子租约仲裁（`LD_NOTION_LEASE_OP`）及 `GM_xmlhttpRequest_abort` 主动取消。
+- **4 源同步完整性与 AI 安全闭环（M3a/M3b）**：消除 4 处静默分页截断，4 条 Notion 分片写入路径补齐孤儿页清理与断点续写，书签账本统一为 10,000 条容量上限（零 90d TTL）并逐条 checkpoint；新增 `ARCH-10` 静态护栏锁死 AI 6 路径 Markdown 消毒，`BlockConverter` 补齐行内富文本/任务列表 `to_do`/Markdown 表格，`AISchema` 升级平衡括号 JSON 扫描器，ReAct 新增墙钟/Token 预算/振荡/滑窗/真 `AbortSignal` 五重熔断器。
+- **WCAG 2.2 AA 体验打磨与真实 Chromium E2E（M4–M6）**：落地 `verify-contrast-tokens.js` 对比度与令牌护栏、`ConfirmationDialog` 焦点陷阱/还原、`UndoManager` ARIA 与悬停暂停、首次引导清单与分组一键重试报告、Extension Popup OAuth 状态识别与持久化意图握手；新增 Playwright 无头 Chromium 双形态 E2E（`npm run verify:e2e`，含 50x 零泄漏验证）；退役保险箱死代码清理、`UpdateChecker` SemVer 2.0.0 预发布比较；修复干净检出下 `tests/odyssey-review-high.test.js` 直接读取 gitignored `chrome-extension-full/background.js` 导致的 CI `ENOENT` 失败。
 
 ### v3.16.6
 

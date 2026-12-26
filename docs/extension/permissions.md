@@ -6,22 +6,22 @@
 
 | Feature | Permission / host access | Why it is needed |
 | --- | --- | --- |
-| 浏览器书签导入 | `bookmarks` | 读取用户书签树和文件夹路径 |
+| 浏览器书签导入 | `bookmarks` | 读取用户书签树和文件夹路径，以及经 OperationGuard 确认的书签整理移动 |
 | Notion 写入 | `api.notion.com` host access | 创建页面、更新属性、读取工作区列表 |
 | 自更新检查 | `api.github.com` host access | 检查 GitHub Releases 获取新版本（仅 UpdateChecker，v3.17 起 GitHub 收藏导入已移除） |
-| AI 助手 | AI provider host access | 调用 OpenAI、Anthropic、Gemini 或自定义端点 |
-| 通用网页剪藏 | host page access | 读取当前页面标题、摘要和 DOM 线索 |
-| 本地配置与保险箱 | extension storage / GM storage | 保存非敏感配置，以及敏感凭证的加密保险箱 payload |
+| 知乎内容与图片导出 | `zhihu.com` / `*.zhihu.com` / `*.zhimg.com` | 抓取知乎内容页与图片 CDN 资产 |
+| AI 助手 | AI provider host access + `optional_host_permissions` (`https://*/*`) | 调用 OpenAI、Anthropic、Gemini 或运行期按需授权的自定义 HTTPS 代理端点 |
+| 通用网页剪藏 | `activeTab` + `scripting` | 用户主动触发时按需注入 `content.js` 读取当前页面标题、摘要和 DOM 线索 |
+| 本地配置、凭证与通知 | `storage` + `notifications` | 保存用户配置、导出账本与本地凭证（v3.14.3 起保险箱已退役，审计日志统一由 `REDACT_IN_LOGS` 脱敏），并转发后台桌面通知 |
 
 ## Required vs optional
 
-当前仓库有两条扩展交付链，权限边界需要分开理解：
+当前仓库由 `scripts/build-extension.js`（及其 `scripts/extension/*` 子模块）统一生成独立扩展 `chrome-extension-full/`（默认 `bounded_hosts` profile），权限边界如下：
 
-- `chrome-extension-full/manifest.json` 是书签桥接扩展，只声明 `bookmarks` 权限，并在所有 `http/https` 页面注入 content script。
-- 书签桥接扩展虽然注入范围较宽，但运行时只有在页面上存在活动中的 LD-Notion 根节点时，才会响应书签桥接请求。
-- `scripts/build-extension.js` 生成的 `chrome-extension-full/` 默认使用 `bounded_hosts` profile：跨域网络 `host_permissions` 只覆盖 Linux.do、Notion API、自更新检查（api.github.com）、AI provider 与必要的 AWS 资源。
-- 为了保持与 userscript 一致的 Zhihu / 通用网页入口，`chrome-extension-full/` 的 `content_scripts.matches` 仍覆盖这些页面，并通过 `exclude_matches` 排除搜索引擎、邮箱与本地开发地址。
-- 如果未来进入浏览器商店分发，应继续评估 optional permissions，以进一步降低初始信任成本。
+- **显式站内自动注入**：`content_scripts.matches` 已自 v3.19.0 收窄至 Linux.do、Notion、OAuth 共享回调页（`https://smith-106.github.io/LD-Notion/*`）与知乎，不再向任意 `http/https` 页面常驻注入；同时保留搜索引擎、邮箱与本地开发地址的 `exclude_matches`。
+- **通用网页按需注入**：不在自动注入列表的网页通过 `activeTab` + `scripting`（`LD_NOTION_INJECT_GENERIC_TAB`）在用户触发时按需注入，且独立扩展已禁用不安全的 Main World CustomEvent 书签桥，统一走同扩展隔离世界 RPC（`isSameExtensionSender` + `isTrustedBookmarkSender`）。
+- **受限 `host_permissions` + 可选自定义代理**：跨域 `host_permissions` 仅覆盖 `api.notion.com`、Linux.do、知乎及 `*.zhimg.com`、`api.github.com`（自更新）、官方 AI provider、必要的 AWS 资源与 Obsidian 本地回环地址（仅限 `/vault/` 路径）；自定义 HTTPS AI 代理通过 `optional_host_permissions: ["https://*/*"]` 在运行期按需经 `chrome.permissions.request` 申请授权。
+- **跨 Tab 租约与连接保活**：`background.js` 承担 MV3 CORS 代理、超时/响应体上限守卫、主动取消（`GM_xmlhttpRequest_abort`）与跨 Tab 原子租约仲裁（`LD_NOTION_LEASE_OP`）。
 
 ## Trust boundaries
 

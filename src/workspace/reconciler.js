@@ -1,13 +1,18 @@
 "use strict";
 
-// src/workspace/reconciler.js — 工作区导出对账回填领域引擎（零 DOM，全部通过 ledgerPort 访问持久化）。
-// 封装 6 项生产不变量：
+// src/workspace/reconciler.js — 工作区 4 源导出对账回填领域引擎（零 DOM，全部通过 ledgerPort 访问持久化）。
+// 覆盖 4 类知识源（linuxdo / bookmark / zhihu / generic）并 100% 保持历史 Linux.do 调用签名向后兼容：
 // 1) Linux.do 按 topic_id 构造无 slug 规范 URL https://linux.do/t/{topicId}
-// 2) Discourse /t/{slug}/{id}/{post} 与尾部斜杠归一至 /t/{id}
+// 2) Discourse /t/{slug}/{id}/{post} 与尾部斜杠归一至 /t/{id}；知乎/书签/通用 URL 剥离追踪参数与片段
 // 3) 仅 strict 去重模式回填导出账本（allow_duplicates 语义不可被破坏）
 // 4) DedupStore batch 模式消除写侧 O(N²)
 // 5) try/finally 保证零命中或异常时必调 endDedupBatch 防槽残留（R-REC-03）
 // 6) endDedupBatch 后立即失效 exportedTopicsCache 防同 tab 陈旧对象
+
+const TRACKING_QUERY_PARAMS = new Set([
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "fbclid", "gclid", "spm", "share_code", "utm_oi", "utm_id", "utm_division",
+]);
 
 function normalizeWorkspaceUrl(rawUrl) {
     const raw = String(rawUrl || "").trim();
@@ -17,13 +22,24 @@ function normalizeWorkspaceUrl(rawUrl) {
         let pathname = parsed.pathname.replace(/\/+$/, "") || "/";
         const host = parsed.host.toLowerCase();
         if (host === "linux.do" || host.endsWith(".linux.do")) {
-            // F-29: 先匹配无 slug 形态 /t/{topicId}(/{floor})?，再匹配带 slug 形态 /t/{slug}/{topicId}(/{floor})?，
-            // 避免 /t/12345/67 被贪婪 slug 组吃掉 12345 而误将楼层号 67 识别为话题 ID。
             const match = pathname.match(/^\/t\/(\d+)(?:\/\d+)?$/i)
                 || pathname.match(/^\/t\/[^/]+\/(\d+)(?:\/\d+)?$/i);
             if (match) pathname = `/t/${match[1]}`;
+        } else if (host === "www.zhihu.com" || host === "zhihu.com" || host === "zhuanlan.zhihu.com") {
+            const qMatch = pathname.match(/^\/question\/(\d+)\/answer\/(\d+)/i);
+            if (qMatch) pathname = `/question/${qMatch[1]}/answer/${qMatch[2]}`;
+            const pMatch = pathname.match(/^\/p\/(\d+)/i);
+            if (pMatch) pathname = `/p/${pMatch[1]}`;
         }
-        return `${parsed.protocol.toLowerCase()}//${host}${pathname}${parsed.search}`;
+        const cleanedParams = new URLSearchParams();
+        for (const [k, v] of parsed.searchParams.entries()) {
+            if (!TRACKING_QUERY_PARAMS.has(k.toLowerCase())) {
+                cleanedParams.append(k, v);
+            }
+        }
+        const qs = cleanedParams.toString();
+        const search = qs ? `?${qs}` : "";
+        return `${parsed.protocol.toLowerCase()}//${host}${pathname}${search}`;
     } catch {
         return raw.toLowerCase().replace(/#.*$/, "").replace(/\/+$/, "");
     }
@@ -43,6 +59,27 @@ function defaultResolveTopicId(bookmark) {
     return "";
 }
 
+function inferItemSource(item, fallbackSource = "linuxdo") {
+    const declared = String(item?.source || item?.sourceType || "").trim().toLowerCase();
+    if (declared === "linuxdo" || declared === "bookmark" || declared === "zhihu" || declared === "generic") {
+        return declared;
+    }
+    return fallbackSource;
+}
+
+function resolveItemUrlAndKey(item, source, resolveTopicId, normalizeUrl) {
+    if (source === "linuxdo") {
+        const topicId = String(resolveTopicId(item) || "").trim();
+        if (!topicId) return { url: "", key: "" };
+        return { url: normalizeUrl(`https://linux.do/t/${topicId}`), key: topicId };
+    }
+    const rawUrl = String(item?.url || item?.sourceUrl || item?.bookmarkable_url || "").trim();
+    const url = normalizeUrl(rawUrl);
+    if (!url) return { url: "", key: "" };
+    const key = source === "bookmark" ? url : `${source}:${url}`;
+    return { url, key };
+}
+
 function buildBookmarkUrlIndex(bookmarks = [], options = {}) {
     const resolveTopicId = typeof options.resolveTopicId === "function"
         ? options.resolveTopicId
@@ -50,14 +87,14 @@ function buildBookmarkUrlIndex(bookmarks = [], options = {}) {
     const normalizeUrl = typeof options.normalizeUrl === "function"
         ? options.normalizeUrl
         : normalizeWorkspaceUrl;
+    const defaultSource = options.source || "linuxdo";
 
     const urlToBookmark = new Map();
     if (!Array.isArray(bookmarks)) return urlToBookmark;
 
     bookmarks.forEach((bookmark) => {
-        const topicId = String(resolveTopicId(bookmark) || "").trim();
-        const rawUrl = topicId ? `https://linux.do/t/${topicId}` : "";
-        const url = normalizeUrl(rawUrl);
+        const source = inferItemSource(bookmark, defaultSource);
+        const { url } = resolveItemUrlAndKey(bookmark, source, resolveTopicId, normalizeUrl);
         if (url && !urlToBookmark.has(url)) {
             urlToBookmark.set(url, bookmark);
         }
@@ -66,8 +103,30 @@ function buildBookmarkUrlIndex(bookmarks = [], options = {}) {
 }
 
 function reconcileWorkspaceExports(records = [], localBookmarks = [], options = {}, ledgerPort) {
-    if (!Array.isArray(localBookmarks) || localBookmarks.length === 0 || !Array.isArray(records) || records.length === 0) {
-        return { matched: 0, strictMode: false, indexedCount: 0, matchedTopicIds: [] };
+    const itemsBySource = options && typeof options.itemsBySource === "object" && options.itemsBySource
+        ? options.itemsBySource
+        : null;
+    const combinedItems = [];
+    if (Array.isArray(localBookmarks)) {
+        const defaultSource = options.source || "linuxdo";
+        for (const item of localBookmarks) {
+            combinedItems.push({ item, source: inferItemSource(item, defaultSource) });
+        }
+    }
+    if (itemsBySource) {
+        for (const src of ["linuxdo", "bookmark", "zhihu", "generic"]) {
+            const list = itemsBySource[src];
+            if (Array.isArray(list)) {
+                for (const item of list) {
+                    combinedItems.push({ item, source: src });
+                }
+            }
+        }
+    }
+
+    const emptyBySource = { linuxdo: 0, bookmark: 0, zhihu: 0, generic: 0 };
+    if (combinedItems.length === 0 || !Array.isArray(records) || records.length === 0) {
+        return { matched: 0, strictMode: false, indexedCount: 0, matchedTopicIds: [], bySource: emptyBySource };
     }
 
     const resolveTopicId = typeof options.resolveTopicId === "function"
@@ -79,9 +138,19 @@ function reconcileWorkspaceExports(records = [], localBookmarks = [], options = 
         ? options.normalizeUrl
         : normalizeWorkspaceUrl;
 
-    const urlToBookmark = buildBookmarkUrlIndex(localBookmarks, { resolveTopicId, normalizeUrl });
-    if (urlToBookmark.size === 0) {
-        return { matched: 0, strictMode: false, indexedCount: 0, matchedTopicIds: [] };
+    const urlToEntry = new Map();
+    const activeSources = new Set();
+    for (const { item, source } of combinedItems) {
+        const { url, key } = resolveItemUrlAndKey(item, source, resolveTopicId, normalizeUrl);
+        if (!url || !key) continue;
+        if (!urlToEntry.has(url)) {
+            urlToEntry.set(url, { item, source, key });
+            activeSources.add(source);
+        }
+    }
+
+    if (urlToEntry.size === 0) {
+        return { matched: 0, strictMode: false, indexedCount: 0, matchedTopicIds: [], bySource: emptyBySource };
     }
 
     const strictMode = typeof options.strictMode === "boolean"
@@ -90,51 +159,74 @@ function reconcileWorkspaceExports(records = [], localBookmarks = [], options = 
 
     let matched = 0;
     const matchedTopicIds = [];
-    let linuxdoBatchOpened = false;
+    const bySource = { linuxdo: 0, bookmark: 0, zhihu: 0, generic: 0 };
+    const openedBatches = [];
 
     if (strictMode && ledgerPort && typeof ledgerPort.beginDedupBatch === "function") {
-        try {
-            ledgerPort.beginDedupBatch("linuxdo");
-            linuxdoBatchOpened = true;
-        } catch {
-            /* batch 不可用时降级直写 */
+        for (const src of activeSources) {
+            try {
+                ledgerPort.beginDedupBatch(src);
+                openedBatches.push(src);
+            } catch {
+                /* batch 不可用时降级直写 */
+            }
         }
     }
 
+    const isExported = (source, key) => {
+        if (source === "linuxdo") return ledgerPort.isTopicExported(key);
+        if (typeof ledgerPort.isSourceExported === "function") {
+            return ledgerPort.isSourceExported(source, key);
+        }
+        return false;
+    };
+
+    const markExported = (source, key) => {
+        if (source === "linuxdo") {
+            ledgerPort.markTopicExported(key);
+            return;
+        }
+        if (typeof ledgerPort.markSourceExported === "function") {
+            ledgerPort.markSourceExported(source, key);
+        }
+    };
+
     try {
         records.forEach((record) => {
-            const recordUrl = normalizeUrl(record?.sourceUrl || "");
+            const recordUrl = normalizeUrl(record?.sourceUrl || record?.url || "");
             if (!recordUrl) return;
-            const bookmark = urlToBookmark.get(recordUrl);
-            if (!bookmark) return;
+            const entry = urlToEntry.get(recordUrl);
+            if (!entry) return;
 
             if (strictMode) {
-                const topicId = String(resolveTopicId(bookmark) || "").trim();
-                if (!topicId) return;
-                if (ledgerPort.isTopicExported(topicId)) return;
-                ledgerPort.markTopicExported(topicId);
+                if (isExported(entry.source, entry.key)) return;
+                markExported(entry.source, entry.key);
                 matched++;
-                matchedTopicIds.push(topicId);
+                bySource[entry.source] = (bySource[entry.source] || 0) + 1;
+                if (entry.source === "linuxdo") {
+                    matchedTopicIds.push(entry.key);
+                }
             }
         });
     } finally {
-        if (linuxdoBatchOpened) {
+        for (const src of openedBatches) {
             try {
-                ledgerPort.endDedupBatch("linuxdo");
+                ledgerPort.endDedupBatch(src);
             } catch {
                 /* batch 异常时忽略 */
             }
-            if (typeof ledgerPort.invalidateExportedTopicsCache === "function") {
-                ledgerPort.invalidateExportedTopicsCache();
-            }
+        }
+        if (openedBatches.includes("linuxdo") && typeof ledgerPort.invalidateExportedTopicsCache === "function") {
+            ledgerPort.invalidateExportedTopicsCache();
         }
     }
 
     return {
         matched,
         strictMode,
-        indexedCount: urlToBookmark.size,
+        indexedCount: urlToEntry.size,
         matchedTopicIds,
+        bySource,
     };
 }
 

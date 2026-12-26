@@ -11,6 +11,11 @@
 const { CONFIG } = require("./config");
 const { Utils } = require("./utils");
 
+function _getMv3LeaseArbitrator() {
+    const arb = globalThis.__LD_NOTION_MV3_LEASE_ARBITRATOR__;
+    return arb && typeof arb.request === "function" ? arb : null;
+}
+
 const SyncLock = {
     _exporting: false,
     // 无 GM 环境的按 key 租约槽(浏览器/GM 环境不参与)
@@ -32,6 +37,22 @@ const SyncLock = {
      * @returns {Promise<{owner: string, expiresAt: number}|null>} 成功返回租约, 失败/被占返回 null
      */
     acquireLease: async (key, ttlMs = 180000) => {
+        const arbitrator = _getMv3LeaseArbitrator();
+        if (arbitrator) {
+            try {
+                const owner = Utils.randomToken();
+                const res = await arbitrator.request("acquire", key, owner, ttlMs);
+                if (!res || !res.acquired || !res.lease) return null;
+                return {
+                    owner: res.lease.owner,
+                    expiresAt: res.lease.expiresAt,
+                    _mv3Arbitrated: true,
+                    _mv3Lost: false,
+                };
+            } catch (_) {
+                return null;
+            }
+        }
         if (typeof GM_getValue !== "function" || typeof GM_setValue !== "function") {
             // 无 GM 环境: 降级为进程内互斥。2/3 共识(dsf+qwen): 原实现忽略 key 共用
             // 全局 isExporting 位 → 不同源的租约互相假冲突且释放会误清他人标志。
@@ -88,9 +109,28 @@ const SyncLock = {
      * 绝不触碰他方租约。
      */
     renewLease: (key, lease, ttlMs = 180000) => {
+        if (!lease) return lease;
+        if (lease._mv3Arbitrated) {
+            if (lease._mv3Lost) return false;
+            const arbitrator = _getMv3LeaseArbitrator();
+            if (!arbitrator) return false;
+            lease.expiresAt = Date.now() + ttlMs;
+            arbitrator.request("renew", key, lease.owner, ttlMs)
+                .then((res) => {
+                    if (!res || !res.renewed) {
+                        lease._mv3Lost = true;
+                    } else if (res.lease && res.lease.expiresAt) {
+                        lease.expiresAt = res.lease.expiresAt;
+                    }
+                })
+                .catch(() => {
+                    lease._mv3Lost = true;
+                });
+            return lease;
+        }
         // 降级模式(无 GM)下槽位与 lease 为同一对象引用, 原地更新 expiresAt 即可见;
         // acquireLease 读的就是该对象的 expiresAt(实测语义等价, 无需重写槽位)
-        if (!lease || typeof GM_setValue !== "function") return lease;
+        if (typeof GM_setValue !== "function") return lease;
         if (typeof GM_getValue === "function") {
             const current = Utils.safeJsonParse(GM_getValue(key, "{}"), {}) || {};
             if (!current.owner || current.owner !== lease.owner) {
@@ -118,6 +158,13 @@ const SyncLock = {
         // 2/3 共识(dsf+glm): 未持租约者(lease 为 null)不得解除互斥标志 ——
         // 原实现在此分支无条件清 isExporting, 会误清他人持有的锁。
         if (!lease) return;
+        if (lease._mv3Arbitrated) {
+            const arbitrator = _getMv3LeaseArbitrator();
+            if (arbitrator) {
+                arbitrator.request("release", key, lease.owner).catch(() => {});
+            }
+            return;
+        }
         if (typeof GM_getValue !== "function" || typeof GM_setValue !== "function") {
             const held = SyncLock._localLeases.get(key);
             if (held && held.owner === lease.owner) SyncLock._localLeases.delete(key);
@@ -129,6 +176,31 @@ const SyncLock = {
         const current = Utils.safeJsonParse(GM_getValue(key, "{}"), {}) || {};
         if (current.owner && current.owner === lease.owner) {
             GM_setValue(key, "{}");
+        }
+    },
+
+    /**
+     * 异步续约（M2 MV3 跨 Tab 强一致通道，直接等待 SW 仲裁结果；Userscript 回落 renewLease）
+     */
+    renewLeaseAsync: async (key, lease, ttlMs = 180000) => {
+        if (!lease) return false;
+        if (!lease._mv3Arbitrated) {
+            return SyncLock.renewLease(key, lease, ttlMs);
+        }
+        const arbitrator = _getMv3LeaseArbitrator();
+        if (!arbitrator) return false;
+        try {
+            const res = await arbitrator.request("renew", key, lease.owner, ttlMs);
+            if (!res || !res.renewed || !res.lease) {
+                lease._mv3Lost = true;
+                return false;
+            }
+            lease.expiresAt = res.lease.expiresAt;
+            lease._mv3Lost = false;
+            return lease;
+        } catch (_) {
+            lease._mv3Lost = true;
+            return false;
         }
     },
 };

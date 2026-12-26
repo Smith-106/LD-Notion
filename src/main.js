@@ -7,7 +7,7 @@
 // ===========================================
 const { CONFIG, SUPPORTED_FILE_TYPES, EXT_TO_MIME, FILE_TYPE_CATEGORY, SUPPORTED_IMAGE_TYPES, MULTI_PART_THRESHOLD, isSupportedFileType, getMimeType, getFileCategory, MSG } = require("./config");
 const { Utils } = require("./utils");
-const { Storage, SyncState } = require("./storage");
+const { Storage, SyncState, SchemaRegistry } = require("./storage");
 const { CredentialVault, TargetState, NotionOAuth } = require("./auth");
 const { SiteDetector, InstallHelper, EMOJI_MAP, NOTION_LANGUAGES, normalizeLanguage, DOMToNotion, NotionTransport, NotionAPI, ObsidianAPI, HTMLToMarkdown } = require("./api");
 const { AIService, ChatState, QUICK_INTENT_PATTERNS, QUICK_INTENT_RULES, AI_AGENT_TOOLS, AIHandlers, AIAssistant, AIClassifier } = require("./ai");
@@ -92,14 +92,21 @@ function handleExtensionPopupAction(detail) {
     }
 }
 
+function drainPendingPopupActions() {
+    if (!Array.isArray(globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__) || !globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.length) {
+        return;
+    }
+    const queued = globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.splice(0);
+    for (const pendingDetail of queued) {
+        globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
+        try { handleExtensionPopupAction(pendingDetail); } finally { globalThis.__LD_NOTION_POPUP_TRUSTED__ = false; }
+    }
+}
+
 if (typeof GM_info !== "undefined" && GM_info && GM_info.scriptHandler === "chrome-extension") {
     globalThis.__LD_NOTION_HANDLE_POPUP_ACTION__ = handleExtensionPopupAction;
-    if (Array.isArray(globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__) && globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.length) {
-        const queued = globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.splice(0);
-        for (const pendingDetail of queued) {
-            globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
-            try { handleExtensionPopupAction(pendingDetail); } finally { globalThis.__LD_NOTION_POPUP_TRUSTED__ = false; }
-        }
+    if (UI.panel) {
+        drainPendingPopupActions();
     }
 }
 
@@ -108,6 +115,13 @@ if (typeof GM_info !== "undefined" && GM_info && GM_info.scriptHandler === "chro
 // ===========================================
 
 function main() {
+    // M1: 启动期幂等确认存储 Schema 版本与旧数据升级
+    try {
+        SchemaRegistry.ensureMigrated();
+    } catch (e) {
+        console.warn("[LD-Notion] 存储 Schema 迁移检查失败:", e);
+    }
+
     // 授权后目标发现(三模型共识):main.js 在启动编排层注册 postAuth handler,
     // 经 UICommandService 执行(只读 search + 决策矩阵),避免 auth→api/extract 循环依赖边
     NotionOAuth.registerPostAuthHandler(async ({ accessToken = "", source = "" } = {}) => {
@@ -132,6 +146,7 @@ function main() {
 
         if (currentSite === SiteDetector.SITES.LINUX_DO) {
             UI.init();
+            drainPendingPopupActions();
             Utils.runWhenBrowserIdle(() => UpdateChecker.init());
             // 双图标修复:LinuxDo 已有主面板(📚 收藏批量导出)作为单一浮动入口,
             // 不再初始化 GenericUI(📎 当前页导出浮钮),避免最小化态两浮钮堆叠。

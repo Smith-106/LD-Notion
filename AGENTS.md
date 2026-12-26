@@ -19,7 +19,7 @@ npm run verify:baseline   # 测试 + 语法检查 + UI 校验(改动前的基线
 
 ## 项目速览
 
-LD-Notion Hub v3.18.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一连接 Linux.do、浏览器书签、RSS、知乎 → Notion。(v3.17 起 GitHub 收藏源已移除)**纯前端,无后端/服务端,无外部数据库。**
+LD-Notion Hub v3.19.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一连接 Linux.do、浏览器书签、知乎与通用网页 → Notion。(v3.15 起 RSS 桥接已删除,v3.17 起 GitHub 收藏源已移除)**纯前端,无后端/服务端,无外部数据库。**
 
 | 维度 | 约定 |
 | --- | --- |
@@ -49,7 +49,9 @@ LD-Notion Hub v3.18.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一�
 | `test` | vitest 全量 + legacy 三件套 |
 | `test:legacy` | `node tests/{utils,logic-modules,notion-oauth}.test.js` |
 | `verify:baseline` | 测试 + 语法检查(`node --check`)+ UI 校验 + 架构护栏 |
-| `verify:arch` | `scripts/arch-guard.js` 静态架构与安全边界护栏(`ARCH-01~ARCH-09`) |
+| `verify:arch` | `scripts/arch-guard.js` 静态架构与安全边界护栏(`ARCH-01~ARCH-10`) |
+| `verify:e2e` | `scripts/verify-e2e.js` Playwright 无头 Chromium 双形态 E2E 门禁(需先构建 userscript 与扩展) |
+| `verify:build:negative` | `scripts/verify-build.js --negative-check` `src/sync/` 编译期剪枝负向探针(预期非零退出) |
 | `build` | `node build.js` 生成单文件 userscript |
 | `build:extension` | 构建 Chrome 扩展 |
 | `verify:build` | scripts/verify-build.js: build + node --check + BUILD markers + sync prune (can FAIL) + root==dist |
@@ -58,13 +60,14 @@ LD-Notion Hub v3.18.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一�
 | `verify:extension:surfaces` | 扩展表面验证 |
 | `verify:equivalence` | 打包等价性校验(存储键字面量等) |
 | `verify:delivery` | scripts/verify-delivery.js: baseline, build, build:extension, then bounded/bridge/surfaces/equivalence |
+| 独立专项校验脚本 | `node scripts/verify-contrast-tokens.js`(WCAG 2.2 AA 对比度与令牌护栏)、`node scripts/perf-baseline.js`(10k 账本 <50ms 基准)、`node scripts/verify-release-integrity.js --out/--verify SHA256SUMS.txt`(6 端版本一致 + 发布产物 SHA-256) |
 | `docs:dev` / `docs:build` / `docs:preview` | VitePress 文档开发/构建/预览 |
 
 ## src/ 模块结构
 
 | 目录 | 职责 |
 | --- | --- |
-| `adapter/` | 多源适配器抽象层:`SourceAdapter` 基类 + `AdapterRegistry` + LinuxDo/Bookmark/RSS/Zhihu/Generic 各适配器,新知识源接入标准接口 |
+| `adapter/` | 多源适配器抽象层:`SourceAdapter` 基类 + `AdapterRegistry` + LinuxDo/Bookmark/Zhihu/Generic 各适配器,新知识源接入标准接口 |
 | `ai/` | AI 助手与 Agent:ReAct Agent Loop、`AgentTools`、`Handlers`、`BlockConverter`、`NameResolver`、`AISchema` 输出校验、`AgentTrace` 调用链追踪 |
 | `api/` | Notion/Obsidian API 传输层:`NotionTransport`、`NotionAPI`、`DOMToNotion`、`ObsidianAPI`、`SiteDetector`、`HTMLToMarkdown` |
 | `auth/` | 鉴权:`NotionOAuth` + manual token + `CredentialVault`(敏感键 GM 明文存储 + 审计脱敏,v3.14.3 起保险箱机制退役(commit 049bf46; no v3.14.2 GitHub tag)) + `TargetState` |
@@ -92,7 +95,7 @@ LD-Notion Hub v3.18.0 是 **Tampermonkey 用户脚本 + Chrome 扩展**,统一�
 - **fetch 超时+退避重试**:`AbortController` + `setTimeout(15000)` + 退避 `1000*2^attempt`;401/403/400 短路不重试;定时器前置 `clearTimeout`/`clearInterval` 防泄漏。
 - **JSON 映射缓存消除 O(N²)**:禁止循环内逐条 `Storage.set + JSON.stringify`;用顶层缓存引用 + 单次序列化(读写对称,写侧 `mark*` 仅 mutate + 末次 flush)。
 - **AI JSON 消费统一入口** `AISchema.parseAIJson`,禁止再内联三段式 `jsonMatch+JSON.parse+try-catch`。
-- **持久化存储键必须有 TTL 或容量上限**,禁止无界增长(GM 存储 FIFO rotate)。淘汰策略按账本性质分类(v3.14.4):**导出事实账本**(不可再生,误删致 UI 误判"待导出"→重复导出)用**容量上限淘汰**——`DedupStore` id 键源(linuxdo)、`BOOKMARK_EXPORTED` 超 10000 条才淘汰最旧,**禁止对导出账本用时间 TTL**(v3.14.3 根因:90 天窗口静默遗忘导出事实);**去重事实账本**(可再生)用 90 天时间 TTL——`DedupStore` URL 键源(bookmark/rss/zhihu/generic);日志/历史类数组用 `MAX_ENTRIES` 截断。同步投影层另有独立约束:单源行 payload ≤2000 字符(SyncLedger 硬限,超限按 ts 降序截断),id 键源同步只投递新鲜条目(ts ≥ now-90d,本地永久保留不影响)。
+- **持久化存储键必须有 TTL 或容量上限**,禁止无界增长(GM 存储 FIFO rotate)。淘汰策略按账本性质分类(v3.14.4):**导出事实账本**(不可再生,误删致 UI 误判"待导出"→重复导出)用**容量上限淘汰**——`DedupStore` id 键源(linuxdo)、`BOOKMARK_EXPORTED` 超 10000 条才淘汰最旧,**禁止对导出账本用时间 TTL**(v3.14.3 根因:90 天窗口静默遗忘导出事实);**去重事实账本**(可再生)用 90 天时间 TTL——`DedupStore` URL 键源(zhihu/generic);日志/历史类数组用 `MAX_ENTRIES` 截断。同步投影层另有独立约束:单源行 payload ≤2000 字符(SyncLedger 硬限,超限按 ts 降序截断),id 键源同步只投递新鲜条目(ts ≥ now-90d,本地永久保留不影响)。
 - **缓存指纹字段须单向哈希**(如 `apiKeyHash`),禁止明文 key 子串(`slice(-8)`)。
 - **变量命名禁与遍历索引冲突**(返回对象的变量禁命名 `index`/`idx`,应命名 `pageIndex`)。
 

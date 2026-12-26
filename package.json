@@ -1,6 +1,6 @@
 {
   "name": "ld-notion-hub",
-  "version": "3.18.0",
+  "version": "3.19.0",
   "private": true,
   "description": "LD-Notion Hub — AI 多源知识中枢",
   "main": "LinuxDo-Bookmarks-to-Notion.user.js",
@@ -16,6 +16,7 @@
     "verify:equivalence": "node scripts/verify-bundle-equivalence.js",
     "verify:mutation": "node scripts/verify-mutation.js",
     "verify:mutation:equivalence": "node scripts/verify-mutation-equivalence.js",
+    "verify:e2e": "node scripts/verify-e2e.js",
     "verify:delivery": "node scripts/verify-delivery.js",
     "build": "node build.js",
     "verify:build": "node scripts/verify-build.js",
@@ -31,6 +32,7 @@
     "node": ">=18.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "esbuild": "^0.28.1",
     "vitepress": "^2.0.0-alpha.17",
     "vitest": "^4.1.8"

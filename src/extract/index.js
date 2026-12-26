@@ -103,13 +103,26 @@ const ZhihuAPI = {
     },
 
     _parseVoteCount: (text) => {
-        if (!text) return 0;
-        const match = text.match(/(\d[\d,]*)/);
+        if (text === null || text === undefined) return 0;
+        const raw = String(text).trim();
+        if (!raw) return 0;
+        const unitMatch = raw.match(/(\d[\d,]*(?:\.\d+)?)\s*(万|w|千|k|m|亿)/i);
+        if (unitMatch) {
+            const num = parseFloat(unitMatch[1].replace(/,/g, ""));
+            if (!Number.isFinite(num)) return 0;
+            const unit = unitMatch[2].toLowerCase();
+            const multiplier = unit === "亿" ? 1e8
+                : (unit === "万" || unit === "w") ? 1e4
+                    : unit === "m" ? 1e6
+                        : 1e3;
+            return Math.round(num * multiplier);
+        }
+        const match = raw.match(/(\d[\d,]*)/);
         return match ? parseInt(match[1].replace(/,/g, ""), 10) : 0;
     },
 
-    htmlToBlocks: (html) => {
-        return DOMToNotion.cookedToBlocks(html);
+    htmlToBlocks: (html, imgMode) => {
+        return DOMToNotion.cookedToBlocks(html, imgMode);
     },
 };
 
@@ -171,51 +184,68 @@ const GenericExtractor = {
         };
     },
 
-    // 智能提取正文内容 DOM 节点
+    // 智能提取正文内容 DOM 节点（基于文本密度 + 链接密度惩罚综合评分，避免误选侧边栏/推荐卡片）
     extractContent: () => {
-        // 策略 1：<article> 标签
-        const article = document.querySelector("article");
-        if (article) return article;
+        const skipRe = /(nav|sidebar|footer|header|menu|comment|widget|ad|banner|recommend|related|promo)/;
+        const contentClassRe = /(post-content|article-content|entry-content|post-body|article-body|markdown-body|prose|rich-text)/;
 
-        // 策略 2：role="main" 或 <main>
-        const main = document.querySelector('[role="main"], main');
-        if (main) return main;
+        const scoreContainer = (el, baseBonus = 0) => {
+            if (!el) return -Infinity;
+            const tag = String(el.tagName || "").toLowerCase();
+            const id = String(el.id || "").toLowerCase();
+            const cls = typeof el.className === "string" ? el.className.toLowerCase() : "";
+            if (skipRe.test(id) || skipRe.test(cls) || /^(nav|footer|header|aside)$/.test(tag)) {
+                return -Infinity;
+            }
+            const text = String(el.textContent || "").trim();
+            if (!text) return -Infinity;
+            const textLen = text.length;
+            const pCount = typeof el.querySelectorAll === "function" ? el.querySelectorAll("p").length : 0;
+            let linkTextLen = 0;
+            if (typeof el.querySelectorAll === "function") {
+                for (const a of el.querySelectorAll("a")) {
+                    linkTextLen += String(a?.textContent || "").trim().length;
+                }
+            }
+            const linkDensity = textLen > 0 ? Math.min(1, linkTextLen / textLen) : 0;
+            const densityMultiplier = 1 - linkDensity * 0.75;
+            const semanticBonus = baseBonus + (contentClassRe.test(cls) || contentClassRe.test(id) ? 160 : 0);
+            return (textLen * 0.4 + pCount * 90 + semanticBonus) * densityMultiplier;
+        };
 
-        // 策略 3：常见正文容器 class/id
-        const selectors = [
-            ".post-content", ".article-content", ".entry-content",
-            ".content", ".post-body", ".article-body",
-            "#content", "#article", "#post-content",
-            ".markdown-body", ".prose", ".rich-text",
-        ];
-        for (const sel of selectors) {
-            const el = document.querySelector(sel);
-            if (el && el.textContent.trim().length > 200) return el;
-        }
+        const seen = new Set();
+        const scoredCandidates = [];
+        const addCandidates = (selector, bonus) => {
+            if (typeof document.querySelectorAll !== "function") return;
+            for (const el of document.querySelectorAll(selector)) {
+                if (!el || seen.has(el)) continue;
+                seen.add(el);
+                const score = scoreContainer(el, bonus);
+                if (Number.isFinite(score) && score > 0) {
+                    scoredCandidates.push({ el, score, len: String(el.textContent || "").trim().length });
+                }
+            }
+        };
 
-        // 策略 4：启发式 — 找文本密度最高的容器
-        const candidates = document.querySelectorAll("div, section");
-        let best = null;
-        let bestScore = 0;
-        for (const el of candidates) {
-            // 跳过导航、侧边栏、页脚等
-            const tag = el.tagName.toLowerCase();
-            const id = (el.id || "").toLowerCase();
-            const cls = (el.className || "").toLowerCase();
-            const skip = /(nav|sidebar|footer|header|menu|comment|widget|ad|banner)/;
-            if (skip.test(id) || skip.test(cls) || skip.test(tag)) continue;
+        addCandidates("article", 140);
+        addCandidates('[role="main"], main', 120);
+        addCandidates(
+            ".post-content, .article-content, .entry-content, .content, .post-body, .article-body, #content, #article, #post-content, .markdown-body, .prose, .rich-text",
+            100
+        );
+        addCandidates("div, section", 0);
 
-            const text = el.textContent || "";
-            const pCount = el.querySelectorAll("p").length;
-            const score = text.length * 0.3 + pCount * 100;
-            if (score > bestScore) {
-                bestScore = score;
-                best = el;
+        if (scoredCandidates.length > 0) {
+            scoredCandidates.sort((a, b) => b.score - a.score);
+            const top = scoredCandidates[0];
+            if (top.len >= 40 || scoredCandidates.length === 1) {
+                return top.el;
             }
         }
-        if (best && best.textContent.trim().length > 100) return best;
 
-        // 兜底：克隆 body 并移除脚本注入的 UI 元素，避免导出内容混入剪藏面板
+        const fallbackArticle = document.querySelector("article") || document.querySelector('[role="main"], main');
+        if (fallbackArticle) return fallbackArticle;
+
         const clone = document.body.cloneNode(true);
         clone.querySelectorAll('[class*="gclip-"], [class*="ldb-"], [id*="ldb-"]').forEach(el => el.remove());
         return clone;
@@ -262,17 +292,23 @@ const WorkspaceService = {
                 });
             }
         } while (cursor && pageCount < hardMaxPages);
-        Object.defineProperty(results, "_truncated", {
-            value: truncated,
-            enumerable: false,
-            configurable: true,
+        const meta = {
+            truncated,
+            totalFetched: results.length,
+            nextCursor: truncated ? (cursor || null) : null,
+        };
+        Object.defineProperties(results, {
+            _truncated: { value: meta.truncated, enumerable: false, configurable: true },
+            _totalFetched: { value: meta.totalFetched, enumerable: false, configurable: true },
+            _nextCursor: { value: meta.nextCursor, enumerable: false, configurable: true },
+            _meta: { value: meta, enumerable: false, configurable: true },
         });
         return results;
     },
 
     fetchWorkspace: async (apiKey, options = {}) => {
         if (!apiKey) {
-            return { databases: [], pages: [] };
+            return { databases: [], pages: [], truncated: false, totalFetched: 0, nextCursor: null };
         }
 
         const includePages = options.includePages !== false;
@@ -283,8 +319,6 @@ const WorkspaceService = {
 
         if (WorkspaceService._inflightRequests.has(requestKey)) {
             const inflight = WorkspaceService._inflightRequests.get(requestKey);
-            // P4 收敛(c08-glm): 复用在途请求不得静默丢弃后来者的进度回调 —— 原实现直接返回
-            // 首个 promise, 后到调用方的 onProgress 永不触发(其进度 UI 全程停滞)
             if (typeof options.onProgress === "function") inflight.progressListeners.add(options.onProgress);
             return inflight.promise;
         }
@@ -316,8 +350,17 @@ const WorkspaceService = {
                 url: db.url || "",
             })).filter(item => item.id);
 
+            const dbTruncated = Boolean(dbResults._truncated);
             if (!includePages) {
-                return { databases, pages: [] };
+                return {
+                    databases,
+                    pages: [],
+                    truncated: dbTruncated,
+                    databasesTruncated: dbTruncated,
+                    pagesTruncated: false,
+                    totalFetched: dbResults.length,
+                    nextCursor: dbResults._nextCursor || null,
+                };
             }
 
             const pageResults = await WorkspaceService._requestSearchItems(
@@ -336,7 +379,16 @@ const WorkspaceService = {
                 parentId: (page.parent?.database_id || page.parent?.page_id || "").replace(/-/g, ""),
             })).filter(item => item.id);
 
-            return { databases, pages };
+            const pageTruncated = Boolean(pageResults._truncated);
+            return {
+                databases,
+                pages,
+                truncated: dbTruncated || pageTruncated,
+                databasesTruncated: dbTruncated,
+                pagesTruncated: pageTruncated,
+                totalFetched: dbResults.length + pageResults.length,
+                nextCursor: pageResults._nextCursor || dbResults._nextCursor || null,
+            };
         })();
 
         WorkspaceService._inflightRequests.set(requestKey, { promise: requestPromise, progressListeners });
@@ -349,7 +401,7 @@ const WorkspaceService = {
 
     fetchWorkspaceStaged: async (apiKey, options = {}) => {
         if (!apiKey) {
-            return { databases: [], pages: [] };
+            return { databases: [], pages: [], truncated: false, totalFetched: 0, nextCursor: null };
         }
 
         const includePages = options.includePages !== false;
@@ -370,11 +422,21 @@ const WorkspaceService = {
             type: "database",
             url: db.url || "",
         })).filter(item => item.id);
+        const dbTruncated = Boolean(databasesRaw._truncated);
+        const dbStagePayload = {
+            databases,
+            pages: [],
+            truncated: dbTruncated,
+            databasesTruncated: dbTruncated,
+            pagesTruncated: false,
+            totalFetched: databasesRaw.length,
+            nextCursor: databasesRaw._nextCursor || null,
+        };
 
-        options.onPhaseComplete?.("databases", { databases, pages: [] });
+        options.onPhaseComplete?.("databases", dbStagePayload);
 
         if (!includePages) {
-            return { databases, pages: [] };
+            return dbStagePayload;
         }
 
         const pagesRaw = await WorkspaceService._requestSearchItems(
@@ -393,7 +455,16 @@ const WorkspaceService = {
             parentId: (page.parent?.database_id || page.parent?.page_id || "").replace(/-/g, ""),
         })).filter(item => item.id);
 
-        const finalWorkspace = { databases, pages };
+        const pageTruncated = Boolean(pagesRaw._truncated);
+        const finalWorkspace = {
+            databases,
+            pages,
+            truncated: dbTruncated || pageTruncated,
+            databasesTruncated: dbTruncated,
+            pagesTruncated: pageTruncated,
+            totalFetched: databasesRaw.length + pagesRaw.length,
+            nextCursor: pagesRaw._nextCursor || databasesRaw._nextCursor || null,
+        };
         options.onPhaseComplete?.("pages", finalWorkspace);
         return finalWorkspace;
     },

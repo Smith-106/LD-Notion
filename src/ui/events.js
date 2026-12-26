@@ -120,17 +120,20 @@ const UIEvents = {
         };
 
         // === Section 1: Tab 切换 + 面板操作 (L95-1437) ===
-        // Tab 切换
-        refs.tabs.forEach(tab => {
+        // Tab 切换（M4: 维护 roving tabindex，仅活动 Tab 处于 Tab 序列）
+        refs.tabs.forEach((tab) => {
+            tab.setAttribute("tabindex", tab.classList.contains("active") ? "0" : "-1");
             tab.onclick = () => {
                 const tabName = tab.getAttribute("data-tab");
-                // 更新 tab 按钮状态
+                // 更新 tab 按钮状态与 roving tabindex
                 refs.tabs.forEach(t => {
                     t.classList.remove("active");
                     t.setAttribute("aria-selected", "false");
+                    t.setAttribute("tabindex", "-1");
                 });
                 tab.classList.add("active");
                 tab.setAttribute("aria-selected", "true");
+                tab.setAttribute("tabindex", "0");
                 // 更新 tab 内容显示
                 refs.tabContents.forEach(c => c.classList.remove("active"));
                 const content = panel.querySelector(`[data-tab-content="${tabName}"]`);

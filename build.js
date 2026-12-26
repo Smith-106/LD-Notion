@@ -13,7 +13,7 @@ const path = require("path");
 const USERSCRIPT_HEADER = `// ==UserScript==
 // @name         LD-Notion Hub — AI 多源知识中枢
 // @namespace    https://linux.do/
-// @version      3.18.0
+// @version      3.19.0
 // @description  将 Linux.do 与 Notion 深度连接：AI 对话式助手管理 Notion 工作区，批量导出帖子到 Notion / Obsidian，知乎内容导出，浏览器书签导入，精细筛选，AI 自动分类与批量打标签
 // @author       基于 flobby 和 JackLiii 的作品改编
 // @license      MIT
@@ -29,7 +29,7 @@ const USERSCRIPT_HEADER = `// ==UserScript==
 // @match        https://zhuanlan.zhihu.com/*
 // (audit) broad include catch-all removed; supported sites use explicit @match above.
 // Subdomain matches aligned with SiteDetector (*.linux.do / *.notion.so).
-// Generic sites: add Tampermonkey user @match as needed; extension still has http(s)://*/* ; @exclude retained as defense-in-depth.
+// Generic sites: add Tampermonkey user @match as needed; extension injects on-demand via activeTab + scripting; @exclude retained as defense-in-depth.
 // @exclude      https://www.google.com/*
 // @exclude      https://www.google.com.hk/*
 // @exclude      https://www.baidu.com/*
@@ -88,7 +88,10 @@ async function build() {
         outfile: tempFile,
         format: "iife",
         target: ["chrome80"],
-        minify: MINIFY,
+        // --minify 压缩空白与语法但保留标识符，确保 userscript-patcher、verify:equivalence 与 surfaces 冒烟兼容
+        minifyWhitespace: MINIFY,
+        minifySyntax: MINIFY,
+        minifyIdentifiers: false,
         legalComments: "inline",
         treeShaking: false,
         // node 内置模块仅测试环境 fallback 使用(浏览器端 subtle 恒可用, 该分支永不执行),

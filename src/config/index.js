@@ -5,7 +5,7 @@
 // ===========================================
 const CONFIG = {
     // Keep in sync with package.json + userscript @version + build.js header.
-    SCRIPT_VERSION: "3.18.0",
+    SCRIPT_VERSION: "3.19.0",
 
     // 多端同步配置开关（默认关闭；off 时 main.js 不初始化同步引擎、零网络/零定时器/零 DOM，F-SYNC-11）。
     MULTI_DEVICE_SYNC_ENABLED: false,
@@ -113,6 +113,7 @@ const CONFIG = {
         BOOKMARK_EXPORTED: "ldb_bookmark_exported",
         EXT_INSTALL_PROMPT_SHOWN: "ldb_ext_install_prompt_shown",
         MODE_CONFLICT_TIP_SHOWN: "ldb_mode_conflict_tip_shown",
+        ONBOARDING_DISMISSED: "ldb_onboarding_dismissed",
         // 跨源设置
         CROSS_SOURCE_MODE: "ldb_cross_source_mode",
         AUTO_SYNC_STATE: "ldb_auto_sync_state",
@@ -146,6 +147,9 @@ const CONFIG = {
         SYNC_LAST_PULL_AT: "ldb_sync_last_pull_at",
         SYNC_LAST_OUTCOME: "ldb_sync_last_outcome",
         SYNC_PASSPHRASE_SET: "ldb_sync_passphrase_set",
+        // M1 存储韧性: Schema 版本注册表与导入前回滚快照
+        STORAGE_SCHEMA_VERSION: "ldb_storage_schema_version",
+        BACKUP_ROLLBACK_SNAPSHOT: "ldb_backup_rollback_snapshot",
     },
     // 默认值
     DEFAULTS: {

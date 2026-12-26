@@ -381,11 +381,9 @@ function assertStableWelcomeMarkup(markup, { includesPlaceholder = false } = {})
     }
 }
 
-async function unlockCredentialVault(harness, passphrase = 'test-passphrase') {
-    await harness.CredentialVault.unlock(passphrase, {
-        initializeIfMissing: true,
-        migrateLegacy: true
-    });
+// M6: 凭证保险箱机制已于 v3.14.3 退役并移除死代码，明文凭证模式无需解锁
+async function unlockCredentialVault(harness) {
+    assert.strictEqual(harness.CredentialVault.SENSITIVE_KEYS.size, 0);
 }
 
 function readVaultPayload(harness) {
@@ -5565,9 +5563,14 @@ function createWorkspaceVisualizationFixture(harness) {
         assert.ok(!boundedManifest.host_permissions.includes('https://*/*'));
         assert.ok(!boundedManifest.host_permissions.includes('http://*/*'));
         // v3.17: GitHub 收藏源已移除, github.com content-script 匹配已删除
+        // M2: 收窄 content_scripts 自动注入边界，去除全网 http(s)://*/*，补齐 scripting 与 optional_host_permissions
         assert.ok(!manifest.content_scripts[0].matches.includes('https://github.com/*'));
         assert.ok(manifest.content_scripts[0].matches.includes('https://www.zhihu.com/*'));
-        assert.ok(manifest.content_scripts[0].matches.includes('https://*/*'));
+        assert.ok(!manifest.content_scripts[0].matches.includes('https://*/*'));
+        assert.ok(!manifest.content_scripts[0].matches.includes('http://*/*'));
+        assert.ok(manifest.permissions.includes('scripting'));
+        assert.ok(manifest.optional_host_permissions.includes('https://*/*'));
+        assert.ok(manifest.host_permissions.includes('https://*.zhimg.com/*'));
         assert.ok(manifest.content_scripts[0].exclude_matches.includes('*://127.0.0.1/*'));
         assert.ok(manifest.content_scripts[0].exclude_matches.includes('https://www.google.com/*'));
     });
@@ -5722,9 +5725,7 @@ function createWorkspaceVisualizationFixture(harness) {
                 'https://*.notion.so/*',
                 'https://smith-106.github.io/LD-Notion/*',
                 'https://www.zhihu.com/*',
-                'https://zhuanlan.zhihu.com/*',
-                'http://*/*',
-                'https://*/*'
+                'https://zhuanlan.zhihu.com/*'
             ]);
             assert.deepStrictEqual(manifest.content_scripts[0].exclude_matches, [
                 'https://www.google.com/*',

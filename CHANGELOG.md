@@ -1,3 +1,32 @@
+## [3.19.0] - 2026-12-26
+
+### feat, fix & security (北极星 M1–M6 全面成熟度升级、MV3 对等、Playwright 双形态 E2E 与干净检出 CI 修复)
+
+- **M1 存储韧性与发布完整性**：
+  - 新增 `src/storage/corrupt-quarantine.js`（`CorruptQuarantine`），`DedupStore` / `SyncState` 遇到损坏 JSON 或非法结构时先转存隔离键（最多保留 3 份）并发出告警事件，消除静默覆写；`GM_setValue` 写失败保留脏标记并发出 `storage:write-failed` 以便恢复重试。
+  - 新增 `src/storage/SchemaRegistry.js`（幂等版本迁移与账本淘汰契约声明）、`src/utils/backup-crypto.js`（纯 WebCrypto `PBKDF2` + `AES-256-GCM`）与 `src/storage/StorageBackup.js`（默认剥离全部 `REDACT_IN_LOGS` 敏感凭证的脱敏导出、口令加密备份与一键恢复回滚）。
+  - 新增 `scripts/verify-release-integrity.js`，验证 6 端版本号一致性（`package.json`、`package-lock.json`、`build.js`、`src/config/index.js`、`chrome-extension-full/manifest.json`、根目录与 `dist/` 单文件 userscript）并生成/复验 `SHA256SUMS.txt`；`SHA256SUMS.txt` 加入 `.gitignore`，仅在本地复验与 CI/Release 流水线中动态生成并作为 Release 资产发布。
+- **M2 Chrome MV3 代码生成对等与最小权限收窄**：
+  - 拆分 `scripts/extension/background-lease-shim.js`、`content-storage-shim.js` 与 `icon-generator.js`；将 `content_scripts.matches` 收窄至显式站点（Linux.do / Notion / OAuth 共享回调页 / 知乎），通用网页改为 `activeTab` + `chrome.scripting`（`LD_NOTION_INJECT_GENERIC_TAB`）按需注入。
+  - 新增 `optional_host_permissions: ["https://*/*"]` 与 `LD_NOTION_REQUEST_HOST_PERMISSION` 支持自定义 HTTPS AI 代理运行期按需授权；补齐 `*.zhimg.com` 知乎图片主机权限；补齐 64KB 存储分片读写、跨 Tab 原子租约仲裁（`LD_NOTION_LEASE_OP`）与 `GM_xmlhttpRequest_abort` 主动取消。
+- **M3a 4 源业务同步完整性与分片写入幂等**：
+  - `collectDatabaseUrls`、`BookmarkAutoImporter.fetchTrackedPages`、`LinuxDoAPI.fetchAllBookmarks`/`fetchBookmarksSince`、`WorkspaceService.fetchWorkspace`/`fetchWorkspaceStaged` 全部透传分页 `truncated`/`totalFetched`/`nextCursor` 元数据，消除静默截断，并在截断时阻断误归档。
+  - 新增 `src/api/chunked-write.js` 与 `src/bridge/bookmark-sync-helpers.js`：4 条 Notion 分片写入路径补齐失败孤儿页自动归档清理与 `keepPartialOnFailure` + `resumeState` 断点续写；书签导出账本统一收束至 10,000 条容量上限（严格零 90d TTL）并逐条 checkpoint；`BookmarkAutoImporter` 全写操作经 `GuardedWrite` 收束；`reconcileWorkspaceExports` 统一覆盖 linuxdo / bookmark / zhihu / generic 4 源；`LinuxDoAPI` 遵循 429 `Retry-After`；`ZhihuAPI._parseVoteCount` 支持 `万`/`k`/`M` 并透传 `imgMode`。
+- **M3b AI 安全闭环与 `ARCH-10` 静态护栏**：
+  - `scripts/arch-guard.js` 新增流敏感规则 `ARCH-10`，强制 `src/ai/**` 下 6 条 `_textToBlocks`/`textToBlocks` 写入路径前置 `AISchema.sanitizeAIMarkdown`，并修补 `NOTION_WRITE_METHOD_RX` 写守卫漏网。
+  - `BlockConverter` 补齐行内富文本（粗体/斜体/代码/安全链接，拦截 `javascript:` 与内网 SSRF）、任务列表 `to_do` 与 Markdown 表格解析；`AISchema` 升级平衡括号 JSON 扫描器与 `toolCall` 校验；`AgentExecutor` 新增墙钟超时、累计 Token 预算、键序无关重复调用振荡、上下文滑动裁剪与真 `AbortSignal`（贯通至底层 `GM_xmlhttpRequest.abort()`）五重熔断器；`fetchOpenAIModels` 放宽过滤兼容 Claude/Gemini/DeepSeek/o4 等对话模型。
+- **M4 UX 工艺、WCAG 2.2 AA 无障碍与 Popup 对等**：
+  - 新增 `scripts/verify-contrast-tokens.js`（WCAG 2.2 AA `>=4.5:1`、零原始色值、零硬编码 `z-index`、`forced-colors` 校验）、`src/security/ui-a11y-helpers.js` 与 `src/ui/report-onboarding.js`。
+  - `DesignSystem` 三态主题图标去歧义；`ConfirmationDialog` 补齐 `<label for>`、循环 Tab 焦点陷阱与关闭焦点还原；`UndoManager` 补齐 ARIA 语义、主题同步与悬停暂停；`panel-template` 全量 `<label>` 关联与 20 步上限对齐；新增首次引导清单、按 `ErrorModel` 分组的可恢复报告与失败项一键重试；Extension Popup 补齐主题令牌、真实 OAuth 状态识别及持久化意图 + `tab-ready` 握手。
+- **M5 真实无头 Chromium 双形态 E2E 与 CI 加固**：
+  - 新增 `playwright.config.js`、`scripts/verify-e2e.js`（`npm run verify:e2e`，fail-loudly 零静默跳过）与 `tests/e2e/{userscript-a11y-leak,extension-mv3}.spec.js`，实测 `forced-colors: active` 焦点环、`ConfirmationDialog` 焦点陷阱、OAuth 回调快照与 4 源对账、50x UI 挂载/销毁零 DOM 与监听器泄漏，以及真实加载 `chrome-extension-full/` MV3 扩展。
+  - `.github/workflows/verify.yml` 接入 Playwright Chromium、`npm audit --audit-level=high`、`verify-contrast-tokens.js`、反向 `--negative-check`、`verify:e2e`、`perf-baseline.js`（10k 账本 `<50ms`）与 6 端版本/SHA256SUMS 校验；`.github/workflows/build-extension-release.yml` 自动生成并随 Release 上传 `SHA256SUMS.txt`。
+- **M6 清理守卫、干净检出 CI 修复与文档同步**：
+  - 清理已退役 `CredentialVault` 死代码（保留敏感键读取与 `REDACT_IN_LOGS` 脱敏）、升级 `UpdateChecker.compareVersions` 完整遵循 SemVer 2.0.0 §11 预发布比较。
+  - **修复干净检出 CI 必败缺陷**：`tests/odyssey-review-high.test.js` 改用 `scripts/extension/extension-surfaces.js` 导出的 `buildBackgroundScript()`，消除 `verify:baseline` 在 `build:extension` 之前直接读取 gitignored `chrome-extension-full/background.js` 引发的 `ENOENT`；`tests/e2e/userscript-a11y-leak.spec.js` 改为动态读取 `package.json` 版本号。
+  - 同步更新 `AGENTS.md`、`README.md`、`docs/`（消除扩展宽注入与已退役保险箱的过时描述，补齐 `ARCH-10`、`verify:e2e`、对比度、性能基准与 `SHA256SUMS.txt` 说明）。
+- **验证**：Vitest 140 文件 / 2101 用例 + legacy 三件套、`verify:arch`（`ARCH-01~ARCH-10` 0 违规）、干净检出模拟 `verify:delivery`、`verify:e2e`（5/5 Chromium 双形态通过）、`verify-contrast-tokens.js`、`perf-baseline.js`、6 端版本与 `SHA256SUMS.txt` 复验、反向 `--negative-check`、`docs:build` 与 `npm audit` 全绿通过。
+
 ## [3.18.0] - 2026-12-10
 
 ### feat & security (架构深化、静态护栏 `ARCH-01~ARCH-09` 与全仓 P0–P2 安全加固)

@@ -4,7 +4,12 @@
 
 import { describe, it, expect } from "vitest";
 
-const { analyzeArchitecture, DEFAULT_FILE_LOC_LIMIT } = require("../scripts/arch-guard");
+const {
+    analyzeArchitecture,
+    DEFAULT_FILE_LOC_LIMIT,
+    GLOBAL_PANEL_ID_QUERY_RATCHET,
+    BUCKET_B_DOM_RATCHET,
+} = require("../scripts/arch-guard");
 
 describe("架构边界护栏 (ARCH-01 ~ ARCH-09)", () => {
     it("POS-REAL: 真实代码库 0 违规且全量静态扫描在 1000ms 内完成", () => {
@@ -102,18 +107,38 @@ describe("架构边界护栏 (ARCH-01 ~ ARCH-09)", () => {
         expect(report.violations.some((v) => v.rule === "ARCH-01" && v.file === "src/ai/__neg06_if__.js")).toBe(true);
     });
 
-    it("NEG-07 (ARCH-07): 拦截 src/workspace 域内绕过 notionPort 裸调 NotionAPI 全部写入方法", () => {
+    it("NEG-07 (ARCH-07 全仓化): 拦截非授权模块裸调 NotionAPI 写入方法（含 deletePage）与写动词 request，放行只读 query/search", () => {
         const report = analyzeArchitecture({
             overlayFiles: {
                 "src/workspace/__neg07__.js": "async function bypass(NotionAPI) { await NotionAPI.createChildPage('p1', 't', [], 'k'); await NotionAPI.updatePageMeta('p1', {}, 'k'); return NotionAPI.createComment('p1', 'c', 'k'); }\nmodule.exports = { bypass };\n",
+                "src/ui/__neg07_write__.js": [
+                    "async function bad(NotionAPI, id) {",
+                    "  await NotionAPI.deletePage(id, 'k');",
+                    "  await NotionAPI.request('PATCH', `/pages/${id}`, {}, 'k');",
+                    "  await NotionAPI.request('DELETE', `/blocks/${id}`, null, 'k');",
+                    "  await NotionAPI.request('POST', '/pages', {}, 'k');",
+                    "}",
+                    "async function allowedReads(NotionAPI, dbId) {",
+                    "  await NotionAPI.request('GET', '/users/me', null, 'k');",
+                    "  await NotionAPI.request('POST', '/search', {}, 'k');",
+                    "  await NotionAPI.request('POST', '/databases/db1/query', {}, 'k');",
+                    "  await NotionAPI.request('POST', `/databases/${dbId}/query`, {}, 'k');",
+                    "}",
+                    "module.exports = { bad, allowedReads };",
+                ].join("\n"),
             },
         });
         expect(report.ok).toBe(false);
-        const hits = report.violations.filter((v) => v.rule === "ARCH-07" && v.file === "src/workspace/__neg07__.js");
-        expect(hits.length).toBe(3);
+        const wsHits = report.violations.filter((v) => v.rule === "ARCH-07" && v.file === "src/workspace/__neg07__.js");
+        expect(wsHits.length).toBe(3);
+        const uiHits = report.violations.filter((v) => v.rule === "ARCH-07" && v.file === "src/ui/__neg07_write__.js");
+        expect(uiHits.length).toBe(4);
     });
 
-    it("NEG-08 (ARCH-08): 拦截任意层新增全局 document.querySelector/getElementById 面板 ID 查询，放行局部 root 查询", () => {
+    it("NEG-08 (ARCH-08 归零): GLOBAL_PANEL_ID_QUERY_RATCHET 为空，拦截含 src/auth 在内的任意层全局面板 ID 查询", () => {
+        expect(Object.keys(GLOBAL_PANEL_ID_QUERY_RATCHET)).toEqual([]);
+        expect(BUCKET_B_DOM_RATCHET["src/security/index.js"]).toBeLessThanOrEqual(11);
+        expect(BUCKET_B_DOM_RATCHET["src/auth/index.js"]).toBeLessThanOrEqual(7);
         const report = analyzeArchitecture({
             overlayFiles: {
                 "src/ui/__neg08__.js": [
@@ -125,11 +150,14 @@ describe("架构边界护栏 (ARCH-01 ~ ARCH-09)", () => {
                     "function ok(panel) { return panel.querySelector('#ldb-chat-input'); }",
                     "module.exports = { bad, ok };",
                 ].join("\n"),
+                "src/auth/__neg08_auth__.js": "function bad() { return document.querySelector('#ldb-api-key'); }\nmodule.exports = { bad };\n",
             },
         });
         expect(report.ok).toBe(false);
-        const hits = report.violations.filter((v) => v.rule === "ARCH-08" && v.file === "src/ui/__neg08__.js");
-        expect(hits.length).toBe(2);
+        const uiHits = report.violations.filter((v) => v.rule === "ARCH-08" && v.file === "src/ui/__neg08__.js");
+        expect(uiHits.length).toBe(2);
+        const authHits = report.violations.filter((v) => v.rule === "ARCH-08" && v.file === "src/auth/__neg08_auth__.js");
+        expect(authHits.length).toBe(1);
     });
 
     it("NEG-09 (ARCH-09): 拦截 Notion url 属性写入点使用弱 /^https?:\\/\\//i 绕过 UrlValidator", () => {

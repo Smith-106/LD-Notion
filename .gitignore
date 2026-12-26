@@ -26,6 +26,7 @@ LD-Notion-chrome-extension-full-v*.zip
 LD-Notion-v*-extension.zip
 chrome-extension-full.crx
 chrome-extension-full.pem
+SHA256SUMS.txt
 
 # Local temporary source snapshots
 GitHub项目页面源码
@@ -78,6 +79,8 @@ NUL
 # 构建/缓存产物双保险
 build/
 coverage/
+test-results/
+playwright-report/
 .cache/
 .codegraph/
 .evolve/

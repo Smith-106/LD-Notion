@@ -2,6 +2,7 @@
 
 const { CONFIG } = require("../config");
 const { sha256HexSync } = require("./sha256");
+const { BackupCrypto } = require("./backup-crypto");
 
 // IMP-H22: 延迟 require("../storage") 打破 utils <-> storage 静态循环依赖边
 const getStorage = () => require("../storage").Storage;
@@ -455,4 +456,4 @@ const Utils = {
     },
 };
 
-module.exports = { Utils };
+module.exports = { Utils, BackupCrypto };

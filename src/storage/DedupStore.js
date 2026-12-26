@@ -3,21 +3,18 @@
 const { CONFIG } = require("../config");
 const { sha256HexSync } = require("../utils/sha256");
 const { emit } = require("../coordination/event-bus");
+const { CorruptQuarantine } = require("./corrupt-quarantine");
 
-// 去重条目存活时间：90 天。超过此时间的条目在批量/单点写回时自动淘汰，
-// 防止 GM storage 中单键 JSON 无界增长导致 sync 延迟线性增加（PERF-001）。
-// v3.14.3 修复：时间 TTL 只用于 URL 键源（bookmark/zhihu/generic，无界）；
-// id 键源（linuxdo，导出账本，天然有界）改容量上限淘汰，
-// 避免 90 天后已导出记录被静默遗忘、UI 误判“待导出”。
+// v3.14.3 / M3a 双策略铁律：
+// - 导出事实账本（linuxdo / bookmark，不可再生）强制 10,000 容量上限淘汰、严禁 90 天时间 TTL；
+// - 可再生 URL 去重账本（zhihu / generic）沿用 90 天时间 TTL，防无界增长。
 const DEDUP_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-// id 键源容量上限：超过后淘汰最旧条目（导出账本防误删的时间 TTL 替代）
 const DEDUP_CAPACITY_LIMIT = 10000;
 
-// URL 键源：跨设备同步时 payload 哈希化(h:sha256)。本地账本同时保留原文键与
-// 哈希键双条目(双写), 保证同步 pull 应用后的哈希键可被原文键查询命中
-// (全盘审计交叉回归修复: 双设备去重失效 + 淘汰不落盘)。
-// 与 src/sync/SyncSerializer.js WHITELIST.dedupSources 的 urlKeyed 元数据一致。
+// URL 键源：跨设备同步时 payload 哈希化(h:sha256)。本地账本同时保留原文键与哈希键双条目。
 const URL_KEYED_SOURCES = Object.freeze(["bookmark", "zhihu", "generic"]);
+// 仅可再生去重源使用 90 天时间 TTL；书签导出事实归口容量上限淘汰（10,000 条零 TTL）。
+const TIME_TTL_SOURCES = Object.freeze(["zhihu", "generic"]);
 const HASH_PREFIX = "h:";
 
 /**
@@ -30,6 +27,7 @@ const DedupStore = {
     DEDUP_TTL_MS,
     DEDUP_CAPACITY_LIMIT,
     URL_KEYED_SOURCES,
+    TIME_TTL_SOURCES,
     keyFor(sourceType) {
         return `${CONFIG.STORAGE_KEYS.EXPORTED_TOPICS}:${sourceType}`;
     },
@@ -45,14 +43,21 @@ const DedupStore = {
     },
 
     _loadSet(sourceType) {
-        const raw = GM_getValue(this.keyFor(sourceType), "{}");
+        const key = this.keyFor(sourceType);
+        const raw = GM_getValue(key, "{}");
         try {
             const parsed = JSON.parse(raw);
             // 损坏存储兜底: 非纯对象(数组/null/原始值)时严格模式赋值会抛 TypeError
-            return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                return parsed;
+            }
+            CorruptQuarantine.quarantine(key, raw, { sourceType, kind: "dedup", reason: "non_plain_object" });
+            console.warn(`[LD-Notion] 去重账本结构异常(${sourceType}), 已隔离原数据并降级为空集`);
+            return {};
         } catch {
-            // dsf P2 共识: 静默返回空集后下一次写回会以空集覆盖原账本 — 至少留痕
-            console.warn(`[LD-Notion] 去重账本解析失败(${sourceType}), 已降级为空集`);
+            // M1: 损坏 JSON 先转存隔离键再降级空集，避免下次写回静默销毁历史账本
+            CorruptQuarantine.quarantine(key, raw, { sourceType, kind: "dedup", reason: "json_parse_error" });
+            console.warn(`[LD-Notion] 去重账本解析失败(${sourceType}), 已隔离原数据并降级为空集`);
             return {};
         }
     },
@@ -61,16 +66,24 @@ const DedupStore = {
         // 单点写回同样淘汰过期条目(batch 路径由 endBatch 兜底, 双处幂等)。
         // v3.14.3: URL 键源按时间 TTL 淘汰; id 键源(导出账本)按容量上限淘汰,
         // 防止 90 天时间窗误删导出事实导致 UI 误判“待导出”。
-        if (URL_KEYED_SOURCES.includes(sourceType)) {
+        if (TIME_TTL_SOURCES.includes(sourceType)) {
             this._evictExpired(set);
         } else {
             this._evictByCapacity(set);
         }
-        GM_setValue(this.keyFor(sourceType), JSON.stringify(set));
+        const key = this.keyFor(sourceType);
+        try {
+            GM_setValue(key, JSON.stringify(set));
+        } catch (error) {
+            emit("storage:write-failed", { key, sourceType, kind: "dedup", error: String(error?.message || error) });
+            console.warn(`[LD-Notion] 去重账本写入失败(${sourceType}):`, error);
+            return false;
+        }
         // 3/3 共识(dsf+glm+qwen): 非 batch 写回(markTopicExported / markClipperExported /
         // markItemSeen / unmarkSeen)此前不发事件 → SyncEngine 唯一 push 触发源缺失,
         // 手动导出的账本永不推送他端 → 跨设备重复导出。事件下沉到唯一持久化出口。
         emit("storage:state-committed", { sourceType, kind: "dedup" });
+        return true;
     },
 
     // --- batch 模式: 减少 IPC 调用(全盘审计 find 7: 单槽 → 按 sourceType 分槽,
@@ -128,12 +141,12 @@ const DedupStore = {
                     }
                 }
             }
-            if (URL_KEYED_SOURCES.includes(src)) {
+            if (TIME_TTL_SOURCES.includes(src)) {
                 this._evictExpired(next);
             } else {
                 this._evictByCapacity(next);
             }
-            this._saveSet(src, next);
+            if (!this._saveSet(src, next)) continue;
             cache.set = next;
             cache.dirty = false;
             cache.wiped = false;
@@ -250,7 +263,7 @@ const DedupStore = {
      */
     _isLiveEntry(sourceType, set, key) {
         if (!Object.prototype.hasOwnProperty.call(set, key)) return false;
-        if (!URL_KEYED_SOURCES.includes(sourceType)) return true;
+        if (!TIME_TTL_SOURCES.includes(sourceType)) return true;
         const ts = Number(set[key]);
         // 无法解析为合法时间戳的旧值回退为存活(不因格式而误放行重新导入)
         if (!Number.isFinite(ts) || ts <= 0) return true;
@@ -302,7 +315,7 @@ const DedupStore = {
             if (Object.prototype.hasOwnProperty.call(batch.set, dedupKey)) {
                 delete batch.set[dedupKey];
             }
-            if (hashed !== dedupKey && Object.prototype.hasOwnProperty.call(batch.set, hashed)) {
+            if (hashed !== dedupKey) {
                 delete batch.set[hashed];
             }
             // 即便键仅在盘上、不在本批快照, 也记墓碑 —— endBatch 必须从 fresh 删掉

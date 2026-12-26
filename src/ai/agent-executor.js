@@ -414,94 +414,223 @@ ${availableTools}
         return result;
     },
 
-    // 核心 Agent 循环
-    runAgentLoop: async (userMessage, settings, maxIterations) => {
-        const permLevel = OperationGuard.getLevel();
+    DEFAULT_LIMITS: Object.freeze({
+        maxWallClockMs: 120000,
+        maxTokenBudget: 40000,
+        maxIdenticalToolCalls: 2,
+        maxContextChars: 24000,
+    }),
 
-        // P4 共识(dsf): 存储值可能非法(字符串/NaN/0/超大) —— 归一为正整数并夹在 1..20,
-        // 否则非法值使循环零次执行(却回显达到最大步数)或近似无限调用 AI
+    _activeAbortController: null,
+
+    abortActiveRun: () => {
+        if (AgentExecutor._activeAbortController && !AgentExecutor._activeAbortController.signal.aborted) {
+            AgentExecutor._activeAbortController.abort();
+            return true;
+        }
+        return false;
+    },
+
+    _stableToolSignature: (toolCall) => {
+        const canonicalize = (val) => {
+            if (val === null || typeof val !== "object") return val;
+            if (Array.isArray(val)) return val.map(canonicalize);
+            const out = {};
+            for (const key of Object.keys(val).sort()) {
+                out[key] = canonicalize(val[key]);
+            }
+            return out;
+        };
+        return `${String(toolCall?.tool || "")}:${JSON.stringify(canonicalize(toolCall?.args || {}))}`;
+    },
+
+    _trimContextWindow: (messages, maxContextChars) => {
+        if (!Array.isArray(messages) || messages.length <= 3 || !Number.isFinite(maxContextChars) || maxContextChars <= 0) {
+            return 0;
+        }
+        const totalChars = () => messages.reduce((sum, m) => sum + String(m?.content || "").length, 0);
+        if (totalChars() <= maxContextChars) return 0;
+        let dropped = 0;
+        while (messages.length > 3 && totalChars() > maxContextChars) {
+            messages.splice(1, 1);
+            dropped++;
+        }
+        if (dropped > 0) {
+            messages.splice(1, 0, {
+                role: "user",
+                content: `[上下文窗口裁剪] 已省略 ${dropped} 条较早的中间步骤以保持上下文长度在限制内。`,
+            });
+        }
+        return dropped;
+    },
+
+    // 核心 Agent 循环（含 5 重熔断器：墙钟超时 / Token 预算 / 重复工具振荡 / 上下文滑动窗口裁剪 / 真 AbortSignal）
+    runAgentLoop: async (userMessage, settings, maxIterations, options = {}) => {
+        const permLevel = OperationGuard.getLevel();
+        const nowFn = typeof options?.now === "function" ? options.now : Date.now;
+        const startedAt = nowFn();
+
         const rawMax = maxIterations ?? Storage.get(CONFIG.STORAGE_KEYS.AGENT_MAX_ITERATIONS, CONFIG.DEFAULTS.agentMaxIterations);
         const parsedMax = parseInt(rawMax, 10);
         const effectiveMaxIterations = Number.isFinite(parsedMax) && parsedMax > 0
             ? Math.min(parsedMax, 20)
             : CONFIG.DEFAULTS.agentMaxIterations;
 
-        // ISS-012 MAINT-002: 创建调用链路 trace（observability），出口 persist 落盘。
-        const trace = AgentTrace.create(userMessage);
+        const maxWallClockMs = Number.isFinite(Number(options?.maxWallClockMs)) && Number(options.maxWallClockMs) > 0
+            ? Number(options.maxWallClockMs)
+            : AgentExecutor.DEFAULT_LIMITS.maxWallClockMs;
+        const maxTokenBudget = Number.isFinite(Number(options?.maxTokenBudget)) && Number(options.maxTokenBudget) > 0
+            ? Number(options.maxTokenBudget)
+            : AgentExecutor.DEFAULT_LIMITS.maxTokenBudget;
+        const maxIdenticalToolCalls = Number.isFinite(Number(options?.maxIdenticalToolCalls)) && Number(options.maxIdenticalToolCalls) >= 2
+            ? Math.floor(Number(options.maxIdenticalToolCalls))
+            : AgentExecutor.DEFAULT_LIMITS.maxIdenticalToolCalls;
+        const maxContextChars = Number.isFinite(Number(options?.maxContextChars)) && Number(options.maxContextChars) > 0
+            ? Number(options.maxContextChars)
+            : AgentExecutor.DEFAULT_LIMITS.maxContextChars;
 
-        // 1. 构建系统提示（含可用工具列表，根据权限过滤）
-        const availableTools = Object.entries(AI().AGENT_TOOLS)
-            .filter(([_, tool]) => tool.level <= permLevel)
-            .map(([name, tool]) => `- ${name}: ${tool.description} | 参数: ${tool.params}`)
-            .join("\n");
-
-        const systemPrompt = AI()._buildAgentSystemPrompt(permLevel, availableTools, settings);
-
-        // 2. Agent 循环（<user_input> 包裹防 prompt injection，learnings-003）
-        // 工具结果同属不可信输入(抓取的网页内容可携带指令), 同样包裹隔离标签;
-        // 内容做 XML 转义防 </user_input> 标签逃逸(安全审计 hy3 MEDIUM)。
-        const isolate = (content) => `<user_input>\n${AI().isolateContent(content)}\n</user_input>`;
-        const messages = [{ role: "user", content: isolate(userMessage) }];
-        let iteration = 0;
-
-        while (iteration < effectiveMaxIterations) {
-            iteration++;
-            trace.iterations = iteration;
-            ChatState().updateLastMessage(
-                `🤖 Agent 思考中... (${iteration}/${effectiveMaxIterations})`,
-                "processing"
-            );
-
-            // 调用 AI
-            let response;
-            try {
-                // ISS-20260728-020 (OBS-001): 逐次 AI 调用提取 result.usage → trace.usage 累计
-                response = await AIService().requestAgentChat(
-                    systemPrompt, messages, settings, 1500,
-                    (usage) => AgentTrace.recordUsage(trace, usage)
-                );
-            } catch (error) {
-                AgentTrace.recordError(trace, error);
-                AgentTrace.persist(trace, "failed", `❌ AI 调用失败: ${error.message}`);
-                return `❌ AI 调用失败: ${error.message}`;
+        const internalController = typeof AbortController === "function" ? new AbortController() : null;
+        const externalSignal = options?.signal || null;
+        const onExternalAbort = () => {
+            if (internalController && !internalController.signal.aborted) {
+                internalController.abort();
             }
-
-            // 尝试解析为工具调用
-            const toolCall = AI()._tryParseToolCall(response);
-
-            if (!toolCall) {
-                // 不是工具调用 → 最终回复
-                AgentTrace.persist(trace, "completed", response);
-                return response;
+        };
+        if (externalSignal) {
+            if (externalSignal.aborted) {
+                onExternalAbort();
+            } else if (typeof externalSignal.addEventListener === "function") {
+                externalSignal.addEventListener("abort", onExternalAbort, { once: true });
             }
-
-            // 记录 AI 的工具调用
-            messages.push({ role: "assistant", content: response });
-
-            // 执行工具
-            const thoughtText = toolCall.thought ? `\n💭 ${toolCall.thought}` : "";
-            ChatState().updateLastMessage(
-                `🤖 正在执行: ${toolCall.tool}...${thoughtText}`,
-                "processing"
-            );
-
-            AgentTrace.recordToolCall(trace, toolCall, iteration);
-            const result = await AI()._executeAgentToolCall(toolCall, settings, permLevel);
-            AgentTrace.recordResult(trace, toolCall, result, iteration);
-            if (result && result.status === "error") {
-                AgentTrace.recordError(
-                    trace,
-                    `${toolCall.tool}: ${result.summary || result.text || result.message || "工具执行失败"}`
-                );
-            }
-
-            // 将工具结果喂回 AI(不可信网页内容同样隔离, 防注入劫持 Agent 方向)
-            messages.push({ role: "user", content: `[工具结果] ${toolCall.tool}:\n${isolate(AI()._resultToAgentPayload(result))}` });
         }
+        const effectiveSignal = internalController ? internalController.signal : externalSignal;
+        const prevController = AgentExecutor._activeAbortController;
+        AgentExecutor._activeAbortController = internalController;
 
-        const maxMsg = "🤖 Agent 达到最大执行步数，已停止。如果任务尚未完成，请继续描述你的需求。";
-        AgentTrace.persist(trace, "max_iterations", maxMsg);
-        return maxMsg;
+        const trace = AgentTrace.create(userMessage);
+        const toolCallCounts = new Map();
+        const isAborted = () => Boolean(effectiveSignal?.aborted || externalSignal?.aborted);
+        const getTotalTokens = () => Number(trace.usage?.total || 0);
+
+        try {
+            const availableTools = Object.entries(AI().AGENT_TOOLS)
+                .filter(([_, tool]) => tool.level <= permLevel)
+                .map(([name, tool]) => `- ${name}: ${tool.description} | 参数: ${tool.params}`)
+                .join("\n");
+
+            const systemPrompt = AI()._buildAgentSystemPrompt(permLevel, availableTools, settings);
+            const isolate = (content) => `<user_input>\n${AI().isolateContent(content)}\n</user_input>`;
+            const messages = [{ role: "user", content: isolate(userMessage) }];
+            let iteration = 0;
+
+            while (iteration < effectiveMaxIterations) {
+                if (isAborted()) {
+                    const abortMsg = "🛑 Agent 执行已手动停止。";
+                    AgentTrace.persist(trace, "aborted", abortMsg);
+                    return abortMsg;
+                }
+                if (nowFn() - startedAt >= maxWallClockMs) {
+                    const timeoutMsg = `⏱️ Agent 达到最长运行时间限制（${Math.round(maxWallClockMs / 1000)}s），已安全停止。`;
+                    AgentTrace.persist(trace, "timeout", timeoutMsg);
+                    return timeoutMsg;
+                }
+                if (getTotalTokens() >= maxTokenBudget) {
+                    const budgetMsg = `💰 Agent 已达到单次 Token 预算上限（${getTotalTokens()}/${maxTokenBudget}），已安全停止。`;
+                    AgentTrace.persist(trace, "token_budget_exceeded", budgetMsg);
+                    return budgetMsg;
+                }
+
+                AgentExecutor._trimContextWindow(messages, maxContextChars);
+
+                iteration++;
+                trace.iterations = iteration;
+                ChatState().updateLastMessage(
+                    `🤖 Agent 思考中... (${iteration}/${effectiveMaxIterations})`,
+                    "processing"
+                );
+
+                let response;
+                try {
+                    response = await AIService().requestAgentChat(
+                        systemPrompt,
+                        messages,
+                        settings,
+                        1500,
+                        (usage) => AgentTrace.recordUsage(trace, usage),
+                        { signal: effectiveSignal }
+                    );
+                } catch (error) {
+                    if (isAborted() || error?.name === "AbortError" || error?.isAborted === true) {
+                        const abortMsg = "🛑 Agent 执行已手动停止。";
+                        AgentTrace.persist(trace, "aborted", abortMsg);
+                        return abortMsg;
+                    }
+                    AgentTrace.recordError(trace, error);
+                    AgentTrace.persist(trace, "failed", `❌ AI 调用失败: ${error.message}`);
+                    return `❌ AI 调用失败: ${error.message}`;
+                }
+
+                if (isAborted()) {
+                    const abortMsg = "🛑 Agent 执行已手动停止。";
+                    AgentTrace.persist(trace, "aborted", abortMsg);
+                    return abortMsg;
+                }
+
+                const toolCall = AI()._tryParseToolCall(response);
+                if (!toolCall) {
+                    AgentTrace.persist(trace, "completed", response);
+                    return response;
+                }
+
+                // 重复工具调用振荡断路器
+                const sig = AgentExecutor._stableToolSignature(toolCall);
+                const nextCount = (toolCallCounts.get(sig) || 0) + 1;
+                toolCallCounts.set(sig, nextCount);
+                if (nextCount >= maxIdenticalToolCalls) {
+                    const oscMsg = `🔁 Agent 检测到重复执行相同工具调用「${toolCall.tool}」（已触发振荡保护），已安全停止。`;
+                    AgentTrace.recordError(trace, oscMsg);
+                    AgentTrace.persist(trace, "oscillation_detected", oscMsg);
+                    return oscMsg;
+                }
+
+                if (getTotalTokens() >= maxTokenBudget) {
+                    const budgetMsg = `💰 Agent 已达到单次 Token 预算上限（${getTotalTokens()}/${maxTokenBudget}），已安全停止。`;
+                    AgentTrace.persist(trace, "token_budget_exceeded", budgetMsg);
+                    return budgetMsg;
+                }
+
+                messages.push({ role: "assistant", content: response });
+
+                const thoughtText = toolCall.thought ? `\n💭 ${toolCall.thought}` : "";
+                ChatState().updateLastMessage(
+                    `🤖 正在执行: ${toolCall.tool}...${thoughtText}`,
+                    "processing"
+                );
+
+                AgentTrace.recordToolCall(trace, toolCall, iteration);
+                const result = await AI()._executeAgentToolCall(toolCall, settings, permLevel);
+                AgentTrace.recordResult(trace, toolCall, result, iteration);
+                if (result && result.status === "error") {
+                    AgentTrace.recordError(
+                        trace,
+                        `${toolCall.tool}: ${result.summary || result.text || result.message || "工具执行失败"}`
+                    );
+                }
+
+                messages.push({ role: "user", content: `[工具结果] ${toolCall.tool}:\n${isolate(AI()._resultToAgentPayload(result))}` });
+            }
+
+            const maxMsg = "🤖 Agent 达到最大执行步数，已停止。如果任务尚未完成，请继续描述你的需求。";
+            AgentTrace.persist(trace, "max_iterations", maxMsg);
+            return maxMsg;
+        } finally {
+            if (externalSignal && typeof externalSignal.removeEventListener === "function") {
+                externalSignal.removeEventListener("abort", onExternalAbort);
+            }
+            if (AgentExecutor._activeAbortController === internalController) {
+                AgentExecutor._activeAbortController = prevController;
+            }
+        }
     },
 
 

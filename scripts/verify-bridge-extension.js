@@ -77,10 +77,14 @@ function createDocumentStub({ hasActiveRoot }) {
         head: { appendChild },
         documentElement: { appendChild },
         createElement(tagName) {
+            const attrs = Object.create(null);
             return {
                 tagName: String(tagName || "").toUpperCase(),
                 name: "",
                 content: "",
+                dataset: {},
+                setAttribute(k, v) { attrs[k] = String(v); },
+                getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
             };
         },
         querySelector(selector) {
@@ -214,9 +218,14 @@ function waitForBridgeResponse(window, requestId, timeoutMs = 100) {
     });
 }
 
-async function dispatchBridgeRequest(harness, type, detail) {
-    const responsePromise = waitForBridgeResponse(harness.window, detail.requestId);
-    harness.window.dispatchEvent(new CustomEventStub(type, { detail }));
+async function dispatchBridgeRequest(harness, type, detail, { omitNonce = false } = {}) {
+    const marker = harness.document.querySelector('meta[name="ld-notion-ext"]');
+    const sessionNonce = marker && typeof marker.getAttribute === "function" ? marker.getAttribute("data-nonce") : "";
+    const payload = (!omitNonce && sessionNonce && !Object.prototype.hasOwnProperty.call(detail, "nonce"))
+        ? { ...detail, nonce: sessionNonce }
+        : detail;
+    const responsePromise = waitForBridgeResponse(harness.window, payload.requestId);
+    harness.window.dispatchEvent(new CustomEventStub(type, { detail: payload }));
     return responsePromise;
 }
 
@@ -333,10 +342,38 @@ async function verifyOrganizeWhitelistAndUntrustedOrigin() {
     assert.strictEqual(bgRejected.success, false, "background 应拒绝不可信来源的书签 RPC");
 }
 
+async function verifyNonceGuardRejectsForgedEvents() {
+    const harness = createHarness({ hasActiveRoot: true });
+    const marker = harness.document.querySelector('meta[name="ld-notion-ext"]');
+    const sessionNonce = marker?.getAttribute("data-nonce");
+    assert.ok(typeof sessionNonce === "string" && /^[0-9a-f]{32}$/.test(sessionNonce), "ready 标记应包含 32 位十六进制随机 data-nonce");
+
+    let responseCount = 0;
+    harness.window.addEventListener("ld-notion-bookmarks-data", () => {
+        responseCount += 1;
+    });
+
+    // 缺失 nonce 与错误 nonce 均必须被静默拒绝，不触发后台书签 RPC
+    harness.window.dispatchEvent(new CustomEventStub("ld-notion-request-bookmarks", {
+        detail: { requestId: "forged-no-nonce" },
+    }));
+    harness.window.dispatchEvent(new CustomEventStub("ld-notion-search-bookmarks", {
+        detail: { requestId: "forged-bad-nonce", query: "test", nonce: "00000000000000000000000000000000" },
+    }));
+    harness.window.dispatchEvent(new CustomEventStub("ld-notion-organize-bookmarks", {
+        detail: { requestId: "forged-org-nonce", operations: [], nonce: "bad" },
+    }));
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.strictEqual(responseCount, 0, "缺失或错误 nonce 的伪造书签事件不得获得响应");
+    assert.strictEqual(harness.chrome.callCounts.sendMessage, 0, "缺失或错误 nonce 不得穿透到 background");
+}
+
 async function main() {
     await verifyNoRootStillServes();
     await verifyActiveRootBookmarkFlow();
     await verifyMissingRequestIdIsIgnored();
+    await verifyNonceGuardRejectsForgedEvents();
     await verifyOrganizeWhitelistAndUntrustedOrigin();
     console.log("✅ Bridge extension runtime smoke passed");
 }

@@ -15,6 +15,7 @@ const { getAISettings } = require("../ai");
 const { StyleManager } = require("./style-manager");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
+const ErrorModel = require("../errors/ErrorModel");
 
 const GenericUI = {
     panel: null,
@@ -34,7 +35,7 @@ const GenericUI = {
                 height: 52px;
                 border-radius: var(--ldb-ui-radius-pill);
                 background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-                color: var(--ldb-ui-white);
+                color: var(--ldb-ui-on-accent);
                 border: 1px solid var(--ldb-ui-focus-ring);
                 cursor: pointer;
                 box-shadow: var(--ldb-ui-shadow-sm);
@@ -103,17 +104,15 @@ const GenericUI = {
 
             .gclip-panel-header {
                 background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-                color: var(--ldb-ui-white);
+                color: var(--ldb-ui-on-accent);
             }
-
             .gclip-panel-header .close-btn {
-                border-color: color-mix(in srgb, var(--ldb-ui-white) 22%, transparent);
-                background: color-mix(in srgb, var(--ldb-ui-white) 14%, transparent);
-                color: var(--ldb-ui-white);
+                border-color: color-mix(in srgb, var(--ldb-ui-on-accent) 22%, transparent);
+                background: color-mix(in srgb, var(--ldb-ui-on-accent) 14%, transparent);
+                color: var(--ldb-ui-on-accent);
             }
-
             .gclip-panel-header .close-btn:hover {
-                background: color-mix(in srgb, var(--ldb-ui-white) 22%, transparent);
+                background: color-mix(in srgb, var(--ldb-ui-on-accent) 22%, transparent);
             }
 
             .gclip-preview {
@@ -367,7 +366,7 @@ const GenericUI = {
                     修改配置
                 </button>
 
-                <div class="gclip-status" id="gclip-status"></div>
+                <div class="gclip-status" id="gclip-status" aria-live="polite"></div>
                 <!-- F-UI-07:权限级别只读指示 -->
                 <div style="font-size:var(--ldb-ui-font-size-xs);color:var(--ldb-ui-muted);margin-top:var(--ldb-ui-spacing-sm);" id="gclip-permission-level"></div>
             </div>
@@ -960,7 +959,7 @@ const GenericUI = {
             }, 3000);
         } catch (error) {
             if (floatBtn) floatBtn.className = "gclip-float-btn error";
-            GenericUI.showStatus(`导出失败: ${error.message}`, "error");
+            GenericUI.showStatus(`导出失败: ${ErrorModel.summarize(error)}`, "error");
             clearTimeout(GenericUI._floatResetTimer);
             GenericUI._floatResetTimer = setTimeout(() => {
                 if (floatBtn) floatBtn.className = "gclip-float-btn";
@@ -1091,10 +1090,7 @@ const GenericUI = {
         return GenericUI.panel;
     },
 
-    // 显示状态
-    // 修复:原实现超时后 el.remove() 删除宿主 #gclip-status,后续 showStatus 在
-    // querySelector 返回 null 后抛 TypeError,导致 Zhihu/Generic 站点状态提示静默失效。
-    // 改为清空内容与类名(与 MainUI/NotionSiteUI 的持久容器语义对齐),保留宿主元素。
+    // 显示状态（清空文本保留宿主元素，与 MainUI/NotionSiteUI 一致）
     showStatus: (message, type = "info") => {
         if (!GenericUI.panel) GenericUI.ensurePanel();
         if (!GenericUI.panel) return;
@@ -1104,16 +1100,10 @@ const GenericUI = {
         el.setAttribute("aria-atomic", "true");
         el.textContent = message;
         el.className = `gclip-status ${type}`;
-
-        // Auto-clear after timeout:仅清空文本,不移除宿主元素
         if (el._statusTimer) clearTimeout(el._statusTimer);
-        const timeout = type === "error" ? 10000 : 3000;
         el._statusTimer = setTimeout(() => {
-            if (el) {
-                el.textContent = "";
-                el.className = "gclip-status";
-            }
-        }, timeout);
+            if (el) { el.textContent = ""; el.className = "gclip-status"; }
+        }, type === "error" ? 10000 : 3000);
     },
 
     // 切换面板显示
@@ -1123,8 +1113,6 @@ const GenericUI = {
         if (!GenericUI.panel) return;
         const isVisible = GenericUI.panel.classList.contains("visible");
         const shouldShow = show !== undefined ? show : !isVisible;
-        // Odyssey Review F1(三方共识 HIGH): 任何新转换先作废挂起的关闭操作,
-        // 防止 220ms 退出窗口内重开被残留 timer/onEnd 隐藏、Esc handler 孤儿化累积。
         if (GenericUI._cancelPendingClose) {
             GenericUI._cancelPendingClose();
             GenericUI._cancelPendingClose = null;
@@ -1134,34 +1122,24 @@ const GenericUI = {
                 GenericUI._targetsLoaded = true;
                 const apiKeyForOpen = NotionOAuth.getAccessToken();
                 GenericUI.loadTargetOptionsFromCache(apiKeyForOpen);
-                if (apiKeyForOpen) {
-                    GenericUI.refreshWorkspaceTargets(apiKeyForOpen, true);
-                }
+                if (apiKeyForOpen) GenericUI.refreshWorkspaceTargets(apiKeyForOpen, true);
             }
             GenericUI.panel.style.display = "block";
             GenericUI.panel.setAttribute("aria-expanded", "true");
-            // 触发 reflow 使 transition 生效
             GenericUI.panel.offsetHeight;
             GenericUI.panel.classList.add("visible");
-            // Esc 关闭面板(去重:重复打开不叠加监听)
             if (!GenericUI._escHandler) {
-                GenericUI._escHandler = (e) => {
-                    if (e.key === 'Escape') {
-                        GenericUI.togglePanel(false);
-                    }
-                };
-                document.addEventListener('keydown', GenericUI._escHandler);
+                GenericUI._escHandler = (e) => { if (e.key === "Escape") GenericUI.togglePanel(false); };
+                document.addEventListener("keydown", GenericUI._escHandler);
             }
         } else {
             GenericUI.panel.classList.remove("visible");
             GenericUI.panel.setAttribute("aria-expanded", "false");
-            // reduced-motion 下 design-system 对 .gclip-panel 设 transition:none !important,
-            // transitionend 永不触发 → 同步隐藏;正常模式等 transitionend 再隐藏,保留退出动效。
             const panel = GenericUI.panel;
             const escRef = GenericUI._escHandler;
             const cleanupClose = () => {
                 panel.style.display = "none";
-                if (escRef) document.removeEventListener('keydown', escRef);
+                if (escRef) document.removeEventListener("keydown", escRef);
                 GenericUI._escHandler = null;
                 GenericUI._cancelPendingClose = null;
             };
@@ -1171,11 +1149,6 @@ const GenericUI = {
             } else {
                 let closed = false;
                 let timer = null;
-                const onEnd = (e) => {
-                    if (!closed && (e.propertyName === "opacity" || e.propertyName === "transform")) {
-                        finish();
-                    }
-                };
                 const finish = () => {
                     if (closed) return;
                     closed = true;
@@ -1183,15 +1156,10 @@ const GenericUI = {
                     clearTimeout(timer);
                     cleanupClose();
                 };
+                const onEnd = (e) => { if (!closed && (e.propertyName === "opacity" || e.propertyName === "transform")) finish(); };
                 panel.addEventListener("transitionend", onEnd);
-                // 兑底:transitionend 未触发时 300ms 后强制隐藏
                 timer = setTimeout(finish, 300);
-                // Odyssey Review F1: 暴露取消闭包,重开/再关闭时作废本次挂起关闭
-                GenericUI._cancelPendingClose = () => {
-                    closed = true;
-                    panel.removeEventListener("transitionend", onEnd);
-                    clearTimeout(timer);
-                };
+                GenericUI._cancelPendingClose = () => { closed = true; panel.removeEventListener("transitionend", onEnd); clearTimeout(timer); };
             }
         }
     },
@@ -1212,15 +1180,44 @@ const GenericUI = {
         }
     },
 
-    // 初始化（IMP-M12：首屏仅注入样式与悬浮球，面板与拉伸手柄延迟至首次交互 ensurePanel 时构建）
+    // 初始化（首屏仅注入样式与悬浮球，面板延迟至首次交互 ensurePanel 构建）
     init: () => {
-        // 非 HTML 文档（如 XML/RSS）无 body，跳过 UI 注入
         if (!document.body) return;
         GenericUI.injectStyles();
         GenericUI.createFloatButton();
     },
-};
 
-;
+    // M6: 完整生命周期清理（移除浮钮/面板、注销 Esc 监听、定时器、OAuth 控件与 PanelResize 注册）
+    destroy: () => {
+        if (typeof GenericUI._cancelPendingClose === "function") {
+            GenericUI._cancelPendingClose();
+            GenericUI._cancelPendingClose = null;
+        }
+        if (GenericUI._escHandler) {
+            document.removeEventListener("keydown", GenericUI._escHandler);
+            GenericUI._escHandler = null;
+        }
+        if (GenericUI._floatResetTimer) {
+            clearTimeout(GenericUI._floatResetTimer);
+            GenericUI._floatResetTimer = null;
+        }
+        const statusEl = GenericUI.panel?.querySelector?.("#gclip-status");
+        if (statusEl?._statusTimer) {
+            clearTimeout(statusEl._statusTimer);
+            statusEl._statusTimer = null;
+        }
+        if (typeof GenericUI._oauthControlsDispose === "function") {
+            GenericUI._oauthControlsDispose();
+            GenericUI._oauthControlsDispose = null;
+        }
+        PanelResize.unregister(CONFIG.STORAGE_KEYS.PANEL_SIZE_GENERIC);
+        GenericUI.panel?.remove?.();
+        GenericUI.panel = null;
+        GenericUI.floatBtn?.remove?.();
+        GenericUI.floatBtn = null;
+        GenericUI._targetsLoaded = false;
+        GenericUI.isExporting = false;
+    },
+};
 
 module.exports = { GenericUI };

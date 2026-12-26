@@ -17,9 +17,9 @@ const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
 const { UI_CSS } = require("./styles");
 const { UIEvents } = require("./events");
-// M3 milestone 拆分: createPanel 的 ~815 LOC innerHTML 模板字面量提取至 panel-template.js,
-// 本文件仅保留 DOM 装配 + 事件/ChatUI/配置接线(转发壳, 行为不变)。
 const { renderPanel } = require("./panel-template");
+const { buildReportHtml, renderOnboardingChecklist } = require("./report-onboarding");
+const { DedupStore } = require("../storage/DedupStore");
 
 const UI = {
     panel: null,
@@ -68,6 +68,7 @@ const UI = {
             bookmarkListContainer: panel.querySelector("#ldb-bookmark-list-container"),
             bookmarkEmptyState: panel.querySelector("#ldb-bookmark-empty-state"),
             bookmarkEmptyLoad: panel.querySelector("#ldb-bookmark-empty-load"),
+            onboardingChecklist: panel.querySelector("#ldb-onboarding-checklist"),
             reportContainer: panel.querySelector("#ldb-report-container"),
             viewSummary: panel.querySelector("#ldb-view-summary"),
             viewSubtitle: panel.querySelector("#ldb-view-subtitle"),
@@ -459,10 +460,9 @@ const UI = {
             Storage.set(CONFIG.STORAGE_KEYS.BOOKMARK_AUTO_IMPORT_INTERVAL, CONFIG.DEFAULTS.bookmarkAutoImportInterval);
         }
 
-        // F-UI-31:两条自动同步链状态持久化回显（上次同步:时间·结果）
         UI.renderSyncChainStatus();
-        // F-UI-35:收藏 Tab 导出目标摘要
         UI.updateExportTargetSummary();
+        UI.renderOnboardingChecklist();
 
         const linuxdoDedupMode = Utils.getLinuxDoImportDedupMode();
         const linuxdoDedupSelect = refs.linuxdoDedupModeSelect
@@ -1107,120 +1107,108 @@ const UI = {
         }
     },
 
-    // 显示导出报告
+    renderOnboardingChecklist: () => {
+        const container = UI.refs?.onboardingChecklist || UI.panel?.querySelector("#ldb-onboarding-checklist");
+        if (!container) return false;
+        const dismissed = Storage.get(CONFIG.STORAGE_KEYS.ONBOARDING_DISMISSED, false) === true;
+        const liveKey = UI.refs?.apiKeyInput?.value?.trim() || "";
+        const hasAuth = !!NotionOAuth.getAccessToken(liveKey);
+        const isOAuth = NotionOAuth.isOAuthConnected();
+        const exportState = TargetState.getExportState();
+        const targetId = exportState.targetType === "page" ? exportState.parentPageId : exportState.databaseId;
+        const hasTarget = !!String(targetId || "").trim();
+        let hasVisibleDatabases = false;
+        try {
+            const ws = JSON.parse(Storage.get(CONFIG.STORAGE_KEYS.WORKSPACE_PAGES, "{}"));
+            hasVisibleDatabases = Array.isArray(ws?.databases) && ws.databases.length > 0;
+        } catch { /* ignore */ }
+        const hasExportedAny = Object.keys(DedupStore.getSeen("linuxdo") || {}).length > 0
+            || Object.keys(DedupStore.getSeen("bookmark") || {}).length > 0
+            || Object.keys(Utils.safeJsonParse(Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, "{}"), {})).length > 0;
+
+        return renderOnboardingChecklist({
+            container,
+            dismissed,
+            hasAuth,
+            isOAuth,
+            hasTarget,
+            hasVisibleDatabases,
+            hasExportedAny,
+            onOpenSettings: () => UI.panel?.querySelector('.ldb-tab[data-tab="settings"]')?.click(),
+            onLoadBookmarks: () => UI.refs?.loadBookmarksBtn?.click(),
+            onDismiss: () => {
+                Storage.set(CONFIG.STORAGE_KEYS.ONBOARDING_DISMISSED, true);
+                container.style.display = "none";
+                container.innerHTML = "";
+            },
+        });
+    },
+
+    retryFailedExport: (failedItems = []) => {
+        if (!Array.isArray(failedItems) || failedItems.length === 0) return 0;
+        const failedIds = new Set(failedItems.map((i) => String(i?.id || "")).filter(Boolean));
+        const failedUrls = new Set(failedItems.map((i) => String(i?.url || "")).filter(Boolean));
+        const failedTitles = new Set(failedItems.map((i) => String(i?.title || "")).filter(Boolean));
+
+        const matchedKeys = [];
+        for (const bm of UI.bookmarks || []) {
+            const key = UI.getBookmarkKey(bm);
+            if (
+                (bm.id && failedIds.has(String(bm.id)))
+                || (bm.url && failedUrls.has(String(bm.url)))
+                || (bm.title && failedTitles.has(String(bm.title)))
+            ) {
+                matchedKeys.push(key);
+            }
+        }
+        if (matchedKeys.length === 0) {
+            UI.showStatus("未在当前列表中找到对应失败项，请重新加载收藏后再试", "warning");
+            return 0;
+        }
+        UI.selectedBookmarks = new Set(matchedKeys);
+        const listEl = UI.refs?.bookmarkList;
+        if (listEl) {
+            listEl.querySelectorAll('input[type="checkbox"][data-id]').forEach((cb) => {
+                cb.checked = UI.selectedBookmarks.has(cb.dataset.id);
+            });
+        }
+        UI.updateSelectCount();
+        const exportBtn = UI.refs?.exportBtn;
+        if (exportBtn) {
+            exportBtn.disabled = false;
+            exportBtn.click();
+        }
+        return matchedKeys.length;
+    },
+
+    // 显示导出报告（M4: 按 ErrorModel 分组建议 + 键盘复制 + 一键重试失败项）
     showReport: (results) => {
-        // P3 共识(dsf+glm): destroy 置 UI.refs=null 后晚到导出回调会裸解引用崩溃
         const container = UI.refs?.reportContainer;
         if (!container) return;
-        const { success, failed, skipped } = results;
-
-        let html = '<div class="ldb-report">';
-        html += '<div class="ldb-report-title">📊 导出报告</div>';
-
-        // v3.14.17 (P0-2): 认证中止时提供『重新授权』直达按钮(OAuth 已配置时)——
-        // 用户无需翻设置页,一次性走完重新授权流程
-        const authAborted = results.authAborted
-            || (results.aborted === true ? { reason: "认证失败" } : null);
-        let reauthorizeBtnHtml = "";
-        if (authAborted && NotionOAuth.getConfig().clientId) {
-            reauthorizeBtnHtml = `<button type="button" class="ldb-btn ldb-btn-primary ldb-reauthorize-btn" style="margin-top:8px;">🔄 重新授权</button>`;
-        }
-        if (authAborted) {
-            // v3.14.12 (三模型共识): 按 authCode 分支文案——manual 模式无「续签」概念,
-            // 空 token/格式非法/官方拒绝分别提示,避免误导
-            const authCode = String(authAborted.authCode || "").toLowerCase();
-            let authTitle = "⛔ 已中止导出：Notion 认证失败（API token 无效且无法自动续签）";
-            let authHint = "请检查 Notion API Key 或重新 OAuth 一键授权后，再次点击导出即可续传剩余项。";
-            if (authCode === "empty_token") {
-                authTitle = "⛔ 已中止导出：未读取到已保存的 Notion API Key";
-                authHint = "请到设置页重新粘贴保存 API Key（secret_/ntn_ 开头），或重新 OAuth 一键授权。";
-            } else if (authCode === "format_suspect") {
-                authTitle = "⛔ 已中止导出：Notion API Key 格式异常";
-                authHint = "Key 应以 secret_ 或 ntn_ 开头；疑似复制不完整或误贴其他凭证，请从 Notion 集成页面用 Copy 按钮重新复制。";
-            } else if (authCode === "invalid_bearer_token" || authCode === "unauthorized") {
-                authTitle = "⛔ 已中止导出：Notion 拒绝了该 API Key";
-                authHint = "Key 可能已失效（集成被删除/轮换）或复制不完整。请到 Notion Integrations 重新复制（勿含空格/换行），或重新 OAuth 一键授权。";
+        const failed = Array.isArray(results?.failed) ? results.failed : [];
+        container.innerHTML = buildReportHtml(results, {
+            hasOAuthClientId: Boolean(NotionOAuth.getConfig().clientId),
+        });
+        const copyErrorEl = async (el) => {
+            try {
+                await UI.copyTextToClipboard(el.dataset.err || "");
+                UI.showStatus("错误信息已复制", "success");
+            } catch (error) {
+                UI.showStatus(`复制失败: ${error.message || error}`, "error");
             }
-            html += `<div class="ldb-report-item failed" style="padding:8px 12px;margin-bottom:6px;border-radius:6px;background:var(--ldb-ui-danger-alpha-12);">
-                <div>${authTitle}</div>
-                <div style="margin-top:4px;font-size:12px;opacity:.85;">${Utils.escapeHtml(Utils.truncateText(String(authAborted.reason || ""), 160))}</div>
-                <div style="margin-top:4px;font-size:12px;opacity:.85;">${authHint}</div>
-                ${reauthorizeBtnHtml}
-            </div>`;
-        }
-
-        if (success.length > 0) {
-            html += '<div class="ldb-report-section">';
-            html += `<div class="ldb-report-section-title">✅ 成功 (${success.length})</div>`;
-            success.slice(0, 10).forEach(item => {
-                // 全盘审计修复: escapeHtml 不拦 javascript:/data: scheme——非 http(s) 链接降级为纯文本
-                const safeUrl = /^https?:\/\//i.test(String(item.url || "")) ? item.url : "";
-                html += `<div class="ldb-report-item success">
-                    ${safeUrl
-                        ? `<a href="${Utils.escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${Utils.escapeHtml(Utils.truncateText(item.title, 40))}</a>`
-                        : `<span>${Utils.escapeHtml(Utils.truncateText(item.title, 40))}</span>`}
-                </div>`;
-            });
-            if (success.length > 10) {
-                html += `<div class="ldb-report-item success"><span>...</span> 还有 ${success.length - 10} 个</div>`;
-            }
-            html += '</div>';
-        }
-
-        if (failed.length > 0) {
-            html += '<div class="ldb-report-section">';
-            html += `<div class="ldb-report-section-title">❌ 失败 (${failed.length})</div>`;
-            // v3.14.17 (P0-1): 失败区顶部附可行动建议(分类函数产出的 action 字段)——
-            // 用户无需点开每条错误即可获得下一步指引; 认证中止时横幅已有专属引导, 不重复
-            if (!authAborted) {
-                // H1: ux 是 failed 项上的独立字段(error 才是 message 字符串),
-                // 此前读 failed[0].error.ux 恒 undefined → 「💡 建议」块永不渲染
-                const firstUx = failed[0]?.ux;
-                if (firstUx && firstUx.action) {
-                    html += `<div class="ldb-report-item" style="color: var(--ldb-ui-accent);padding:6px 12px;margin-bottom:8px;border-radius:6px;background:var(--ldb-ui-accent-alpha-12);">💡 建议：${Utils.escapeHtml(Utils.truncateText(firstUx.action, 220))}</div>`;
-                }
-            }
-            failed.slice(0, 20).forEach(item => {
-                // P2:失败项 title 悬停显示完整标题,错误详情可点击复制
-                const fullTitle = item.title || "";
-                const fullError = item.error || "";
-                html += `<div class="ldb-report-item failed" title="${Utils.escapeHtml(fullTitle)}">
-                    <span>✗</span>
-                    <span>${Utils.escapeHtml(Utils.truncateText(fullTitle, 35))}</span>
-                </div>`;
-                html += `<div class="ldb-report-error" data-err="${Utils.escapeHtml(fullError)}" title="点击复制完整错误" style="cursor:pointer;">${Utils.escapeHtml(Utils.truncateText(fullError, 120))}</div>`;
-            });
-            if (failed.length > 20) {
-                html += `<div class="ldb-report-item failed"><span>...</span> 还有 ${failed.length - 20} 个失败项</div>`;
-            }
-            html += '</div>';
-        }
-
-        if (skipped && skipped.length > 0) {
-            html += '<div class="ldb-report-section">';
-            html += `<div class="ldb-report-section-title">⏭️ 已跳过 (${skipped.length})</div>`;
-            html += `<div class="ldb-report-item" style="color: var(--ldb-ui-muted);">
-                <span>${authAborted ? "认证中止后未尝试" : "由于取消操作"}，${skipped.length} 个收藏未导出</span>
-            </div>`;
-            html += '</div>';
-        }
-
-        html += '</div>';
-        container.innerHTML = html;
-        // 失败项错误复制: data-err 属性 + addEventListener(替代内联 onclick JSON 拼接——
-        // 首字符引号截断属性致按钮恒失效且可属性注入, 全盘审计修复)
+        };
         container.querySelectorAll(".ldb-report-error").forEach((el) => {
-            el.addEventListener("click", async () => {
-                // P3 共识(dsf+qwen): 原实现未 await/未捕获, 剪贴板失败完全静默
-                try {
-                    await UI.copyTextToClipboard(el.dataset.err || "");
-                    UI.showStatus("错误信息已复制", "success");
-                } catch (error) {
-                    UI.showStatus(`复制失败: ${error.message || error}`, "error");
+            el.addEventListener("click", () => copyErrorEl(el));
+            el.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    copyErrorEl(el);
                 }
             });
         });
-        // v3.14.17 (P0-2): 重新授权按钮直达 OAuth 流,避免用户翻设置页
+        container.querySelectorAll(".ldb-retry-failed-btn").forEach((el) => {
+            el.addEventListener("click", () => UI.retryFailedExport(failed));
+        });
         container.querySelectorAll(".ldb-reauthorize-btn").forEach((el) => {
             el.addEventListener("click", () => {
                 try {
@@ -1231,6 +1219,7 @@ const UI = {
                 }
             });
         });
+        UI.renderOnboardingChecklist();
     },
 
     // 更新操作日志面板

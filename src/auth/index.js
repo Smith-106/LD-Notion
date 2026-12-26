@@ -317,7 +317,7 @@ const NotionOAuth = {
         if (NotionOAuth.isOAuthConnected()) {
             return {
                 connected: true,
-                color: "#34d399",
+                color: "var(--ldb-ui-success)",
                 text: workspaceName
                     ? `已通过 OAuth 授权: ${workspaceName}。可留空 API Key 输入框，必要时仍可手动覆盖。注：授权只解决身份认证，集成默认看不到任何库——目标库仍需在库页面 ••• → 连接 勾选本集成。`
                     : "已通过 OAuth 授权，Access Token 将自动续签；必要时仍可切回手动 Token。",
@@ -329,7 +329,7 @@ const NotionOAuth = {
             if (hasStoredManualToken && NotionOAuth.getAuthMode() === "manual") {
                 return {
                     connected: false,
-                    color: "#fbbf24",
+                    color: "var(--ldb-ui-warning)",
                     text: "当前使用手动 API Key，OAuth 配置已保存，可随时切换到一键授权。",
                     apiKeyPlaceholder: "手动 Token（可选）",
                 };
@@ -337,7 +337,7 @@ const NotionOAuth = {
 
             return {
                 connected: false,
-                color: "#94a3b8",
+                color: "var(--ldb-ui-muted)",
                 text: "OAuth 配置已保存，点击“一键授权”完成连接；断开只会清除本地凭据。",
                 apiKeyPlaceholder: "手动 Token（可选）",
             };
@@ -345,7 +345,7 @@ const NotionOAuth = {
 
         return {
             connected: false,
-            color: "#94a3b8",
+            color: "var(--ldb-ui-muted)",
             text: "未配置 OAuth，仍可继续手动填写 API Key",
             apiKeyPlaceholder: "手动 Token（可选）",
         };
@@ -465,29 +465,29 @@ const NotionOAuth = {
 
     syncApiKeyInputs: () => {
         const status = NotionOAuth.getStatus();
-        document.querySelectorAll("#ldb-api-key, #ldb-notion-api-key").forEach((input) => {
-            if (!input) return;
-            if (NotionOAuth.isOAuthConnected()) {
-                // P4 收敛(c06): 与 gclip 分支/syncSensitiveInput 对齐——用户正在输入时不得清空
-                if (document.activeElement !== input) {
-                    input.value = "";
+        // M6 (ARCH-08 归零): 限定在 [data-ldb-root] 面板容器内查询输入框，彻底消除文档级面板 ID 查询
+        const qsa = typeof document !== "undefined" ? document.querySelectorAll : null;
+        const roots = typeof qsa === "function" ? Array.from(qsa.call(document, "[data-ldb-root]")) : [];
+        for (const root of roots) {
+            if (!root || typeof root.querySelectorAll !== "function") continue;
+            root.querySelectorAll("#ldb-api-key, #ldb-notion-api-key").forEach((input) => {
+                if (!input) return;
+                if (NotionOAuth.isOAuthConnected()) {
+                    // P4 收敛(c06): 清空输入框前校验焦点，避免打断用户输入
+                    if (document.activeElement !== input) {
+                        input.value = "";
+                    }
+                    input.placeholder = status.apiKeyPlaceholder;
+                } else {
+                    CredentialVault.syncSensitiveInput(input, CONFIG.STORAGE_KEYS.NOTION_API_KEY, "secret_xxx...");
                 }
-                input.placeholder = status.apiKeyPlaceholder;
-            } else {
-                CredentialVault.syncSensitiveInput(input, CONFIG.STORAGE_KEYS.NOTION_API_KEY, "secret_xxx...");
-            }
-        });
-
-        const genericInput = document.querySelector("#gclip-api-key-input");
-        if (genericInput) {
-            // P4 收敛(c06): 与 syncSensitiveInput 对齐 —— 用户正在输入时不得清空
-            if (document.activeElement !== genericInput) {
-                genericInput.value = "";
-            }
-            if (NotionOAuth.isOAuthConnected()) {
-                genericInput.placeholder = "已通过 OAuth 授权（如需覆盖，可手动输入）";
-            } else {
-                genericInput.placeholder = CredentialVault.getFieldPlaceholder(CONFIG.STORAGE_KEYS.NOTION_API_KEY, "secret_...");
+            });
+            const genericInput = typeof root.querySelector === "function" ? root.querySelector("#gclip-api-key-input") : null;
+            if (genericInput) {
+                if (document.activeElement !== genericInput) genericInput.value = "";
+                genericInput.placeholder = NotionOAuth.isOAuthConnected()
+                    ? "已通过 OAuth 授权（如需覆盖，可手动输入）"
+                    : CredentialVault.getFieldPlaceholder(CONFIG.STORAGE_KEYS.NOTION_API_KEY, "secret_...");
             }
         }
     },
@@ -686,7 +686,7 @@ const NotionOAuth = {
                 if (remainingMs > 0) {
                     const remainingMin = Math.max(1, Math.ceil(remainingMs / 60000));
                     fields.statusEl.textContent = `⏳ 已打开授权页，等待 Notion 回调（剩余约 ${remainingMin} 分钟）`;
-                    fields.statusEl.style.color = "#f59e0b";
+                    fields.statusEl.style.color = "var(--ldb-ui-warning)";
                 } else {
                     NotionOAuth.clearPendingState();
                 }

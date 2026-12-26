@@ -154,22 +154,25 @@ const ChatUI = {
         container.scrollTop = container.scrollHeight;
     },
 
-    // 发送消息（F-10: 支持显式直传静态指令 explicitMessage，绕开 DOM 输入框遮蔽）
+    // 发送消息（F-10: 支持显式直传静态指令 explicitMessage；M4: 接入 Stop 按钮直连 M3 AbortSignal）
     sendMessage: async (explicitMessage) => {
         const input = ChatUI._q("#ldb-chat-input");
         const sendBtn = ChatUI._q("#ldb-chat-send");
+        const stopBtn = ChatUI._q("#ldb-chat-stop");
         const hasExplicit = typeof explicitMessage === "string" && explicitMessage.trim().length > 0;
         if (!hasExplicit && !input) return;
 
         const message = hasExplicit ? explicitMessage.trim() : input.value.trim();
         if (!message || ChatState().isProcessing) return;
 
-        // 禁用输入区域
+        // 禁用输入区域并展示停止按钮
         if (input) input.disabled = true;
         if (sendBtn) sendBtn.disabled = true;
+        if (stopBtn) {
+            stopBtn.style.display = "inline-flex";
+            stopBtn.disabled = false;
+        }
 
-        // P4 收敛(c03): 状态变更(存储写入/渲染)纳入 try —— 此前抛错会跳过 finally,
-        // 输入框与发送按钮永久禁用、isProcessing 永久 true
         try {
             if (!hasExplicit && input) {
                 input.value = "";
@@ -184,20 +187,21 @@ const ChatUI = {
             ChatState().addMessage("assistant", "思考中...", "processing");
 
             const response = await AIAssistant().handleMessage(message);
-            // P3(qwen, 主 agent 复核): handleMessage 可返回 {status:"error"} 结构化结果而非抛错,
-            // 原实现一律标 complete, UI 状态机与执行结果相反。
             ChatState().updateLastMessage(response, AIAssistant()._isErrorResult(response) ? "error" : "complete");
         } catch (error) {
             console.error("[LD-Notion] AI 处理失败:", error);
-            // P4 收敛(c03): addMessage 自身抛错时可能无占位消息, 兜底避免异常逃逸
+            const ErrorModel = require("../errors/ErrorModel");
             try {
-                ChatState().updateLastMessage(`❌ 处理失败: ${error.message}`, "error");
+                ChatState().updateLastMessage(`❌ 处理失败: ${ErrorModel.summarize(error)}`, "error");
             } catch (updateError) {
                 console.error("[LD-Notion] 更新失败消息也出错:", updateError);
             }
         } finally {
             ChatState().isProcessing = false;
-            // 恢复输入区域
+            if (stopBtn) {
+                stopBtn.style.display = "none";
+                stopBtn.disabled = false;
+            }
             if (input) input.disabled = false;
             if (sendBtn) sendBtn.disabled = false;
             if (input) input.focus();
@@ -212,6 +216,18 @@ const ChatUI = {
             sendBtn.onclick = (e) => {
                 if (e && e.isTrusted === false) return;
                 return ChatUI.sendMessage();
+            };
+        }
+
+        // M4: Stop 按钮直连 M3 AgentExecutor.abortActiveRun() (AbortSignal)
+        const stopBtn = ChatUI._q("#ldb-chat-stop");
+        if (stopBtn) {
+            stopBtn.onclick = (e) => {
+                if (e && e.isTrusted === false) return;
+                stopBtn.disabled = true;
+                if (typeof AIAssistant().abortActiveRun === "function") {
+                    AIAssistant().abortActiveRun();
+                }
             };
         }
 

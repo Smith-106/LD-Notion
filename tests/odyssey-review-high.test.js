@@ -15,6 +15,7 @@ const { AIAssistant } = require("../src/ai");
 const batchHandlers = require("../src/ai/handlers/batch");
 const { UICommandService } = require("../src/coordination");
 const { AutoImporter } = require("../src/import");
+const { buildBackgroundScript } = require("../scripts/extension/extension-surfaces");
 
 describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
     beforeEach(() => {
@@ -258,8 +259,7 @@ describe("Odyssey Review High Tier Regressions (REV-H01..REV-H15)", () => {
     });
 
     it("REV-H03 & REV-H10: Extension background proxy blocks file://localhost, malformed URL, public->local redirect, and preserves binary bodies/responses", async () => {
-        const bgPath = path.join(ROOT, "chrome-extension-full/background.js");
-        const bgCode = fs.readFileSync(bgPath, "utf8");
+        const bgCode = buildBackgroundScript();
         let onMessageHandler = null;
         const fetchCalls = [];
         const fetchImpl = vi.fn(async (url, opts) => {

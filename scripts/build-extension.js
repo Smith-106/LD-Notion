@@ -39,8 +39,10 @@ const MANIFEST_SHARED_DEFAULTS = Object.freeze({
         "storage",
         "bookmarks",
         "notifications",
-        "activeTab"
+        "activeTab",
+        "scripting"
     ]),
+    // M2: 收窄自动注入边界，仅核心支持站点在 document_start 注入；通用网页通过 activeTab + scripting 按需注入
     contentScriptMatches: Object.freeze([
         "https://linux.do/*",
         "https://*.linux.do/*",
@@ -49,9 +51,7 @@ const MANIFEST_SHARED_DEFAULTS = Object.freeze({
         "https://*.notion.so/*",
         "https://smith-106.github.io/LD-Notion/*",
         "https://www.zhihu.com/*",
-        "https://zhuanlan.zhihu.com/*",
-        "http://*/*",
-        "https://*/*"
+        "https://zhuanlan.zhihu.com/*"
     ]),
     contentScriptExcludeMatches: Object.freeze([
         "https://www.google.com/*",
@@ -87,6 +87,8 @@ const BASE_HOST_PERMISSIONS = Object.freeze([
     "https://api.github.com/*",
     "https://zhihu.com/*",
     "https://*.zhihu.com/*",
+    // M2: 补齐知乎图片 CDN 主机权限，修复扩展态知乎图片抓取被拒
+    "https://*.zhimg.com/*",
     // v3.17: GitHub 收藏源已移除,github.com host 权限删除(Device Flow 下线);
     // api.github.com 保留, 仅供 UpdateChecker 自身更新检查。
     // Obsidian Local REST API(全盘审计修复): background 白名单允许 localhost/127.0.0.1
@@ -95,6 +97,10 @@ const BASE_HOST_PERMISSIONS = Object.freeze([
     "https://127.0.0.1/*",
     "http://localhost/*",
     "https://localhost/*",
+]);
+
+const OPTIONAL_HOST_PERMISSIONS = Object.freeze([
+    "https://*/*",
 ]);
 
 const MANIFEST_PROFILE_PRESETS = Object.freeze({
@@ -139,6 +145,7 @@ function buildManifest({ version, profile } = {}) {
         description: MANIFEST_SHARED_DEFAULTS.description,
         permissions: [...MANIFEST_SHARED_DEFAULTS.permissions],
         host_permissions: [...config.hostPermissions],
+        optional_host_permissions: [...OPTIONAL_HOST_PERMISSIONS],
         content_security_policy: {
             extension_pages: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         },

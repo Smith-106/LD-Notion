@@ -166,7 +166,8 @@ module.exports = {
                 targetName = page.name;
             }
 
-            const blocks = AI()._textToBlocks(String(content));
+            const safeContent = AISchema.sanitizeAIMarkdown(String(content));
+            const blocks = AI()._textToBlocks(safeContent);
             if (blocks.length === 0) return "错误: 未能从 content 生成有效块。";
 
             const options = {};
@@ -390,7 +391,7 @@ module.exports = {
                 properties.title = { title: [{ text: { content: title } }] };
             }
 
-            const children = content ? AI()._textToBlocks(String(content)) : [];
+            const children = content ? AI()._textToBlocks(AISchema.sanitizeAIMarkdown(String(content))) : [];
             const icon = AI()._buildPageIconPayload(args);
             const cover = AI()._buildPageCoverPayload(args);
 
@@ -458,7 +459,7 @@ module.exports = {
                         properties.title = { title: [{ text: { content: title } }] };
                     }
 
-                    const children = item.content ? AI()._textToBlocks(String(item.content)) : [];
+                    const children = item.content ? AI()._textToBlocks(AISchema.sanitizeAIMarkdown(String(item.content))) : [];
                     const icon = AI()._buildPageIconPayload(item);
                     const cover = AI()._buildPageCoverPayload(item);
 

@@ -178,16 +178,16 @@ const OperationGuard = {
             const denialReason = requiredLevelForOp === undefined
                 ? `未定义权限级别: ${operation}`
                 : `权限不足：需要"${requiredName}"及以上权限才能执行此操作。可在主面板「权限控制」中调整权限级别。`;
-            // v3.14.6 (XN-06): 统一构造器(phase=execute, status=denied)
             OperationGuard.auditDenied(operation, context, { phase: "execute", reason: denialReason });
-            return new Error(denialReason);
+            const err = new Error(denialReason);
+            err.isPermissionDenied = true;
+            return err;
         };
         if (!OperationGuard.canExecute(operation)) {
             throw buildDenial();
         }
-
-        // 危险操作需要确认; v3.14.6 (S-04): context.requireConfirm 使 AI 常规写也走确认(AI 写零确认缺口)
-        if ((OperationGuard.isDangerous(operation) && OperationGuard.requiresConfirm()) || context.requireConfirm === true) {
+        const skipSystemConfirm = actor === "system" && context.nonInteractive === true && context.requireConfirm !== true;
+        if (!skipSystemConfirm && ((OperationGuard.isDangerous(operation) && OperationGuard.requiresConfirm()) || context.requireConfirm === true)) {
             const isPermanent = false; // deleteBlock 已从危险操作登记移除(F-UI-20)
             const dangerous = OperationGuard.isDangerous(operation);
             const confirmed = await ConfirmationDialog.show({
@@ -274,8 +274,7 @@ const OperationGuard = {
                 console.warn("[LD-Notion] 操作审计写入失败(写操作已成功):", auditError);
             }
 
-            // 危险操作提供撤销选项
-            if (OperationGuard.isDangerous(operation)) {
+            if (!skipSystemConfirm && OperationGuard.isDangerous(operation)) {
                 if (operation === "deletePage") {
                     // deletePage 使用软删除（归档），可以恢复
                     // 撤销执行时经 Guard 复查(安全审计 hy3 LOW): 删除与撤销之间
@@ -319,6 +318,7 @@ const OperationGuard = {
                     redaction: OperationLog.collectRedactionHints(context),
                     ...logEntry,
                 });
+                if (error && typeof error === "object") error._auditedByGuard = true;
             } catch (logError) {
                 console.warn("[LD-Notion] 失败路径审计写入失败:", logError);
             }
@@ -779,7 +779,7 @@ const ConfirmationDialog = {
                         ${rawItemName ? `<p class="ldb-confirm-item">目标: <strong class="ldb-confirm-item-name"></strong></p>` : ""}
                         ${requireNameInput ? `
                             <div class="ldb-confirm-input-group">
-                                <label>请输入名称确认:</label>
+                                <label for="ldb-confirm-name-input">请输入名称确认:</label>
                                 <input type="text" class="ldb-confirm-input" id="ldb-confirm-name-input">
                                 <div class="ldb-confirm-hint">请输入「<span class="ldb-confirm-hint-name"></span>」以确认操作</div>
                             </div>
@@ -805,14 +805,13 @@ const ConfirmationDialog = {
             const nameInputEl = dialog.querySelector("#ldb-confirm-name-input");
             if (nameInputEl) nameInputEl.placeholder = rawItemName;
 
+            const focusCtrl = createDialogFocusController(dialog, document);
             document.body.appendChild(dialog);
-            // P4 收敛(c12): 确认框挂在 body 下, 不在任何 [data-ldb-theme] 根内 —— 显式暗色时
-            // 属性选择器不命中而媒体回退(.ldb-confirm-dialog:not([data-ldb-theme]))仍生效,
-            // 导致主题与确认框不一致。从已盖章的根读取生效主题并盖到对话框自身。
-            const themedRoot = document.querySelector("[data-ldb-theme]");
+            const themedRoot = _getThemedRoot();
             const dialogPanel = dialog.querySelector(".ldb-confirm-dialog");
             if (themedRoot && dialogPanel) {
                 dialogPanel.setAttribute("data-ldb-theme", themedRoot.getAttribute("data-ldb-theme"));
+                if (typeof dialog.setAttribute === "function") dialog.setAttribute("data-ldb-theme", themedRoot.getAttribute("data-ldb-theme"));
             }
             ConfirmationDialog.dialogElement = dialog;
             ConfirmationDialog._activeResolve = resolve;
@@ -820,22 +819,20 @@ const ConfirmationDialog = {
             const okBtn = dialog.querySelector("#ldb-confirm-ok");
             const cancelBtn = dialog.querySelector("#ldb-confirm-cancel");
             const countdownEl = dialog.querySelector("#ldb-confirm-countdown");
-            const nameInput = dialog.querySelector("#ldb-confirm-name-input");
+            const nameInput = nameInputEl;
 
-            // countdown:0 must enable immediately — setInterval only ticks after 1s,
-            // so a zero countdown previously left OK disabled for ~1s (PR #20 residual).
             let remaining = Math.max(0, Math.floor(Number(countdown)) || 0);
             let canConfirm = !requireNameInput;
             let settled = false;
             let timer = null;
 
-            // v3.14.7 (REV-02 UI-06): 统一关闭路径——cancel/ok/esc/close 共用 cleanup
             const cleanup = (result) => {
                 if (settled) return;
                 settled = true;
                 if (timer) clearInterval(timer);
-                document.removeEventListener("keydown", escHandler);
+                document.removeEventListener("keydown", keydownHandler);
                 dialog.remove();
+                focusCtrl.restoreFocus();
                 if (ConfirmationDialog.dialogElement === dialog) {
                     ConfirmationDialog.dialogElement = null;
                 }
@@ -926,14 +923,11 @@ const ConfirmationDialog = {
                 }
             };
 
-            // ESC 关闭
-            const escHandler = (e) => {
-                if (e.key === "Escape") {
-                    cleanup(false);
-                }
+            // ESC 关闭 + Tab 焦点陷阱（WCAG 2.2 AA 模态对话规范）
+            const keydownHandler = (e) => {
+                focusCtrl.handleKeydown(e, () => cleanup(false));
             };
-            document.addEventListener("keydown", escHandler);
-            // v3.14.7 (REV-16 UI-18): 焦点移入对话框(此前焦点留在背景按钮)
+            document.addEventListener("keydown", keydownHandler);
             if (!nameInput) cancelBtn.focus();
     },
 
@@ -962,10 +956,10 @@ const UndoManager = {
     pendingUndo: null,
     toastElement: null,
     timeoutId: null,
+    _toastController: null,
 
     // 注册可撤销的操作
     register: (undoAction) => {
-        // 清除之前的撤销
         UndoManager.clear();
 
         UndoManager.pendingUndo = {
@@ -973,96 +967,68 @@ const UndoManager = {
             registeredAt: Date.now(),
         };
 
-        // 显示撤销提示
-        UndoManager.showToast(undoAction.description);
-
-        // 设置超时
-        UndoManager.timeoutId = setTimeout(() => {
+        // 显示撤销提示并由 pauseController 统一托管倒计时（悬停/聚焦自动暂停）
+        UndoManager.showToast(undoAction.description, () => {
             UndoManager.clear();
-        }, CONFIG.API.UNDO_TIMEOUT);
+        });
+    },
+
+    _recordUndoAudit: (description, status, errorMsg) => {
+        const entry = {
+            audit_event: OperationLog.inferAuditEvent("undo", status),
+            actor: "user",
+            source: "undo-manager",
+            operation: { name: "undo", risk: "standard", trigger: "user_requested_undo" },
+            payload: { description: Utils.truncateText(description, 120) },
+            result: errorMsg ? { status, reason: errorMsg } : { status },
+            redaction: [],
+            operationName: "undo",
+            context: { description },
+            startTime: Date.now(),
+            endTime: Date.now(),
+            status,
+        };
+        if (errorMsg) entry.error = errorMsg;
+        OperationLog.add(entry);
     },
 
     // 执行撤销
     execute: async () => {
         const pending = UndoManager.pendingUndo;
         if (!pending) return false;
-        // dsf P1 共识: 先摘除再 await —— 撤销请求网络耗时期间重复点击不得重入执行同一撤销
         UndoManager.pendingUndo = null;
+        if (UndoManager._toastController) {
+            UndoManager._toastController.cancel();
+            UndoManager._toastController = null;
+        }
         if (UndoManager.timeoutId) {
             clearTimeout(UndoManager.timeoutId);
             UndoManager.timeoutId = null;
         }
 
+        const description = pending?.description || "";
         try {
-            const description = pending?.description || "";
             await pending.undoAction();
-            // P4 收敛: await 期间可能已注册新撤销 —— hideToast/clear 仅在无新入口时执行
             if (UndoManager.pendingUndo === null) {
                 UndoManager.hideToast();
                 UndoManager.clear();
             }
-
-            // 记录撤销操作
-            OperationLog.add({
-                audit_event: OperationLog.inferAuditEvent("undo", "success"),
-                actor: "user",
-                source: "undo-manager",
-                operation: {
-                    name: "undo",
-                    risk: "standard",
-                    trigger: "user_requested_undo",
-                },
-                payload: {
-                    description: Utils.truncateText(description, 120),
-                },
-                result: {
-                    status: "success",
-                },
-                redaction: [],
-                operationName: "undo",
-                context: { description },
-                startTime: Date.now(),
-                endTime: Date.now(),
-                status: "success",
-            });
-
+            UndoManager._recordUndoAudit(description, "success");
             return true;
         } catch (error) {
             console.error("[LD-Notion] 撤销失败:", error);
-            // glm P1 共识: 入口已清 timeoutId, 失败路径不隐藏则 toast 永久滞留 DOM
-            // P4 收敛: 但 await 期间新注册的撤销入口不得被隐藏
             if (UndoManager.pendingUndo === null) UndoManager.hideToast();
-            const description = pending?.description || "";
-            OperationLog.add({
-                audit_event: OperationLog.inferAuditEvent("undo", "failed"),
-                actor: "user",
-                source: "undo-manager",
-                operation: {
-                    name: "undo",
-                    risk: "standard",
-                    trigger: "user_requested_undo",
-                },
-                payload: {
-                    description: Utils.truncateText(description, 120),
-                },
-                result: {
-                    status: "failed",
-                    reason: error.message,
-                },
-                redaction: [],
-                operationName: "undo",
-                context: { description },
-                startTime: Date.now(),
-                endTime: Date.now(),
-                status: "failed",
-                error: error.message,
-            });
+            UndoManager._recordUndoAudit(description, "failed", error.message);
             return false;
         }
     },
 
     // 清除待撤销操作
     clear: () => {
+        if (UndoManager._toastController) {
+            UndoManager._toastController.cancel();
+            UndoManager._toastController = null;
+        }
         if (UndoManager.timeoutId) {
             clearTimeout(UndoManager.timeoutId);
             UndoManager.timeoutId = null;
@@ -1071,12 +1037,19 @@ const UndoManager = {
         UndoManager.hideToast();
     },
 
-    // 显示撤销提示 toast
-    showToast: (message) => {
+    // 显示撤销提示 toast（M4: 补齐 role/aria-live/主题同步/悬停暂停）
+    showToast: (message, onTimeout = null) => {
         UndoManager.hideToast();
 
         const toast = document.createElement("div");
         toast.className = "ldb-undo-toast";
+        if (typeof toast.setAttribute === "function") {
+            toast.setAttribute("role", "status");
+            toast.setAttribute("aria-live", "polite");
+            toast.setAttribute("aria-atomic", "true");
+            const themedRoot = _getThemedRoot();
+            if (themedRoot) toast.setAttribute("data-ldb-theme", themedRoot.getAttribute("data-ldb-theme"));
+        }
         const escapedMsg = Utils.escapeHtml(message);
         toast.innerHTML = `
             <span class="ldb-undo-message">${escapedMsg}</span>
@@ -1088,11 +1061,20 @@ const UndoManager = {
 
         document.body.appendChild(toast);
         UndoManager.toastElement = toast;
+        if (UndoManager._toastController) {
+            UndoManager._toastController.cancel();
+        }
+        UndoManager._toastController = attachToastPauseController(toast, {
+            durationMs: CONFIG.API.UNDO_TIMEOUT,
+            onTimeout,
+        });
+        UndoManager.timeoutId = UndoManager._toastController.getTimerId();
 
         // 绑定撤销按钮（通过事件总线通知 UI，消除 security→ui 循环依赖）
-        toast.querySelector("#ldb-undo-action").onclick = async (e) => {
+        const undoActionBtn = toast.querySelector("#ldb-undo-action");
+        undoActionBtn.onclick = async (e) => {
             if (e && e.isTrusted === false) return;
-            const btn = e?.currentTarget || toast.querySelector("#ldb-undo-action");
+            const btn = e?.currentTarget || undoActionBtn;
             // P4 收敛(c10 2/3 共识 dsf+glm): execute 先摘 pendingUndo 再 await ——
             // 在途重入会因 pendingUndo=null 返回 false 并误报「撤销失败」
             if (btn && btn.disabled) return;
@@ -1139,12 +1121,17 @@ const UndoManager = {
     // 获取剩余撤销时间
     getRemainingTime: () => {
         if (!UndoManager.pendingUndo) return 0;
+        if (UndoManager._toastController) {
+            return UndoManager._toastController.getRemainingTime();
+        }
         const elapsed = Date.now() - UndoManager.pendingUndo.registeredAt;
         return Math.max(0, CONFIG.API.UNDO_TIMEOUT - elapsed);
     },
 };
 
-// ISS-20260728-018 (OBS-002): 业务批量操作结构化 trace —— 泛化 AgentTrace 模式到非 AI 路径
+const { createDialogFocusController, attachToastPauseController } = require("./ui-a11y-helpers");
+const _getThemedRoot = () => document.querySelector("[data-ldb-theme]");
+
 const { BatchTrace } = require("./BatchTrace");
 
 // 无循环依赖注入：向 NotionAPI 提供 OperationGuard 访问器，使 _ensureDatabaseProperties 始终受权限守卫保护

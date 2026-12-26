@@ -76,6 +76,41 @@ function createProductionLedgerPort() {
         },
         isTopicExported: (topicId) => Storage.isTopicExported(topicId),
         markTopicExported: (topicId) => Storage.markTopicExported(topicId),
+        isSourceExported: (sourceType, key) => {
+            if (sourceType === "linuxdo") return Storage.isTopicExported(key);
+            if (sourceType === "bookmark") {
+                try {
+                    const map = JSON.parse(Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, "{}")) || {};
+                    if (map[Utils.normalizeDedupUrl(key)]) return true;
+                } catch { /* ignore */ }
+                return DedupStore.isDuplicate("bookmark", key);
+            }
+            return DedupStore.isDuplicate(sourceType, key);
+        },
+        markSourceExported: (sourceType, key) => {
+            if (sourceType === "linuxdo") {
+                Storage.markTopicExported(key);
+                return;
+            }
+            if (sourceType === "bookmark") {
+                const norm = Utils.normalizeDedupUrl(key);
+                try {
+                    const map = JSON.parse(Storage.get(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, "{}")) || {};
+                    map[norm] = Date.now();
+                    const keys = Object.keys(map);
+                    if (keys.length > DedupStore.DEDUP_CAPACITY_LIMIT) {
+                        keys.sort((a, b) => Number(map[a] || 0) - Number(map[b] || 0));
+                        for (let i = 0; i < keys.length - DedupStore.DEDUP_CAPACITY_LIMIT; i++) {
+                            delete map[keys[i]];
+                        }
+                    }
+                    Storage.set(CONFIG.STORAGE_KEYS.BOOKMARK_EXPORTED, JSON.stringify(map));
+                } catch { /* ignore */ }
+                DedupStore.markSeen("bookmark", norm);
+                return;
+            }
+            DedupStore.markSeen(sourceType, key);
+        },
         invalidateExportedTopicsCache: () => {
             Storage._exportedTopicsCache = null;
         },

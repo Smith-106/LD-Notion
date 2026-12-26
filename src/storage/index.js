@@ -3,6 +3,9 @@
 const { CONFIG } = require("../config");
 const { SyncStateV2 } = require("./SyncState");
 const { DedupStore } = require("./DedupStore");
+const { CorruptQuarantine } = require("./corrupt-quarantine");
+const { SchemaRegistry } = require("./SchemaRegistry");
+const { StorageBackup } = require("./StorageBackup");
 const { on } = require("../coordination/event-bus");
 
 let _credentialVault = null;
@@ -225,7 +228,12 @@ const SyncState = {
     _save: (state) => SyncStateV2._save(state),
 };
 
-module.exports = { Storage, SyncState, DedupStore };
+StorageBackup._bindStorageHooks({
+    getCredentialVault: () => _credentialVault,
+    clearCaches: () => { Storage._exportedTopicsCache = null; },
+});
+
+module.exports = { Storage, SyncState, DedupStore, CorruptQuarantine, SchemaRegistry, StorageBackup };
 
 // CredentialVault will be set from auth module（main.js 通过 Storage.CredentialVault = CredentialVault 注入）。
 // setter 必须定义在 Storage 主对象上（而非 module.exports），这样 main.js 的直接赋值才能触发

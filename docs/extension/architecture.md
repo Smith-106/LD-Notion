@@ -20,7 +20,7 @@ flowchart TB
     Content[content script]
     Background[background service worker]
     Popup[popup]
-    Storage[chrome.storage.local / vault payload]
+    Storage[chrome.storage.local]
   end
 
   subgraph External[External APIs]
@@ -49,7 +49,7 @@ flowchart TB
 | content script | 独立扩展的页面注入入口 |
 | background service worker | 跨域代理、扩展特权 API、消息中转 |
 | popup | 扩展工具栏入口和快速操作面 |
-| chrome.storage.local | 独立扩展形态下的非敏感配置存储，以及敏感凭证的加密保险箱 payload |
+| chrome.storage.local | 独立扩展形态下的本地配置、账本与凭证存储（支持 64KB 分片写入与同步回读；v3.14.3 起保险箱已退役，敏感字段经 `REDACT_IN_LOGS` 审计脱敏，导出备份支持可选 AES-256-GCM 加密） |
 | chrome.bookmarks | 书签导入能力 |
 
 ## Message boundary
@@ -74,18 +74,9 @@ sequenceDiagram
 - Content script SHOULD validate incoming page context before triggering privileged actions。
 - Background service worker SHOULD be treated as the privileged control plane。
 - Extension messages SHOULD have explicit `type` and payload shape。
-- Secrets MUST stay in encrypted extension or userscript storage payloads, not in page DOM。
+- Secrets MUST stay in isolated extension/GM storage (never written into page DOM) and MUST be redacted in all audit/trace logs via `REDACT_IN_LOGS`。
 
-## 已知安全待办
+## 安全加固现状（v3.18.0 – v3.19.0）
 
-### SSRF 白名单严格匹配
-
-当前 background service worker 的 URL 白名单使用简单字符串匹配，可被 `evil.amazonaws.com.attacker.com` 绕过。攻击路径：恶意网站 → content script → `chrome.runtime.sendMessage` → background worker → `fetch(evil URL)` → SSRF。
-
-应改用 URL 构造函数解析 hostname 后精确匹配，并限制协议为 https、端口为默认端口。
-
-### CredentialVault 移植
-
-Chrome Extension 版本中 API key 通过 `chrome.storage.local` 明文存储，CredentialVault AES-256-GCM 加密机制尚未移植到 Extension 侧。popup.js 和 content.js 中敏感键直接读取，攻击者可通过 DevTools 获取。
-
-应将 CredentialVault 的 AES-256-GCM 加密逻辑移植到 Extension service worker 中，popup/content 通过 `chrome.runtime.sendMessage` 获取加密值。
+- **SSRF 白名单严格校验（已落地）**：`background.js` 已改用 `new URL()` 精确解析 hostname、拒绝控制字符/userinfo/尾点主机名、公网强制 `https:` + 默认端口、`127.0.0.1`/`localhost` 仅放行 `/vault/` 路径，并对敏感 API 主机与携带凭据请求强制 `redirect: "error"`，同时限制文本（10MB）/二进制（25MB）响应体与最大超时（120s）。
+- **凭证存储与备份模型（已统一）**：原页面内存态 CredentialVault 机制已于 v3.14.3 退役并在 v3.19.0 清理死代码；双形态统一使用浏览器本地隔离存储（GM 存储 / `chrome.storage.local`）配合 `REDACT_IN_LOGS` 全链路审计脱敏，用户如需迁移配置可使用 `StorageBackup` 导出默认脱敏 JSON 或经 WebCrypto `AES-256-GCM` 口令加密的备份文件。

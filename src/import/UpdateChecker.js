@@ -21,24 +21,49 @@ const UpdateChecker = {
         if (typeof GM_info !== "undefined" && GM_info?.script?.version) {
             return GM_info.script.version;
         }
-        // Fallback must track userscript @version / package.json — never an ancient stub
-        // (extension shim already injects GM_info.script.version; this is Node/test + missing-shim only).
-        return CONFIG.SCRIPT_VERSION || "3.14.10";
+        // Fallback tracks CONFIG.SCRIPT_VERSION directly (no stale hardcoded version stub).
+        return String(CONFIG.SCRIPT_VERSION || "0.0.0");
     },
 
     compareVersions: (a, b) => {
-        const parse = (v) => String(v || "0")
-            .replace(/^v/i, "")
-            .split(".")
-            .map((n) => parseInt(n, 10) || 0);
+        const parse = (v) => {
+            const cleaned = String(v || "0").trim().replace(/^v/i, "").split("+")[0];
+            const dashIdx = cleaned.indexOf("-");
+            const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+            const preStr = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : "";
+            const core = coreStr.split(".").map((n) => parseInt(n, 10) || 0);
+            const pre = preStr ? preStr.split(".").filter(Boolean) : [];
+            return { core, pre };
+        };
         const va = parse(a);
         const vb = parse(b);
-        const len = Math.max(va.length, vb.length);
-        for (let i = 0; i < len; i++) {
-            const na = va[i] || 0;
-            const nb = vb[i] || 0;
-            if (na > nb) return 1;
-            if (na < nb) return -1;
+        const coreLen = Math.max(va.core.length, vb.core.length);
+        for (let i = 0; i < coreLen; i++) {
+            const na = va.core[i] || 0;
+            const nb = vb.core[i] || 0;
+            if (na !== nb) return na > nb ? 1 : -1;
+        }
+        // SemVer 2.0.0 §11: 正式版 > 预发布版（例如 3.18.0 > 3.18.0-beta.1）
+        if (va.pre.length === 0 && vb.pre.length === 0) return 0;
+        if (va.pre.length === 0) return 1;
+        if (vb.pre.length === 0) return -1;
+        const preLen = Math.max(va.pre.length, vb.pre.length);
+        for (let i = 0; i < preLen; i++) {
+            if (i >= va.pre.length) return -1;
+            if (i >= vb.pre.length) return 1;
+            const pa = va.pre[i];
+            const pb = vb.pre[i];
+            if (pa === pb) continue;
+            const numA = /^\d+$/.test(pa);
+            const numB = /^\d+$/.test(pb);
+            if (numA && numB) {
+                const diff = parseInt(pa, 10) - parseInt(pb, 10);
+                if (diff !== 0) return diff > 0 ? 1 : -1;
+            } else if (numA !== numB) {
+                return numA ? -1 : 1;
+            } else {
+                return pa > pb ? 1 : -1;
+            }
         }
         return 0;
     },

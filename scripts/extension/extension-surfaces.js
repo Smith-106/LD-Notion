@@ -1,6 +1,9 @@
 "use strict";
 // scripts/extension/extension-surfaces.js — MV3 Background Service Worker、Popup UI 与 PNG 图标生成器。
 
+const { buildBackgroundM2Runtime } = require("./background-lease-shim");
+const { generateIcon } = require("./icon-generator");
+
 function buildBackgroundScript() {
     return `// LD-Notion Chrome Extension — Background Service Worker
 // 代理 HTTP 请求以绕过 CORS 限制
@@ -13,6 +16,7 @@ const ALLOWED_HOSTS = [
     "generativelanguage.googleapis.com",
     "*.amazonaws.com", "s3.amazonaws.com",
     "zhihu.com", "*.zhihu.com",
+    "*.zhimg.com",
     "127.0.0.1", "localhost"
 ];
 
@@ -93,6 +97,8 @@ function isUrlAllowed(url) {
         });
     } catch { return false; }
 }
+
+${buildBackgroundM2Runtime()}
 
 async function _readResponseWithLimit(response, maxBytes, ctrl) {
     const clRaw = response.headers && typeof response.headers.get === "function" ? response.headers.get("content-length") : null;
@@ -286,129 +292,219 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             .catch((error) => sendResponse({ success: false, error: (error && error.message) || String(error) }));
         return true;
     }
+    // M2: 跨 Tab 原子租约仲裁通道
+    if (message.type === "LD_NOTION_LEASE_OP") {
+        if (!isSameExtensionSender(sender)) {
+            sendResponse({ success: false, error: "Untrusted lease sender" });
+            return true;
+        }
+        handleLeaseOp(message.payload)
+            .then((data) => sendResponse({ success: true, data }))
+            .catch((error) => sendResponse({ success: false, error: (error && error.message) || String(error) }));
+        return true;
+    }
+    // M2: 运行期按需申请自定义 HTTPS AI 代理可选主机权限
+    if (message.type === "LD_NOTION_REQUEST_HOST_PERMISSION") {
+        if (!isSameExtensionSender(sender)) {
+            sendResponse({ success: false, error: "Untrusted extension sender" });
+            return true;
+        }
+        const host = validateOptionalHttpsHost(message.payload && message.payload.url);
+        if (!host) {
+            sendResponse({ success: false, error: "Invalid optional HTTPS host" });
+            return true;
+        }
+        if (!chrome.permissions || typeof chrome.permissions.request !== "function") {
+            sendResponse({ success: false, error: "chrome.permissions API unavailable" });
+            return true;
+        }
+        const origin = "https://" + host + "/*";
+        chrome.permissions.request({ origins: [origin] })
+            .then((granted) => sendResponse({ success: true, granted: Boolean(granted), origin }))
+            .catch((error) => sendResponse({ success: false, error: (error && error.message) || String(error) }));
+        return true;
+    }
+    // M2: 通用网页通过 activeTab + chrome.scripting 按需注入 content.js
+    if (message.type === "LD_NOTION_INJECT_GENERIC_TAB") {
+        if (!isSameExtensionSender(sender)) {
+            sendResponse({ success: false, error: "Untrusted extension sender" });
+            return true;
+        }
+        const tabId = message.payload && message.payload.tabId;
+        if (!Number.isInteger(tabId) || tabId < 0 || !chrome.scripting || typeof chrome.scripting.executeScript !== "function") {
+            sendResponse({ success: false, error: "scripting API unavailable or invalid tabId" });
+            return true;
+        }
+        chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] })
+            .then(() => sendResponse({ success: true }))
+            .catch((error) => sendResponse({ success: false, error: (error && error.message) || String(error) }));
+        return true;
+    }
+    // M2: 主动取消在途 GM_xmlhttpRequest
+    if (message.type === "GM_xmlhttpRequest_abort") {
+        if (!isSameExtensionSender(sender)) {
+            sendResponse({ success: false, error: "Untrusted extension sender" });
+            return true;
+        }
+        const reqId = message.payload && message.payload.requestId;
+        const entry = typeof reqId === "string" ? _activeFetchRequests.get(reqId) : null;
+        if (entry) {
+            entry.abortedByUser = true;
+            _activeFetchRequests.delete(reqId);
+            try { entry.ctrl.abort(); } catch (_) {}
+            sendResponse({ success: true, aborted: true });
+        } else {
+            sendResponse({ success: true, aborted: false });
+        }
+        return true;
+    }
     if (message.type !== "GM_xmlhttpRequest") return false;
     if (!isSameExtensionSender(sender)) {
         sendResponse({ success: false, error: "Untrusted extension sender" });
         return true;
     }
 
-    const { method, url, headers, data, bodyEncoding, responseType, timeout, anonymous } = message.payload || {};
+    const { requestId, method, url, headers, data, bodyEncoding, responseType, timeout, anonymous } = message.payload || {};
 
-    // URL 白名单校验（畸形 URL 不抛未捕获异常，防止 sendResponse 悬挂）
-    if (!isUrlAllowed(url)) {
-        let hostLabel = String(url || "");
-        try { hostLabel = new URL(url).hostname || hostLabel; } catch (_) {}
-        sendResponse({ success: false, error: "Domain not allowed: " + hostLabel });
-        return true;
-    }
+    const executeFetch = (optionalHost) => {
+        const baseHeaders = Object.assign({}, headers || {});
+        const reqMethod = String(method || "GET").trim().toUpperCase();
+        if (!ALLOWED_HTTP_METHODS.has(reqMethod)) {
+            sendResponse({ success: false, error: "HTTP method not allowed: " + reqMethod });
+            return;
+        }
+        let reqBody;
+        if (data !== undefined && data !== null && reqMethod !== "GET" && reqMethod !== "HEAD") {
+            reqBody = bodyEncoding === "base64" && typeof data === "string"
+                ? _base64ToUint8(data)
+                : data;
+        }
 
-    const baseHeaders = Object.assign({}, headers || {});
-    const reqMethod = String(method || "GET").trim().toUpperCase();
-    if (!ALLOWED_HTTP_METHODS.has(reqMethod)) {
-        sendResponse({ success: false, error: "HTTP method not allowed: " + reqMethod });
-        return true;
-    }
-    let reqBody;
-    if (data !== undefined && data !== null && reqMethod !== "GET" && reqMethod !== "HEAD") {
-        reqBody = bodyEncoding === "base64" && typeof data === "string"
-            ? _base64ToUint8(data)
-            : data;
-    }
+        // 超时透传（REL-002 + IMP-M08 + F-16）：钳制上限防无限悬挂
+        const DEFAULT_TIMEOUT_MS = 60000;
+        const effectiveTimeout = (Number.isFinite(Number(timeout)) && Number(timeout) > 0)
+            ? Math.min(Number(timeout), MAX_TIMEOUT_MS)
+            : DEFAULT_TIMEOUT_MS;
+        const ctrl = new AbortController();
+        const reqEntry = { ctrl, abortedByUser: false };
+        if (typeof requestId === "string" && requestId) {
+            _activeFetchRequests.set(requestId, reqEntry);
+        }
+        const timer = setTimeout(() => ctrl.abort(), effectiveTimeout);
 
-    // 超时透传（REL-002 + IMP-M08 + F-16）：钳制上限防无限悬挂
-    const DEFAULT_TIMEOUT_MS = 60000;
-    const effectiveTimeout = (Number.isFinite(Number(timeout)) && Number(timeout) > 0)
-        ? Math.min(Number(timeout), MAX_TIMEOUT_MS)
-        : DEFAULT_TIMEOUT_MS;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), effectiveTimeout);
+        const initialIsLocal = isLocalUrl(url);
+        const hasSensitiveHeaders = Object.keys(baseHeaders).some((k) =>
+            /(authorization|cookie|api[-_]?key|auth|token|secret)/i.test(String(k || ""))
+        );
+        const isReadOnlyMethod = reqMethod === "GET" || reqMethod === "HEAD";
+        const forceNoRedirect = Boolean(optionalHost) || initialIsLocal || isNoRedirectHost(url) || hasSensitiveHeaders || !isReadOnlyMethod;
+        const fetchOptions = {
+            method: reqMethod,
+            headers: baseHeaders,
+            redirect: forceNoRedirect ? "error" : "follow",
+        };
+        if (anonymous === true) {
+            fetchOptions.credentials = "omit";
+        }
+        if (reqBody !== undefined && !isReadOnlyMethod) {
+            fetchOptions.body = reqBody;
+        }
+        if (timer) {
+            fetchOptions.signal = ctrl.signal;
+        }
 
-    const initialIsLocal = isLocalUrl(url);
-    const hasSensitiveHeaders = Object.keys(baseHeaders).some((k) =>
-        /(authorization|cookie|api[-_]?key|auth|token|secret)/i.test(String(k || ""))
-    );
-    const isReadOnlyMethod = reqMethod === "GET" || reqMethod === "HEAD";
-    const forceNoRedirect = initialIsLocal || isNoRedirectHost(url) || hasSensitiveHeaders || !isReadOnlyMethod;
-    const fetchOptions = {
-        method: reqMethod,
-        headers: baseHeaders,
-        redirect: forceNoRedirect ? "error" : "follow",
-    };
-    if (anonymous === true) {
-        fetchOptions.credentials = "omit";
-    }
-    if (reqBody !== undefined && !isReadOnlyMethod) {
-        fetchOptions.body = reqBody;
-    }
-    if (timer) {
-        fetchOptions.signal = ctrl.signal;
-    }
+        const isBinary = responseType === "blob" || responseType === "arraybuffer";
+        const maxBytes = isBinary ? MAX_BINARY_RESPONSE_BYTES : MAX_TEXT_RESPONSE_BYTES;
 
-    const isBinary = responseType === "blob" || responseType === "arraybuffer";
-    const maxBytes = isBinary ? MAX_BINARY_RESPONSE_BYTES : MAX_TEXT_RESPONSE_BYTES;
-
-    fetch(url, fetchOptions)
-        .then(async (response) => {
-            if (!response || response.type === "opaqueredirect" || response.status === 0) {
-                throw new Error("Redirect blocked (opaqueredirect)");
-            }
-            const finalUrl = response.url || url;
-            if (finalUrl && (!isUrlAllowed(finalUrl) || (!initialIsLocal && isLocalUrl(finalUrl)))) {
-                throw new Error("Redirect domain not allowed");
-            }
-            // 提取 response headers
-            const respHeaders = [];
-            if (response.headers && typeof response.headers.forEach === "function") {
-                response.headers.forEach((value, key) => {
-                    respHeaders.push(key + ": " + value);
-                });
-            }
-            const contentType = (response.headers && response.headers.get && response.headers.get("content-type")) || "";
-            const bodyData = await _readResponseWithLimit(response, maxBytes, ctrl);
-            if (isBinary) {
-                const bytes = bodyData instanceof Uint8Array
+        fetch(url, fetchOptions)
+            .then(async (response) => {
+                if (!response || response.type === "opaqueredirect" || response.status === 0) {
+                    throw new Error("Redirect blocked (opaqueredirect)");
+                }
+                const finalUrl = response.url || url;
+                const finalAllowed = isUrlAllowed(finalUrl)
+                    || (Boolean(optionalHost) && validateOptionalHttpsHost(finalUrl) === optionalHost);
+                if (finalUrl && (!finalAllowed || (!initialIsLocal && isLocalUrl(finalUrl)))) {
+                    throw new Error("Redirect domain not allowed");
+                }
+                // 提取 response headers
+                const respHeaders = [];
+                if (response.headers && typeof response.headers.forEach === "function") {
+                    response.headers.forEach((value, key) => {
+                        respHeaders.push(key + ": " + value);
+                    });
+                }
+                const contentType = (response.headers && response.headers.get && response.headers.get("content-type")) || "";
+                const bodyData = await _readResponseWithLimit(response, maxBytes, ctrl);
+                if (isBinary) {
+                    const bytes = bodyData instanceof Uint8Array
+                        ? bodyData
+                        : new TextEncoder().encode(String(bodyData || ""));
+                    sendResponse({
+                        success: true,
+                        status: response.status,
+                        statusText: response.statusText,
+                        responseBase64: _bytesToBase64(bytes),
+                        contentType,
+                        responseText: "",
+                        responseHeaders: respHeaders.join("\\r\\n"),
+                        finalUrl
+                    });
+                    return;
+                }
+                const text = typeof bodyData === "string"
                     ? bodyData
-                    : new TextEncoder().encode(String(bodyData || ""));
+                    : (typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8").decode(bodyData) : String(bodyData));
                 sendResponse({
                     success: true,
                     status: response.status,
                     statusText: response.statusText,
-                    responseBase64: _bytesToBase64(bytes),
+                    responseText: text,
                     contentType,
-                    responseText: "",
                     responseHeaders: respHeaders.join("\\r\\n"),
                     finalUrl
                 });
+            })
+            .catch((error) => {
+                if (reqEntry.abortedByUser) {
+                    sendResponse({ success: false, aborted: true, error: "aborted" });
+                } else if (error && error.name === "AbortError" && timer) {
+                    sendResponse({ success: false, timedOut: true, error: "timeout" });
+                } else {
+                    sendResponse({
+                        success: false,
+                        error: (error && error.message) || String(error)
+                    });
+                }
+            })
+            .finally(() => {
+                if (timer) clearTimeout(timer);
+                if (requestId && _activeFetchRequests.get(requestId) === reqEntry) {
+                    _activeFetchRequests.delete(requestId);
+                }
+            });
+    };
+
+    // URL 白名单校验（先同步快路径，未命中且运行环境支持 optional_host_permissions 时校验已授权自定义 HTTPS 代理）
+    if (isUrlAllowed(url)) {
+        executeFetch(null);
+        return true;
+    }
+    const candidateOptionalHost = validateOptionalHttpsHost(url);
+    if (candidateOptionalHost && typeof chrome !== "undefined" && chrome.permissions && typeof chrome.permissions.contains === "function") {
+        isUrlAllowedWithOptionalPermissions(url).then((perm) => {
+            if (!perm.allowed) {
+                sendResponse({ success: false, error: "Domain not allowed: " + candidateOptionalHost });
                 return;
             }
-            const text = typeof bodyData === "string"
-                ? bodyData
-                : (typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8").decode(bodyData) : String(bodyData));
-            sendResponse({
-                success: true,
-                status: response.status,
-                statusText: response.statusText,
-                responseText: text,
-                contentType,
-                responseHeaders: respHeaders.join("\\r\\n"),
-                finalUrl
-            });
-        })
-        .catch((error) => {
-            if (error && error.name === "AbortError" && timer) {
-                sendResponse({ success: false, timedOut: true, error: "timeout" });
-            } else {
-                sendResponse({
-                    success: false,
-                    error: (error && error.message) || String(error)
-                });
-            }
-        })
-        .finally(() => {
-            if (timer) clearTimeout(timer);
+            executeFetch(perm.optionalHost);
         });
+        return true;
+    }
 
-    // 返回 true 表示异步 sendResponse
+    let hostLabel = String(url || "");
+    try { hostLabel = new URL(url).hostname || hostLabel; } catch (_) {}
+    sendResponse({ success: false, error: "Domain not allowed: " + hostLabel });
     return true;
 });
 `;
@@ -421,33 +517,49 @@ function buildPopupHtml() {
 <meta charset="UTF-8">
 <style>
 :root {
-    --bg: #fff; --text: #1a1a2e; --muted: #64748b;
-    --accent: #6366f1; --accent-hover: #4f46e5;
-    --border: #e2e8f0; --card-bg: #f8fafc;
+    --ldb-ui-surface: #ffffff; --ldb-ui-surface-2: #f8fafc;
+    --ldb-ui-text: #0f172a; --ldb-ui-muted: #475569;
+    --ldb-ui-accent: #2563eb; --ldb-ui-accent-2: #7c3aed;
+    --ldb-ui-border: rgba(15, 23, 42, 0.14);
+    --ldb-ui-success: #15803d; --ldb-ui-danger: #dc2626;
+    --ldb-ui-focus-ring: rgba(37, 99, 235, 0.35);
+}
+:root[data-ldb-theme="dark"] {
+    --ldb-ui-surface: #111827; --ldb-ui-surface-2: #0f172a;
+    --ldb-ui-text: #e5e7eb; --ldb-ui-muted: #9ca3af;
+    --ldb-ui-accent: #60a5fa; --ldb-ui-accent-2: #c4b5fd;
+    --ldb-ui-border: rgba(148, 163, 184, 0.22);
+    --ldb-ui-success: #22c55e; --ldb-ui-danger: #ef4444;
+    --ldb-ui-focus-ring: rgba(96, 165, 250, 0.35);
 }
 @media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #1e1e2e; --text: #cdd6f4; --muted: #a6adc8;
-        --accent: #89b4fa; --accent-hover: #74c7ec;
-        --border: #45475a; --card-bg: #313244;
+    :root:not([data-ldb-theme="light"]) {
+        --ldb-ui-surface: #111827; --ldb-ui-surface-2: #0f172a;
+        --ldb-ui-text: #e5e7eb; --ldb-ui-muted: #9ca3af;
+        --ldb-ui-accent: #60a5fa; --ldb-ui-accent-2: #c4b5fd;
+        --ldb-ui-border: rgba(148, 163, 184, 0.22);
+        --ldb-ui-success: #22c55e; --ldb-ui-danger: #ef4444;
+        --ldb-ui-focus-ring: rgba(96, 165, 250, 0.35);
     }
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); }
-.header { padding: 16px; text-align: center; border-bottom: 1px solid var(--border); }
+body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--ldb-ui-surface); color: var(--ldb-ui-text); }
+.header { padding: 16px; text-align: center; border-bottom: 1px solid var(--ldb-ui-border); }
 .header h1 { font-size: 16px; font-weight: 600; }
-.header p { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.header p { font-size: 12px; color: var(--ldb-ui-muted); margin-top: 4px; }
 .actions { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.action-btn { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card-bg); cursor: pointer; transition: all .15s; text-decoration: none; color: var(--text); }
-.action-btn:hover { border-color: var(--accent); background: var(--bg); }
+.action-btn { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 8px; border: 1px solid var(--ldb-ui-border); background: var(--ldb-ui-surface-2); cursor: pointer; transition: border-color .15s, background .15s; text-decoration: none; color: var(--ldb-ui-text); text-align: left; }
+.action-btn:hover { border-color: var(--ldb-ui-accent); background: var(--ldb-ui-surface); }
+.action-btn:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 3px var(--ldb-ui-focus-ring); }
+@media (forced-colors: active) { .action-btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } }
 .action-btn .icon { font-size: 20px; width: 32px; text-align: center; }
-.action-btn .label { font-size: 13px; font-weight: 500; }
-.action-btn .desc { font-size: 11px; color: var(--muted); }
-.status { padding: 12px; border-top: 1px solid var(--border); }
-.status-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); padding: 4px 0; }
+.action-btn .label { font-size: 13px; font-weight: 600; }
+.action-btn .desc { font-size: 11px; color: var(--ldb-ui-muted); }
+.status { padding: 12px; border-top: 1px solid var(--ldb-ui-border); }
+.status-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--ldb-ui-muted); padding: 4px 0; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-.status-dot.ok { background: #22c55e; }
-.status-dot.err { background: #ef4444; }
+.status-dot.ok { background: var(--ldb-ui-success); }
+.status-dot.err { background: var(--ldb-ui-danger); }
 </style>
 </head>
 <body>
@@ -464,16 +576,16 @@ body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
         <span class="icon">\ud83e\udde0</span>
         <div><div class="label">Notion AI \u52a9\u624b</div><div class="desc">\u5728 Notion \u4e2d\u4f7f\u7528 AI \u5bf9\u8bdd\u52a9\u624b</div></div>
     </a>
-    <button class="action-btn" id="import-bookmarks">
+    <button class="action-btn" id="import-bookmarks" type="button">
         <span class="icon">\ud83d\udd16</span>
         <div><div class="label">\u5bfc\u5165\u6d4f\u89c8\u5668\u4e66\u7b7e</div><div class="desc">\u5c06\u4e66\u7b7e\u76f4\u63a5\u5bfc\u5165 Notion \u6570\u636e\u5e93</div></div>
     </button>
-    <button class="action-btn" id="open-bookmark-panel">
+    <button class="action-btn" id="open-bookmark-panel" type="button">
         <span class="icon">\ud83e\udde9</span>
         <div><div class="label">收藏来源页面</div><div class="desc">打开扩展页设置 Linux.do 收藏分区</div></div>
     </button>
 </div>
-<div class="status" id="status-section">
+<div class="status" id="status-section" aria-live="polite">
     <div class="status-row">
         <span><span class="status-dot" id="notion-dot"></span>Notion API</span>
         <span id="notion-status">\u68c0\u6d4b\u4e2d...</span>
@@ -489,13 +601,50 @@ body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
 }
 
 function buildPopupScript() {
-    return `// LD-Notion Popup
+    return `// LD-Notion Popup (M4: 统一主题令牌 + OAuth 状态识别 + 持久化意图与 tab-ready 握手)
 document.addEventListener("DOMContentLoaded", async () => {
-    // 检查 Notion API 配置
-    const data = await chrome.storage.local.get(["ldb_notion_api_key"]);
+    const data = await chrome.storage.local.get([
+        "ldb_notion_api_key",
+        "ldb_notion_auth_mode",
+        "ldb_notion_oauth_access_token",
+        "ldb_notion_oauth_refresh_token",
+        "ldb_notion_oauth_meta",
+        "ldb_notion_oauth_workspace_name",
+        "ldb_theme_preference",
+    ]);
+
+    // 同步用户主题偏好（auto 交由 prefers-color-scheme 回退）
+    const pref = data && data.ldb_theme_preference;
+    if (document.documentElement && typeof document.documentElement.setAttribute === "function") {
+        if (pref === "dark" || pref === "light") {
+            document.documentElement.setAttribute("data-ldb-theme", pref);
+        } else if (typeof document.documentElement.removeAttribute === "function") {
+            document.documentElement.removeAttribute("data-ldb-theme");
+        }
+    }
+
+    // 检查 Notion API 配置（兼容真实 NotionOAuth 键空间与手动 API Key 双模式）
     const notionDot = document.getElementById("notion-dot");
     const notionStatus = document.getElementById("notion-status");
-    if (data.ldb_notion_api_key) {
+    const authMode = data && data.ldb_notion_auth_mode;
+    const hasAccessToken = Boolean(data && (data.ldb_notion_api_key || data.ldb_notion_oauth_access_token));
+    const hasRefreshToken = Boolean(data && data.ldb_notion_oauth_refresh_token);
+    const hasManualKey = Boolean(data && data.ldb_notion_api_key);
+    const isOAuthActive = (authMode === "oauth" && hasAccessToken && hasRefreshToken)
+        || (authMode !== "manual" && Boolean(data && data.ldb_notion_oauth_access_token && hasRefreshToken));
+    let oauthWorkspaceName = String((data && data.ldb_notion_oauth_workspace_name) || "").trim();
+    if (!oauthWorkspaceName && data && data.ldb_notion_oauth_meta) {
+        try {
+            const parsedMeta = typeof data.ldb_notion_oauth_meta === "string"
+                ? JSON.parse(data.ldb_notion_oauth_meta)
+                : data.ldb_notion_oauth_meta;
+            oauthWorkspaceName = String((parsedMeta && (parsedMeta.workspaceName || parsedMeta.workspaceId)) || "").trim();
+        } catch (_) { /* 忽略损坏元数据 */ }
+    }
+    if (isOAuthActive) {
+        notionDot.classList.add("ok");
+        notionStatus.textContent = oauthWorkspaceName ? ("OAuth 已授权 (" + oauthWorkspaceName.slice(0, 16) + ")") : "OAuth 已授权";
+    } else if (hasManualKey) {
         notionDot.classList.add("ok");
         notionStatus.textContent = "\u5df2\u914d\u7f6e";
     } else {
@@ -547,150 +696,81 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    // 导入书签按钮 — 打开 Linux.do 收藏页面并通知 content script
+    function persistPendingAction(detail) {
+        try {
+            if (chrome.storage && chrome.storage.local && typeof chrome.storage.local.set === "function") {
+                chrome.storage.local.set({ ldb_pending_popup_action: detail });
+            }
+        } catch (_) { /* 忽略持久化异常 */ }
+    }
+
+    function openLinuxDoWithAction(message, detail) {
+        const actionId = String(Date.now()) + "-" + String(detail.action || "");
+        const stampedDetail = { ...detail, actionId, ts: Date.now() };
+        const stampedMessage = { ...message, actionId };
+        // 先持久化待执行意图，即便弹窗被系统回收也能在目标页启动时可靠消费
+        persistPendingAction(stampedDetail);
+        chrome.tabs.create({ url: "https://linux.do" }, (newTab) => {
+            const hasOnUpdated = Boolean(
+                newTab && newTab.id && chrome.tabs && chrome.tabs.onUpdated
+                && typeof chrome.tabs.onUpdated.addListener === "function"
+            );
+            if (!hasOnUpdated) {
+                window.close();
+                return;
+            }
+            let settled = false;
+            const cleanup = () => {
+                if (chrome.tabs.onUpdated && typeof chrome.tabs.onUpdated.removeListener === "function") {
+                    chrome.tabs.onUpdated.removeListener(onTabUpdated);
+                }
+            };
+            const fallbackTimer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                window.close();
+            }, 12000);
+            const onTabUpdated = (tabId, changeInfo) => {
+                if (settled || tabId !== newTab.id || !changeInfo || changeInfo.status !== "complete") return;
+                settled = true;
+                clearTimeout(fallbackTimer);
+                cleanup();
+                sendTabMessageAndClose(newTab.id, stampedMessage);
+            };
+            chrome.tabs.onUpdated.addListener(onTabUpdated);
+        });
+    }
+
+    // 导入书签按钮 — 当前页为 linux.do 直发消息，否则打开 linux.do 并通过持久化意图 + tab-ready 握手传递
     document.getElementById("import-bookmarks").addEventListener("click", () => {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             const tab = tabs[0];
+            const msg = { type: "LD_NOTION_IMPORT_BOOKMARKS" };
             if (tab && isLinuxDoUrl(tab.url)) {
-                // 当前在 linux.do，等待消息回执后再关闭弹窗
-                sendTabMessageAndClose(tab.id, { type: "LD_NOTION_IMPORT_BOOKMARKS" });
+                sendTabMessageAndClose(tab.id, msg);
             } else {
-                // 打开 linux.do
-                chrome.tabs.create({ url: "https://linux.do" });
-                window.close();
+                openLinuxDoWithAction(msg, { action: "import-bookmarks" });
             }
         });
     });
 
     // v3.17: GitHub 收藏源已移除,收藏导入按钮与来源切换消息仅保留 Linux.do/书签路径。
 
-    // 收藏来源面板按钮
+    // 收藏来源面板按钮 — 同样走持久化意图 + tab-ready 握手（替代固定延迟等待）
     document.getElementById("open-bookmark-panel").addEventListener("click", () => {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             const tab = tabs[0];
-            const openAndSetSource = (tabId) => {
-                sendTabMessageAndClose(tabId, {
-                    type: "LD_NOTION_SET_BOOKMARK_SOURCE",
-                    source: "linuxdo"
-                });
-            };
-
+            const msg = { type: "LD_NOTION_SET_BOOKMARK_SOURCE", source: "linuxdo" };
             if (tab && isLinuxDoUrl(tab.url)) {
-                openAndSetSource(tab.id);
+                sendTabMessageAndClose(tab.id, msg);
             } else {
-                chrome.tabs.create({ url: "https://linux.do" }, (newTab) => {
-                    if (!newTab || !newTab.id) {
-                        window.close();
-                        return;
-                    }
-                    setTimeout(() => {
-                        openAndSetSource(newTab.id);
-                    }, 900);
-                });
+                openLinuxDoWithAction(msg, { action: "set-bookmark-source", source: "linuxdo" });
             }
         });
     });
 });
 `;
-}
-
-function generateIcon(size) {
-    const zlib = require("zlib");
-    const pixels = Buffer.alloc(size * size * 4);
-    const r = size * 0.2;
-    const thick = Math.max(2, Math.floor(size * 0.06));
-
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const i = (y * size + x) * 4;
-            const cx = x / size;
-            const cy = y / size;
-            let inRect = true;
-            const corners = [[r, r], [size - r - 1, r], [r, size - r - 1], [size - r - 1, size - r - 1]];
-            if (x < r && y < r) inRect = Math.hypot(x - corners[0][0], y - corners[0][1]) <= r;
-            else if (x >= size - r && y < r) inRect = Math.hypot(x - corners[1][0], y - corners[1][1]) <= r;
-            else if (x < r && y >= size - r) inRect = Math.hypot(x - corners[2][0], y - corners[2][1]) <= r;
-            else if (x >= size - r && y >= size - r) inRect = Math.hypot(x - corners[3][0], y - corners[3][1]) <= r;
-
-            if (inRect) {
-                const t = (cx + cy) / 2;
-                pixels[i] = Math.round(99 * (1 - t) + 139 * t);
-                pixels[i + 1] = Math.round(102 * (1 - t) + 92 * t);
-                pixels[i + 2] = Math.round(241 * (1 - t) + 246 * t);
-                pixels[i + 3] = 255;
-            }
-        }
-    }
-
-    const ls = Math.floor(size * 0.4);
-    const sx = Math.floor(size * 0.15);
-    const sy = Math.floor(size * 0.3);
-
-    function setW(px, py) {
-        for (let dx = 0; dx < thick; dx++) {
-            for (let dy = 0; dy < thick; dy++) {
-                const fx = px + dx;
-                const fy = py + dy;
-                if (fx < size && fy < size) {
-                    const j = (fy * size + fx) * 4;
-                    if (pixels[j + 3] > 0) {
-                        pixels[j] = 255;
-                        pixels[j + 1] = 255;
-                        pixels[j + 2] = 255;
-                    }
-                }
-            }
-        }
-    }
-
-    for (let dy = 0; dy < ls; dy++) setW(sx, sy + dy);
-    for (let dx = 0; dx < ls * 0.6; dx++) setW(sx + dx, sy + ls - thick);
-    const ns = sx + Math.floor(ls * 0.7);
-    for (let dy = 0; dy < ls; dy++) {
-        setW(ns, sy + dy);
-        setW(ns + Math.floor(ls * 0.6), sy + dy);
-        setW(ns + Math.floor(dy * ls * 0.6 / ls), sy + dy);
-    }
-
-    const raw = Buffer.alloc(size * (size * 4 + 1));
-    for (let y = 0; y < size; y++) {
-        raw[y * (size * 4 + 1)] = 0;
-        pixels.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
-    }
-    const compressed = zlib.deflateSync(raw);
-
-    function crc32(buffer) {
-        let crc = 0xFFFFFFFF;
-        const table = new Int32Array(256);
-        for (let n = 0; n < 256; n++) {
-            let value = n;
-            for (let k = 0; k < 8; k++) {
-                value = (value & 1) ? (0xEDB88320 ^ (value >>> 1)) : (value >>> 1);
-            }
-            table[n] = value;
-        }
-        for (let i = 0; i < buffer.length; i++) {
-            crc = table[(crc ^ buffer[i]) & 0xFF] ^ (crc >>> 8);
-        }
-        return (crc ^ 0xFFFFFFFF) >>> 0;
-    }
-
-    function chunk(type, data) {
-        const len = Buffer.alloc(4);
-        len.writeUInt32BE(data.length);
-        const td = Buffer.concat([Buffer.from(type), data]);
-        const crc = Buffer.alloc(4);
-        crc.writeUInt32BE(crc32(td));
-        return Buffer.concat([len, td, crc]);
-    }
-
-    const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-    const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(size, 0);
-    ihdr.writeUInt32BE(size, 4);
-    ihdr[8] = 8;
-    ihdr[9] = 6;
-    return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", compressed), chunk("IEND", Buffer.alloc(0))]);
 }
 
 module.exports = {

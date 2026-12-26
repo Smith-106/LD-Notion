@@ -56,6 +56,11 @@ jobs:
       - name: Verify delivery gate and build extension
         run: npm run verify:delivery
 
+      - name: Verify 6-point version consistency and generate SHA256SUMS
+        run: |
+          node scripts/verify-release-integrity.js --out SHA256SUMS.txt
+          node scripts/verify-release-integrity.js --verify SHA256SUMS.txt
+
       - name: Package extension zip
         id: pack
         env:
@@ -72,6 +77,7 @@ jobs:
           mkdir -p release-assets
           cp "$ZIP_NAME" release-assets/
           cp "LinuxDo-Bookmarks-to-Notion.user.js" release-assets/
+          cp "SHA256SUMS.txt" release-assets/
           printf 'zip_name=%s\n' "$ZIP_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifacts
@@ -101,4 +107,5 @@ jobs:
           files: |
             release-assets/${{ needs.build.outputs.zip_name }}
             release-assets/LinuxDo-Bookmarks-to-Notion.user.js
+            release-assets/SHA256SUMS.txt
           overwrite_files: true

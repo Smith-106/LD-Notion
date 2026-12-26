@@ -15,6 +15,7 @@ const { AIAssistant, AIService, ChatState } = require("../ai");
 const { AI_WELCOME_ENTRY_POINTS, AIWelcomeUI, ChatUI } = require("./ai-chat-ui");
 const { DesignSystem } = require("./design-system");
 const { PanelResize } = require("./panel-resize");
+const ErrorModel = require("../errors/ErrorModel");
 
 const NotionSiteUI = {
     panel: null,
@@ -37,7 +38,7 @@ const NotionSiteUI = {
                 border-radius: var(--ldb-ui-radius-pill);
                 border: 1px solid var(--ldb-ui-focus-ring);
                 background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-                color: var(--ldb-ui-white);
+                color: var(--ldb-ui-on-accent);
                 font-size: var(--ldb-ui-font-size-2xl);
                 cursor: pointer;
                 box-shadow: var(--ldb-ui-shadow-sm);
@@ -230,18 +231,13 @@ const NotionSiteUI = {
             </div>
             <div class="ldb-notion-body">
                 <!-- 对话区域 -->
-                <div class="ldb-chat-container" id="ldb-chat-messages">
+                <div class="ldb-chat-container" id="ldb-chat-messages" aria-live="polite" aria-relevant="additions">
                     ${AIWelcomeUI.render(personaName)}
                 </div>
-
                 <!-- 输入区域 -->
                 <div class="ldb-chat-input-container">
-                    <textarea
-                        id="ldb-chat-input"
-                        class="ldb-chat-input"
-                        placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}"
-                        rows="1"
-                    ></textarea>
+                    <textarea id="ldb-chat-input" class="ldb-chat-input" aria-label="输入 AI 对话消息" placeholder="${Utils.escapeHtml(AIWelcomeUI.getInputPlaceholder())}" rows="1"></textarea>
+                    <button id="ldb-chat-stop" class="ldb-btn ldb-btn-danger ldb-chat-stop-btn" type="button" style="display: none;" aria-label="停止生成">⏹ 停止</button>
                     <button id="ldb-chat-send" class="ldb-chat-send-btn">发送</button>
                 </div>
 
@@ -613,7 +609,7 @@ const NotionSiteUI = {
                 workspaceTip.textContent = `✅ 获取到 ${workspaceData.databases.length} 个数据库，${workspaceData.pages.length} 个页面${noDbHint}${targetWarn}`;
                 workspaceTip.style.color = "var(--ldb-ui-success)";
             } catch (error) {
-                workspaceTip.textContent = `❌ ${error.message}`;
+                workspaceTip.textContent = `❌ ${ErrorModel.summarize(error)}`;
                 workspaceTip.style.color = "var(--ldb-ui-danger)";
             } finally {
                 refreshBtn.disabled = false;

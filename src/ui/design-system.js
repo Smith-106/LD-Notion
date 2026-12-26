@@ -16,31 +16,21 @@ const DesignSystem = {
     // 主题管理
     _theme: "auto",
     _mediaQuery: null,
-
     initTheme: () => {
         DesignSystem._theme = Storage.get(CONFIG.STORAGE_KEYS.THEME_PREFERENCE, CONFIG.DEFAULTS.themePreference);
         DesignSystem._applyTheme();
-        // 监听系统主题变化（auto 模式下自动跟随）
-        // P3 3/3 共识(dsf+glm+qwen): 幂等——重复调用会累积 change 监听, 且旧 MediaQueryList
-        // 引用被覆盖后无法解绑(handler 动态读取 _theme, 无需重新绑定)。
         if (DesignSystem._mediaQuery) return;
         DesignSystem._mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
         DesignSystem._mediaQuery.addEventListener("change", () => {
             if (DesignSystem._theme === "auto") DesignSystem._applyTheme();
         });
     },
-
     setTheme: (theme) => {
         DesignSystem._theme = theme;
         Storage.set(CONFIG.STORAGE_KEYS.THEME_PREFERENCE, theme);
         DesignSystem._applyTheme();
     },
-
-    // v3.14.7 (REV-05 UI-09): 公开重应用入口——面板/浮动按钮在 initTheme 之后动态创建时
-    // 只带 data-ldb-root 不带 data-ldb-theme, 主题偏好被忽略; 创建方在 append 后调用一次。
-    applyTheme: () => {
-        DesignSystem._applyTheme();
-    },
+    applyTheme: () => { DesignSystem._applyTheme(); },
 
     getEffectiveTheme: () => {
         if (DesignSystem._theme === "auto") {
@@ -54,19 +44,17 @@ const DesignSystem = {
         document.querySelectorAll("[data-ldb-root]").forEach(el => {
             el.setAttribute("data-ldb-theme", effective);
         });
-        // 同步所有主题切换按钮(F-UI-11:三态 auto→light→dark→auto,按钮图标反映当前偏好)
+        // 同步所有主题切换按钮(F-UI-11:三态 auto→light→dark→auto，三态图标互斥)
         document.querySelectorAll(".ldb-theme-btn").forEach(btn => {
             if (DesignSystem._theme === "auto") {
                 btn.textContent = "🌗";
                 btn.title = "跟随系统(自动)，点击切换亮色";
             } else if (DesignSystem._theme === "dark") {
-                // P4 收敛(c12 2/3 共识 glm+qwen): 三态循环 dark → auto —— 按 effective 推导
-                // 会承诺「切换亮色」而实际进入 auto(系统为暗色时界面无任何变化)
-                btn.textContent = "🌗";
+                btn.textContent = "🌙";
                 btn.title = "暗色模式，点击切换跟随系统(自动)";
             } else {
-                btn.textContent = "🌙";
-                btn.title = "切换暗色模式";
+                btn.textContent = "☀️";
+                btn.title = "亮色模式，点击切换暗色模式";
             }
         });
     },
@@ -95,36 +83,30 @@ const DesignSystem = {
         .ldb-mini-btn,
         .gclip-float-btn,
         .ldb-undo-toast,
+        .ldb-confirm-overlay,
         .ldb-confirm-dialog {
             --ldb-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-
             --ldb-ui-radius: 14px;
             --ldb-ui-radius-sm: 10px;
             --ldb-ui-radius-xs: 8px;
-
             --ldb-ui-shadow: 0 18px 55px rgba(2, 6, 23, 0.22);
             --ldb-ui-shadow-sm: 0 10px 26px rgba(2, 6, 23, 0.16);
             --ldb-ui-shadow-xs: 0 6px 16px rgba(2, 6, 23, 0.18);
-
-            /* 20260914 odyssey-ui: 徽章底/边主题不变色调 token（styles.js 字面量收敛，值 1:1 保留） */
             --ldb-ui-badge-teal-border: rgba(13, 148, 136, 0.35);
             --ldb-ui-badge-teal-bg: rgba(20, 184, 166, 0.14);
             --ldb-ui-badge-blue-bg: rgba(59, 130, 246, 0.14);
-
             --ldb-ui-text: #0f172a;
-            --ldb-ui-muted: #64748b;
+            --ldb-ui-muted: #475569;
             --ldb-ui-border: rgba(15, 23, 42, 0.14);
-
             --ldb-ui-surface: rgba(255, 255, 255, 0.94);
             --ldb-ui-surface-2: rgba(248, 250, 252, 0.94);
             --ldb-ui-surface-3: rgba(241, 245, 249, 0.94);
-
             --ldb-ui-accent: #2563eb;
             --ldb-ui-accent-2: #7c3aed;
-            
-            /* Accent alpha variants for borders, hover backgrounds */
+            --ldb-ui-on-accent: rgb(253, 253, 255);
             --ldb-ui-accent-alpha-08: rgba(37, 99, 235, 0.08);
             --ldb-ui-accent-alpha-10: rgba(37, 99, 235, 0.10);
+            --ldb-ui-accent-alpha-12: rgba(37, 99, 235, 0.12);
             --ldb-ui-accent-alpha-14: rgba(37, 99, 235, 0.14);
             --ldb-ui-accent-alpha-18: rgba(37, 99, 235, 0.18);
             --ldb-ui-accent-alpha-22: rgba(37, 99, 235, 0.22);
@@ -132,14 +114,15 @@ const DesignSystem = {
             --ldb-ui-accent-alpha-30: rgba(37, 99, 235, 0.30);
             --ldb-ui-accent-alpha-35: rgba(37, 99, 235, 0.35);
             --ldb-ui-accent-alpha-45: rgba(37, 99, 235, 0.45);
-
-            /* 20260914 odyssey-ui A11Y: 亮色 success/warning WCAG AA 修正（白底 3.30/3.19→5.02，状态文本小字号高频使用）；
-               暗色块显式覆盖回原值，暗色视觉 1:1 保留 */
             --ldb-ui-success: #15803d;
             --ldb-ui-warning: #b45309;
             --ldb-ui-danger: #dc2626;
-
-            /* v3.14.7 (REV-21 UI-12): danger/success/warning alpha 变体——消除硬编码 rgba 绕过令牌 */
+            --ldb-ui-warning-btn: #b45309;
+            --ldb-ui-warning-btn-2: #92400e;
+            --ldb-ui-on-warning: rgb(253, 253, 255);
+            --ldb-ui-danger-btn: #dc2626;
+            --ldb-ui-danger-btn-2: #b91c1c;
+            --ldb-ui-on-danger: rgb(253, 253, 255);
             --ldb-ui-danger-alpha-06: rgba(220, 38, 38, 0.06);
             --ldb-ui-danger-alpha-12: rgba(239, 68, 68, 0.12);
             --ldb-ui-danger-alpha-12b: rgba(220, 38, 38, 0.12);
@@ -147,21 +130,19 @@ const DesignSystem = {
             --ldb-ui-success-alpha-06: rgba(22, 163, 74, 0.06);
             --ldb-ui-success-alpha-12: rgba(22, 163, 74, 0.12);
             --ldb-ui-success-alpha-35: rgba(22, 163, 74, 0.35);
+            --ldb-ui-warning-alpha-12: rgba(245, 158, 11, 0.12);
             --ldb-ui-warning-alpha-35: rgba(217, 119, 6, 0.35);
-
+            --ldb-ui-warning-alpha-40: rgba(245, 158, 11, 0.40);
             --ldb-ui-badge-teal: #0f766e;
             --ldb-ui-badge-blue: #1d4ed8;
-
             --ldb-ui-focus-ring: rgba(37, 99, 235, 0.35);
             --ldb-ui-backdrop: rgba(2, 6, 23, 0.35);
-
-            /* Tinted white toward brand hue (light blue) - preserves visual 1:1 */
+            --ldb-ui-backdrop-strong: rgba(2, 6, 23, 0.45);
+            --ldb-ui-scrollbar-track: rgba(255, 255, 255, 0.06);
             --ldb-ui-white: rgb(253, 253, 255);
-
             --ldb-ui-radius-2xs: 6px;
             --ldb-ui-radius-md: 12px;
             --ldb-ui-radius-pill: 999px;
-
             --ldb-ui-spacing-3xs: 2px;
             --ldb-ui-spacing-xs: 4px;
             --ldb-ui-spacing-sm: 6px;
@@ -170,20 +151,16 @@ const DesignSystem = {
             --ldb-ui-spacing-xl: 12px;
             --ldb-ui-spacing-2xl: 14px;
             --ldb-ui-spacing-3xl: 18px;
-
             --ldb-ui-font-size-xs: 11px;
             --ldb-ui-font-size-sm: 12px;
             --ldb-ui-font-size-md: 13px;
             --ldb-ui-font-size-lg: 14px;
             --ldb-ui-font-size-xl: 20px;
             --ldb-ui-font-size-2xl: 22px;
-
             --ldb-ui-z-index-panel: 2147483640;
             --ldb-ui-z-index-panel-top: 2147483641;
             --ldb-ui-z-index-overlay: 2147483646;
             --ldb-ui-z-index-float: 2147483647;
-
-            /* Motion tokens */
             --ldb-ui-ease-out: cubic-bezier(0.25, 1, 0.5, 1);
             --ldb-ui-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
             --ldb-ui-duration-instant: 100ms;
@@ -191,17 +168,12 @@ const DesignSystem = {
             --ldb-ui-duration-normal: 250ms;
             --ldb-ui-duration-slow: 400ms;
             --ldb-ui-duration-entrance: 500ms;
-
-            /* Neutral overlay token - replaces rgba(148,163,184,α) everywhere (slate-400) */
             --ldb-ui-neutral-overlay: 148, 163, 184;
-
             --ldb-ui-warning-bright: #f59e0b;
             --ldb-ui-success-bright: #10b981;
             --ldb-ui-danger-bright: #ef4444;
-
             --ldb-ui-disabled-opacity: 0.5;
             --ldb-ui-disabled-cursor: not-allowed;
-
             font-family: var(--ldb-ui-font);
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
@@ -215,6 +187,7 @@ const DesignSystem = {
         [data-ldb-theme="dark"].ldb-mini-btn,
         [data-ldb-theme="dark"].gclip-float-btn,
         [data-ldb-theme="dark"].ldb-undo-toast,
+        [data-ldb-theme="dark"].ldb-confirm-overlay,
         [data-ldb-theme="dark"].ldb-confirm-dialog,
         [data-ldb-theme="dark"] .ldb-panel,
         [data-ldb-theme="dark"] .ldb-notion-panel,
@@ -223,33 +196,27 @@ const DesignSystem = {
         [data-ldb-theme="dark"] .ldb-mini-btn,
         [data-ldb-theme="dark"] .gclip-float-btn,
         [data-ldb-theme="dark"] .ldb-undo-toast,
+        [data-ldb-theme="dark"] .ldb-confirm-overlay,
         [data-ldb-theme="dark"] .ldb-confirm-dialog {
             --ldb-ui-text: #e5e7eb;
             --ldb-ui-muted: #9ca3af;
             --ldb-ui-border: rgba(148, 163, 184, 0.22);
-
             --ldb-ui-surface: rgba(17, 24, 39, 0.92);
             --ldb-ui-surface-2: rgba(15, 23, 42, 0.92);
             --ldb-ui-surface-3: rgba(2, 6, 23, 0.60);
-
             --ldb-ui-accent: #60a5fa;
             --ldb-ui-accent-2: #c4b5fd;
-
+            --ldb-ui-on-accent: #0f172a;
             --ldb-ui-badge-teal: #2dd4bf;
             --ldb-ui-badge-blue: #93c5fd;
-
-            /* 20260914 odyssey-ui A11Y: 暗色状态色显式覆盖 — success/warning 保持原值（视觉 1:1），
-               danger #dc2626→#ef4444（对 #111827 3.67→4.71 达 WCAG AA） */
             --ldb-ui-success: #16a34a;
             --ldb-ui-warning: #d97706;
             --ldb-ui-danger: #ef4444;
-
             --ldb-ui-focus-ring: rgba(96, 165, 250, 0.35);
-            /* Tinted near-black toward brand hue for dark backdrop */
             --ldb-ui-backdrop: rgba(0, 0, 0, 0.45);
+            --ldb-ui-backdrop-strong: rgba(0, 0, 0, 0.55);
         }
 
-        /* 保留 prefers-color-scheme 作为 auto 模式的回退 */
         @media (prefers-color-scheme: dark) {
             .ldb-panel:not([data-ldb-theme]),
             .ldb-notion-panel:not([data-ldb-theme]),
@@ -257,30 +224,26 @@ const DesignSystem = {
             .ldb-notion-float-btn:not([data-ldb-theme]),
             .ldb-mini-btn:not([data-ldb-theme]),
             .gclip-float-btn:not([data-ldb-theme]),
+            .ldb-confirm-overlay:not([data-ldb-theme]),
             .ldb-confirm-dialog:not([data-ldb-theme]),
             .ldb-undo-toast:not([data-ldb-theme]) {
                 --ldb-ui-text: #e5e7eb;
                 --ldb-ui-muted: #9ca3af;
                 --ldb-ui-border: rgba(148, 163, 184, 0.22);
-
                 --ldb-ui-surface: rgba(17, 24, 39, 0.92);
                 --ldb-ui-surface-2: rgba(15, 23, 42, 0.92);
                 --ldb-ui-surface-3: rgba(2, 6, 23, 0.60);
-
                 --ldb-ui-accent: #60a5fa;
                 --ldb-ui-accent-2: #c4b5fd;
-
+                --ldb-ui-on-accent: #0f172a;
                 --ldb-ui-badge-teal: #2dd4bf;
                 --ldb-ui-badge-blue: #93c5fd;
-
-                /* 20260914 odyssey-ui A11Y: 同上暗色状态色覆盖（.ldb-notion-panel/.gclip-panel 作用域） */
                 --ldb-ui-success: #16a34a;
                 --ldb-ui-warning: #d97706;
                 --ldb-ui-danger: #ef4444;
-
                 --ldb-ui-focus-ring: rgba(96, 165, 250, 0.35);
-                /* Tinted near-black toward brand hue for dark backdrop */
                 --ldb-ui-backdrop: rgba(0, 0, 0, 0.45);
+                --ldb-ui-backdrop-strong: rgba(0, 0, 0, 0.55);
             }
         }
 
@@ -291,13 +254,12 @@ const DesignSystem = {
             color: var(--ldb-ui-text);
         }
 
-        /* UndoManager 撤销 toast — 与 .ldb-confirm-overlay 同型诞生缺陷: 无布局样式时
-           裸 block append 到 body 末尾, 长页面下视口外不可见, 用户删错无法撤销 */
+        /* UndoManager 撤销 toast */
         .ldb-undo-toast {
             position: fixed;
             right: 24px;
             bottom: 24px;
-            z-index: 2147483641;
+            z-index: var(--ldb-ui-z-index-panel-top);
             display: flex;
             align-items: center;
             gap: 10px;
@@ -319,9 +281,10 @@ const DesignSystem = {
             border-radius: var(--ldb-ui-radius-xs);
             border: 1px solid transparent;
             background: var(--ldb-ui-accent);
-            color: #fff;
+            color: var(--ldb-ui-on-accent);
             cursor: pointer;
             font-size: var(--ldb-ui-font-size-sm);
+            font-weight: 600;
         }
         .ldb-undo-progress {
             position: absolute;
@@ -407,7 +370,7 @@ const DesignSystem = {
             border: 1px solid var(--ldb-ui-border);
             border-radius: var(--ldb-ui-radius-xs);
             padding: 8px 10px;
-            outline: none;
+            outline: 2px solid transparent;
         }
 
         .ldb-panel input::placeholder,
@@ -423,6 +386,7 @@ const DesignSystem = {
         .ldb-panel input:focus-visible,
         .ldb-panel select:focus-visible,
         .ldb-panel textarea:focus-visible,
+        .ldb-panel [tabindex]:focus-visible,
         .ldb-notion-panel button:focus-visible,
         .ldb-notion-panel input:focus-visible,
         .ldb-notion-panel select:focus-visible,
@@ -431,11 +395,28 @@ const DesignSystem = {
         .gclip-panel input:focus-visible,
         .gclip-panel select:focus-visible,
         .gclip-panel textarea:focus-visible,
+        .ldb-confirm-dialog button:focus-visible,
+        .ldb-confirm-dialog input:focus-visible,
+        .ldb-undo-toast button:focus-visible,
         .ldb-notion-float-btn:focus-visible,
         .ldb-mini-btn:focus-visible,
         .gclip-float-btn:focus-visible {
-            outline: none;
+            outline: 2px solid transparent;
+            outline-offset: 2px;
             box-shadow: 0 0 0 3px var(--ldb-ui-focus-ring);
+        }
+        @media (forced-colors: active) {
+            .ldb-panel :focus-visible,
+            .ldb-notion-panel :focus-visible,
+            .gclip-panel :focus-visible,
+            .ldb-confirm-dialog :focus-visible,
+            .ldb-undo-toast :focus-visible,
+            .ldb-notion-float-btn:focus-visible,
+            .ldb-mini-btn:focus-visible,
+            .gclip-float-btn:focus-visible {
+                outline: 2px solid Highlight;
+                outline-offset: 2px;
+            }
         }
 
         .ldb-panel,
@@ -498,7 +479,7 @@ const DesignSystem = {
         .gclip-btn {
             border: 1px solid var(--ldb-ui-accent-alpha-35);
             background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-            color: var(--ldb-ui-white);
+            color: var(--ldb-ui-on-accent);
             border-radius: 12px;
             padding: 8px 12px;
             cursor: pointer;
@@ -552,9 +533,9 @@ const DesignSystem = {
         }
 
         .ldb-btn-warning {
-            border: 1px solid rgba(217, 119, 6, 0.35);
-            background: linear-gradient(135deg, var(--ldb-ui-warning-bright) 0%, var(--ldb-ui-warning) 100%);
-            color: var(--ldb-ui-white);
+            border: 1px solid var(--ldb-ui-warning-alpha-35);
+            background: linear-gradient(135deg, var(--ldb-ui-warning-btn) 0%, var(--ldb-ui-warning-btn-2) 100%);
+            color: var(--ldb-ui-on-warning);
             transition: filter var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), transform var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
 
@@ -572,9 +553,9 @@ const DesignSystem = {
         }
 
         .ldb-btn-danger {
-            border: 1px solid rgba(220, 38, 38, 0.35);
-            background: linear-gradient(135deg, var(--ldb-ui-danger-bright) 0%, var(--ldb-ui-danger) 100%);
-            color: var(--ldb-ui-white);
+            border: 1px solid var(--ldb-ui-danger-alpha-35);
+            background: linear-gradient(135deg, var(--ldb-ui-danger-btn) 0%, var(--ldb-ui-danger-btn-2) 100%);
+            color: var(--ldb-ui-on-danger);
             transition: filter var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out), transform var(--ldb-ui-duration-fast) var(--ldb-ui-ease-out);
         }
 
@@ -666,20 +647,20 @@ const DesignSystem = {
         }
 
         .ldb-status.success {
-            border-color: rgba(22, 163, 74, 0.35);
-            background: rgba(22, 163, 74, 0.12);
+            border-color: var(--ldb-ui-success-alpha-35);
+            background: var(--ldb-ui-success-alpha-12);
         }
         .ldb-status.error {
-            border-color: rgba(220, 38, 38, 0.35);
-            background: rgba(220, 38, 38, 0.12);
+            border-color: var(--ldb-ui-danger-alpha-35);
+            background: var(--ldb-ui-danger-alpha-12b);
         }
         .ldb-status.warning {
-            border-color: rgba(245, 158, 11, 0.4);
-            background: rgba(245, 158, 11, 0.12);
+            border-color: var(--ldb-ui-warning-alpha-40);
+            background: var(--ldb-ui-warning-alpha-12);
         }
         .ldb-status.info {
-            border-color: rgba(37, 99, 235, 0.30);
-            background: rgba(37, 99, 235, 0.10);
+            border-color: var(--ldb-ui-accent-alpha-30);
+            background: var(--ldb-ui-accent-alpha-10);
         }
 
         /* 就地状态文本 — 替代内联 color 样式，用于测试按钮旁等持久状态显示 */
@@ -758,18 +739,15 @@ const DesignSystem = {
             }
         }
 
-        /* ConfirmationDialog 全屏遮罩 + 居中卡片 — 诞生缺陷补齐(v2.5.0 起 .ldb-confirm-overlay
-           从未有过 CSS, 对话框裸 display:block 流式 append 到 body 末尾, 长页面下视口外不可见,
-           清空对话/关闭面板等所有确认类操作对用户表现为「按键失效」) */
+        /* ConfirmationDialog 全屏遮罩 + 居中卡片 */
         .ldb-confirm-overlay {
             position: fixed;
             inset: 0;
-            /* 面板 zIndex 为 2147483640, 遮罩必须更高才能盖住面板自身弹出的确认框 */
-            z-index: 2147483641;
+            z-index: var(--ldb-ui-z-index-panel-top);
             display: flex;
             align-items: center;
             justify-content: center;
-            background: rgba(2, 6, 23, 0.45);
+            background: var(--ldb-ui-backdrop-strong);
         }
         .ldb-confirm-dialog {
             background: var(--ldb-ui-surface-2);
@@ -857,14 +835,21 @@ const DesignSystem = {
             color: inherit;
         }
         .ldb-confirm-dialog .ldb-btn-danger {
-            background: var(--ldb-ui-danger);
-            color: #fff;
+            background: var(--ldb-ui-danger-btn);
+            color: var(--ldb-ui-on-danger);
             border-color: transparent;
         }
         .ldb-confirm-dialog .ldb-btn:disabled {
             opacity: 0.55;
             cursor: not-allowed;
         }
+        .ldb-onboarding-card { margin: 10px 0 12px; padding: 10px 12px; border-radius: var(--ldb-ui-radius-sm); border: 1px solid var(--ldb-ui-accent-alpha-30); background: var(--ldb-ui-accent-alpha-12); font-size: var(--ldb-ui-font-size-sm); }
+        .ldb-onboarding-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-weight: 700; }
+        .ldb-onboarding-step { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; line-height: 1.45; }
+        .ldb-onboarding-step.done { color: var(--ldb-ui-success); }
+        .ldb-chat-stop-btn { padding: 8px 10px; border-radius: 10px; font-size: var(--ldb-ui-font-size-sm); white-space: nowrap; }
+        .ldb-report-group { margin-bottom: 8px; padding: 6px 8px; border-radius: var(--ldb-ui-radius-xs); border: 1px solid var(--ldb-ui-border); }
+        .ldb-report-group-title { font-size: var(--ldb-ui-font-size-xs); font-weight: 700; margin-bottom: 4px; color: var(--ldb-ui-text); }
     `,
 
     getChatCSS: () => `
@@ -886,7 +871,7 @@ const DesignSystem = {
         }
         .ldb-panel .ldb-chat-container::-webkit-scrollbar-track,
         .ldb-notion-panel .ldb-chat-container::-webkit-scrollbar-track {
-            background: rgba(255, 255, 255, 0.06);
+            background: var(--ldb-ui-scrollbar-track);
             border-radius: 3px;
         }
         .ldb-panel .ldb-chat-container::-webkit-scrollbar-thumb,
@@ -898,7 +883,7 @@ const DesignSystem = {
         @media (prefers-color-scheme: dark) {
             .ldb-panel:not([data-ldb-theme]) .ldb-chat-container::-webkit-scrollbar-track,
             .ldb-notion-panel:not([data-ldb-theme]) .ldb-chat-container::-webkit-scrollbar-track {
-                background: rgba(255, 255, 255, 0.06);
+                background: var(--ldb-ui-scrollbar-track);
             }
             .ldb-panel:not([data-ldb-theme]) .ldb-chat-container::-webkit-scrollbar-thumb,
             .ldb-notion-panel:not([data-ldb-theme]) .ldb-chat-container::-webkit-scrollbar-thumb {
@@ -907,7 +892,7 @@ const DesignSystem = {
         }
 
         [data-ldb-theme="dark"] .ldb-chat-container::-webkit-scrollbar-track {
-            background: rgba(255, 255, 255, 0.06);
+            background: var(--ldb-ui-scrollbar-track);
         }
         [data-ldb-theme="dark"] .ldb-chat-container::-webkit-scrollbar-thumb {
             background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 70%);
@@ -955,7 +940,7 @@ const DesignSystem = {
         .ldb-panel .ldb-chat-chip,
         .ldb-notion-panel .ldb-chat-chip {
             padding: 6px 12px;
-            background: rgba(148, 163, 184, 0.14);
+            background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 86%);
             border: 1px solid var(--ldb-ui-border);
             border-radius: 999px;
             color: var(--ldb-ui-text);
@@ -973,7 +958,7 @@ const DesignSystem = {
         .ldb-panel .ldb-chat-chip:active,
         .ldb-notion-panel .ldb-chat-chip:active {
             transform: scale(0.96);
-            background: rgba(37, 99, 235, 0.22);
+            background: var(--ldb-ui-accent-alpha-22);
         }
 
         .ldb-panel .ldb-chat-message,
@@ -1007,7 +992,7 @@ const DesignSystem = {
         .ldb-panel .ldb-chat-bubble.user,
         .ldb-notion-panel .ldb-chat-bubble.user {
             background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-            color: var(--ldb-ui-white);
+            color: var(--ldb-ui-on-accent);
             border-bottom-right-radius: 6px;
         }
 
@@ -1037,7 +1022,7 @@ const DesignSystem = {
             width: 6px;
             height: 6px;
             border-radius: 50%;
-            background: rgba(148, 163, 184, 0.9);
+            background: color-mix(in srgb, rgb(var(--ldb-ui-neutral-overlay)), transparent 10%);
             display: inline-block;
             animation: ldb-typing 1.1s infinite ease-in-out;
         }
@@ -1087,11 +1072,12 @@ const DesignSystem = {
         .ldb-notion-panel .ldb-chat-send-btn {
             padding: 8px 12px;
             border-radius: 10px;
-            border: 1px solid rgba(37, 99, 235, 0.35);
+            border: 1px solid var(--ldb-ui-accent-alpha-35);
             background: linear-gradient(135deg, var(--ldb-ui-accent) 0%, var(--ldb-ui-accent-2) 100%);
-            color: var(--ldb-ui-white);
+            color: var(--ldb-ui-on-accent);
             cursor: pointer;
             user-select: none;
+            font-weight: 600;
         }
 
         .ldb-panel .ldb-chat-send-btn:disabled,

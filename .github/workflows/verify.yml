@@ -25,11 +25,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
       - name: Audit dependencies (high+)
         run: npm audit --audit-level=high
 
+      - name: Verify WCAG contrast and token hygiene
+        run: node scripts/verify-contrast-tokens.js
+
+      - name: Verify sync pruning negative check (inverted exit)
+        run: node -e "const r=require('child_process').spawnSync(process.execPath,['scripts/verify-build.js','--negative-check'],{stdio:'inherit'}); if(r.status===0) process.exit(1);"
+
       - name: Verify delivery gate
         run: npm run verify:delivery
+
+      - name: Verify headless Chromium dual-form E2E
+        run: npm run verify:e2e
+
+      - name: Verify performance baseline (10k ledger <50ms)
+        run: node scripts/perf-baseline.js
+
+      - name: Verify 6-point version consistency and release SHA-256
+        run: |
+          node scripts/verify-release-integrity.js --out SHA256SUMS.txt
+          node scripts/verify-release-integrity.js --verify SHA256SUMS.txt
 
       - name: Build docs
         run: npm run docs:build

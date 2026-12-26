@@ -34,6 +34,7 @@ const { Storage } = require("../src/storage");
 const { OperationGuard, OperationLog } = require("../src/security");
 const { CONFIG } = require("../src/config");
 const { BookmarkList } = require("../src/ui/bookmark-list.js");
+const { DedupStore } = require("../src/storage/DedupStore.js");
 const UI = require("../src/ui/main-ui").UI;
 
 function bench(label, fn, iters) {
@@ -99,7 +100,65 @@ results.cases.push(bench("buildBookmarkItemHtml(单项)", () => UI.buildBookmark
         exported: r.exported,
     });
 
+    // ---- Case 4 (M5): 10,000 条导出账本查询与容量淘汰 < 50ms 硬阈值 ----
+    const LEDGER_THRESHOLD_MS = 50;
+    const LEDGER_SIZE = 10000;
+    const memStore = Object.create(null);
+    globalThis.GM_getValue = (k, d) => (Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : d);
+    globalThis.GM_setValue = (k, v) => { memStore[k] = v; };
+    globalThis.GM_deleteValue = (k) => { delete memStore[k]; };
+    DedupStore._batchCaches = Object.create(null);
+
+    const seedMap = Object.create(null);
+    const nowTs = Date.now();
+    for (let i = 0; i < LEDGER_SIZE; i++) {
+        seedMap[`topic-${i}`] = nowTs - (LEDGER_SIZE - i);
+    }
+    memStore[DedupStore.keyFor("linuxdo")] = JSON.stringify(seedMap);
+
+    // 预热 batch 加载，再测量 10,000 次 O(1) 查询与第 10,001 条触发的容量淘汰 + 落盘
+    DedupStore.beginBatch("linuxdo");
+    DedupStore.isDuplicate("linuxdo", "topic-0");
+    const tLookup0 = process.hrtime.bigint();
+    let hitCount = 0;
+    for (let i = 0; i < LEDGER_SIZE; i++) {
+        if (DedupStore.isDuplicate("linuxdo", `topic-${i}`)) hitCount++;
+    }
+    const tLookup1 = process.hrtime.bigint();
+    const lookupMs = Number(tLookup1 - tLookup0) / 1e6;
+
+    const tEvict0 = process.hrtime.bigint();
+    DedupStore.markSeen("linuxdo", "topic-10000");
+    DedupStore.endBatch("linuxdo");
+    const tEvict1 = process.hrtime.bigint();
+    const evictMs = Number(tEvict1 - tEvict0) / 1e6;
+    const remainingCount = Object.keys(DedupStore.getSeen("linuxdo")).length;
+
+    results.cases.push({
+        label: `DedupStore 10,000 条账本查询与容量淘汰 (阈值 <${LEDGER_THRESHOLD_MS}ms)`,
+        iters: LEDGER_SIZE,
+        lookupMs: +lookupMs.toFixed(3),
+        evictMs: +evictMs.toFixed(3),
+        hitCount,
+        remainingCount,
+        thresholdMs: LEDGER_THRESHOLD_MS,
+        passed: lookupMs < LEDGER_THRESHOLD_MS && evictMs < LEDGER_THRESHOLD_MS && hitCount === LEDGER_SIZE && remainingCount <= LEDGER_SIZE,
+    });
+
     fs.mkdirSync(path.dirname(".workflow/perf-baseline.json"), { recursive: true });
     fs.writeFileSync(".workflow/perf-baseline.json", JSON.stringify(results, null, 2), "utf8");
     console.log(JSON.stringify(results, null, 2));
+
+    if (hitCount !== LEDGER_SIZE) {
+        console.error(`[perf-baseline] FAIL: expected ${LEDGER_SIZE} hits, got ${hitCount}`);
+        process.exit(1);
+    }
+    if (remainingCount > LEDGER_SIZE) {
+        console.error(`[perf-baseline] FAIL: capacity eviction failed, remaining=${remainingCount} > ${LEDGER_SIZE}`);
+        process.exit(1);
+    }
+    if (lookupMs >= LEDGER_THRESHOLD_MS || evictMs >= LEDGER_THRESHOLD_MS) {
+        console.error(`[perf-baseline] FAIL: 10k ledger budget exceeded (<${LEDGER_THRESHOLD_MS}ms): lookup=${lookupMs.toFixed(2)}ms, evict=${evictMs.toFixed(2)}ms`);
+        process.exit(1);
+    }
 })();

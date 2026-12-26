@@ -102,6 +102,7 @@ const BLACKLIST = Object.freeze([
     "ldb_float_btn_position",
     "ldb_ext_install_prompt_shown",
     "ldb_mode_conflict_tip_shown",
+    "ldb_onboarding_dismissed",
     // 过滤词/隐私边缘
     "ldb_filter_only_first",
     "ldb_filter_only_op",
@@ -156,6 +157,8 @@ const BLACKLIST = Object.freeze([
     "ldb_obs_dir",
     "ldb_obs_img_mode",
     "ldb_obs_img_dir",
+    "ldb_storage_schema_version",
+    "ldb_backup_rollback_snapshot",
 ]);
 
 const BLACKLIST_SET = new Set(BLACKLIST);

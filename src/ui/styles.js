@@ -179,7 +179,7 @@ const UI_CSS = `
             }
 
             .ldb-toggle-section:focus-visible {
-                outline: none;
+                outline: 2px solid transparent; outline-offset: 2px;
                 box-shadow: 0 0 0 3px var(--ldb-ui-focus-ring);
             }
 

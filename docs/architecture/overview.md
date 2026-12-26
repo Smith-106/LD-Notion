@@ -1,6 +1,6 @@
 # 整体架构
 
-LD-Notion 是一个浏览器侧应用：核心逻辑运行在用户脚本或扩展 content script 中，通过浏览器存储保存非敏感配置，并通过本地加密凭证保险箱保存敏感凭证，再调用外部 API 读写 Notion、AI 服务和 Obsidian。
+LD-Notion 是一个浏览器侧应用：核心逻辑运行在用户脚本或扩展 content script 中，通过浏览器本地隔离存储（GM 存储 / `chrome.storage.local`）保存配置与凭据（敏感字段经 `REDACT_IN_LOGS` 审计脱敏，导出备份支持可选 AES-256-GCM 口令加密），再调用外部 API 读写 Notion、AI 服务和 Obsidian。
 
 ## 模块结构
 
@@ -79,7 +79,7 @@ flowchart TB
 4. 可选 AI 层生成摘要、分类、标签或执行对话式任务。
 5. 写入前进入 OperationGuard。
 6. Notion 或 Obsidian 适配层完成输出。
-7. 非敏感状态、日志和导出记录写回浏览器本地存储；OAuth 凭据自 v3.12.0 起同样保存在浏览器本地 GM 存储（跨页回调可读必需），其它敏感凭证写入本地加密保险箱。
+7. 状态、日志、导出账本与敏感凭据统一写回浏览器本地存储（自 v3.14.3 起原页面内存态保险箱已退役，全链路审计日志由 `REDACT_IN_LOGS` 脱敏，备份支持可选 AES-256-GCM 加密）。
 
 ## 代码定位
 
@@ -98,12 +98,12 @@ flowchart TB
 | 多源适配器注册表 | `src/adapter/`（`AdapterRegistry` + 各 `*Adapter`，bridge 经 lazy accessor 注入） |
 | 多端同步（feature flag 控制,默认 off） | `src/sync/`（`SyncConfig`/`SyncEngine`/`SyncLedger`/`SyncPayload`/`SyncCrypto`/`SyncSerializer`/`SyncFragmenter`/`SyncRateLimiter`/`constants`，经 `CONFIG.MULTI_DEVICE_SYNC_ENABLED` 条件 require） |
 | 同步锁 | `src/sync-lock.js` |
-| 自动化测试 | `tests/`（33 文件 673 用例） |
+| 自动化测试 | `tests/`（140 个测试文件、2101 个用例 + legacy 三件套 + Playwright 双形态 E2E） |
 | UI 手工回归 | `docs/ui-regression-checklist.md` |
 
 ## 设计取舍
 
-- 纯前端部署：安装简单，但共享生产级 secret 仍不适合放进前端；OAuth 三键自 v3.12.0 起走浏览器本地 GM 存储以支持跨页回调，其它敏感凭证通过本地加密保险箱降低明文暴露面。
+- 纯前端部署：安装简单，但共享生产级 secret 仍不适合放进前端；敏感凭据统一存于浏览器本地隔离存储，配合 `REDACT_IN_LOGS` 审计脱敏与可选 AES-256-GCM 加密备份降低泄露面。
 - 单脚本核心：便于 Tampermonkey 分发，但需要构建 seam 来稳定生成扩展版。
 - 权限守卫集中化：减少 AI 与用户触发写入入口的安全漂移。
 - 多来源统一抽象：跨源搜索和推荐更自然，但来源去重策略需要分别处理。

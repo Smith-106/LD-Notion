@@ -2,6 +2,7 @@
 // scripts/extension/content-runtime.js — MV3 Content Script 运行时与 GM_* API 垫片生成器。
 
 const { GENERATED_SECTION_MARKERS } = require("./userscript-patcher");
+const { buildStorageAndLeaseShim } = require("./content-storage-shim");
 
 function buildGmShim(scriptVersion = "") {
     return `${GENERATED_SECTION_MARKERS.gmShimStart}
@@ -20,202 +21,7 @@ const GM_info = {
     platform: { name: "chrome" },
 };
 
-// Storage 垫片 — 同步封装异步 chrome.storage.local
-// 因为原脚本使用同步 GM_getValue/GM_setValue，
-// 我们使用一个内存缓存 + 异步回写的策略
-const _gmStorage = Object.create(null);
-const _pendingWrites = Object.create(null);
-let _writeFlushScheduled = false;
-const _localWriteEchoes = Object.create(null);
-const _LOCAL_ECHO_TTL_MS = 2000;
-const _LOCAL_ECHO_MAX_PER_KEY = 32;
-
-function _recordLocalEcho(key, hasValue, value) {
-    const now = Date.now();
-    let queue = _localWriteEchoes[key];
-    if (!queue) {
-        queue = [];
-        _localWriteEchoes[key] = queue;
-    } else {
-        while (queue.length && queue[0].expiresAt < now) {
-            queue.shift();
-        }
-    }
-    queue.push({
-        hasValue,
-        value,
-        expiresAt: now + _LOCAL_ECHO_TTL_MS,
-    });
-    if (queue.length > _LOCAL_ECHO_MAX_PER_KEY) {
-        queue.splice(0, queue.length - _LOCAL_ECHO_MAX_PER_KEY);
-    }
-}
-
-function _consumeLocalEcho(key, change) {
-    const queue = _localWriteEchoes[key];
-    if (!queue || !queue.length) return false;
-    const now = Date.now();
-    while (queue.length && queue[0].expiresAt < now) {
-        queue.shift();
-    }
-    if (!queue.length) {
-        delete _localWriteEchoes[key];
-        return false;
-    }
-    const hasNew = !!(change && typeof change.newValue !== "undefined");
-    const newVal = hasNew ? change.newValue : undefined;
-    for (let i = 0; i < queue.length; i++) {
-        const entry = queue[i];
-        let same = false;
-        if (entry.hasValue === hasNew) {
-            if (!hasNew || entry.value === newVal) {
-                same = true;
-            } else if (typeof entry.value === "object" && entry.value !== null && typeof newVal === "object" && newVal !== null) {
-                try {
-                    same = JSON.stringify(entry.value) === JSON.stringify(newVal);
-                } catch (_) {
-                    same = false;
-                }
-            }
-        }
-        if (same) {
-            queue.splice(i, 1);
-            if (!queue.length) delete _localWriteEchoes[key];
-            return true;
-        }
-    }
-    return false;
-}
-
-function _flushPendingWrites() {
-    _writeFlushScheduled = false;
-    const batch = { ..._pendingWrites };
-    for (const k of Object.keys(_pendingWrites)) delete _pendingWrites[k];
-    const keys = Object.keys(batch);
-    if (keys.length > 0) {
-        for (const k of keys) {
-            _recordLocalEcho(k, true, batch[k]);
-        }
-        try {
-            const p = chrome.storage.local.set(batch, () => {
-                if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
-                    console.warn("[LD-Notion] chrome.storage.local.set 失败:", chrome.runtime.lastError.message);
-                }
-            });
-            if (p && typeof p.catch === "function") {
-                p.catch((err) => console.warn("[LD-Notion] chrome.storage.local.set 失败:", (err && err.message) || err));
-            }
-        } catch (err) {
-            console.warn("[LD-Notion] chrome.storage.local.set 异常:", (err && err.message) || err);
-        }
-    }
-}
-
-let _gmInitDone = false;
-const _gmPreInitChanges = [];
-
-function _gmInitStorage() {
-    return new Promise((resolve) => {
-        chrome.storage.local.get(null, (data) => {
-            if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
-                console.warn("[LD-Notion] chrome.storage.local.get 失败:", chrome.runtime.lastError.message);
-            }
-            Object.assign(_gmStorage, data || {});
-            // F-31: 重放初始化期间到达的 onChanged，防止陈旧 get 快照覆盖期间更新
-            while (_gmPreInitChanges.length > 0) {
-                const queued = _gmPreInitChanges.shift();
-                for (const key of Object.keys(queued)) {
-                    const ch = queued[key];
-                    if (ch && typeof ch.newValue !== "undefined") {
-                        _gmStorage[key] = ch.newValue;
-                    } else {
-                        delete _gmStorage[key];
-                    }
-                }
-            }
-            _gmInitDone = true;
-            resolve();
-        });
-    });
-}
-
-function GM_getValue(key, defaultValue) {
-    if (Object.prototype.hasOwnProperty.call(_gmStorage, key)) return _gmStorage[key];
-    return defaultValue;
-}
-
-function GM_setValue(key, value) {
-    const hasKey = Object.prototype.hasOwnProperty.call(_gmStorage, key);
-    // IMP-M11: 相同原始值写操作短路，避免无意义 chrome.storage.local.set 与回声队列膨胀
-    if (hasKey && (value === null || typeof value !== "object") && Object.is(_gmStorage[key], value)) {
-        return;
-    }
-    _gmStorage[key] = value;
-    _pendingWrites[key] = value;
-    if (!_writeFlushScheduled) {
-        _writeFlushScheduled = true;
-        if (typeof queueMicrotask === "function") {
-            queueMicrotask(_flushPendingWrites);
-        } else {
-            setTimeout(_flushPendingWrites, 0);
-        }
-    }
-}
-
-function GM_deleteValue(key) {
-    delete _gmStorage[key];
-    delete _pendingWrites[key];
-    _recordLocalEcho(key, false, undefined);
-    try {
-        const p = chrome.storage.local.remove(key, () => {
-            if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) {
-                console.warn("[LD-Notion] chrome.storage.local.remove 失败:", chrome.runtime.lastError.message);
-            }
-        });
-        if (p && typeof p.catch === "function") {
-            p.catch((err) => console.warn("[LD-Notion] chrome.storage.local.remove 失败:", (err && err.message) || err));
-        }
-    } catch (err) {
-        console.warn("[LD-Notion] chrome.storage.local.remove 异常:", (err && err.message) || err);
-    }
-}
-
-// 跨页配置变更监听垫片(三模型共识):chrome.storage.onChanged 映射为 GM_addValueChangeListener
-var _gmValueChangeListeners = Object.create(null);
-function GM_addValueChangeListener(key, callback) {
-    if (typeof callback !== "function") return 0;
-    if (!_gmValueChangeListeners[key]) _gmValueChangeListeners[key] = [];
-    _gmValueChangeListeners[key].push(callback);
-    return _gmValueChangeListeners[key].length;
-}
-if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName !== "local") return;
-        if (!_gmInitDone) {
-            _gmPreInitChanges.push(changes);
-        }
-        for (const key of Object.keys(changes)) {
-            const change = changes[key];
-            // v3.14.6 (AUD-ARCH-04): 内存快照随 onChanged 回写 —— 跨 tab 修改本页可见
-            if (change && typeof change.newValue !== "undefined") {
-                _gmStorage[key] = change.newValue;
-            } else {
-                delete _gmStorage[key];
-            }
-            const isLocalEcho = _consumeLocalEcho(key, change);
-            const remote = !isLocalEcho;
-            const cbs = _gmValueChangeListeners[key];
-            if (!cbs || !cbs.length) continue;
-            for (const cb of cbs) {
-                try {
-                    // v3.14.6 (AUD-ARCH-04) & REV-M02: 参数序对齐 TM —— (key, oldValue, newValue, remote)
-                    // 本页写入回声 remote=false，其他 tab/popup 写入 remote=true
-                    cb(key, change && change.oldValue, change && typeof change.newValue !== "undefined" ? change.newValue : undefined, remote);
-                } catch (_) { /* 回调失败不影响存储 */ }
-            }
-        }
-    });
-}
+${buildStorageAndLeaseShim()}
 
 function _gmBytesToBase64(bytes) {
     let binary = "";
@@ -236,16 +42,80 @@ function _gmBase64ToUint8(b64) {
     return bytes;
 }
 
-// HTTP 请求垫片 — 通过 background service worker 代理（完整支持二进制请求体与 blob/arraybuffer/json responseType）
+// M2: MV3 SW 保活心跳连接管理（仅在有在途长请求时维持连接，空闲即释放）
+let _gmKeepalivePort = null;
+let _gmKeepaliveTimer = null;
+let _gmInflightRequests = 0;
+let _gmRequestSeq = 0;
+
+function _acquireKeepalive() {
+    _gmInflightRequests += 1;
+    if (_gmKeepalivePort || typeof chrome === "undefined" || !chrome.runtime || typeof chrome.runtime.connect !== "function") {
+        return;
+    }
+    try {
+        const port = chrome.runtime.connect({ name: "ld-notion-keepalive" });
+        _gmKeepalivePort = port;
+        if (port && port.onDisconnect && typeof port.onDisconnect.addListener === "function") {
+            port.onDisconnect.addListener(() => {
+                if (_gmKeepalivePort === port) {
+                    _gmKeepalivePort = null;
+                    if (_gmKeepaliveTimer) {
+                        clearInterval(_gmKeepaliveTimer);
+                        _gmKeepaliveTimer = null;
+                    }
+                }
+            });
+        }
+        if (typeof setInterval === "function") {
+            _gmKeepaliveTimer = setInterval(() => {
+                if (!_gmKeepalivePort) return;
+                try { _gmKeepalivePort.postMessage({ type: "ping" }); } catch (_) {}
+            }, 20000);
+        }
+    } catch (_) {
+        _gmKeepalivePort = null;
+    }
+}
+
+function _releaseKeepalive() {
+    _gmInflightRequests = Math.max(0, _gmInflightRequests - 1);
+    if (_gmInflightRequests === 0) {
+        if (_gmKeepaliveTimer) {
+            clearInterval(_gmKeepaliveTimer);
+            _gmKeepaliveTimer = null;
+        }
+        if (_gmKeepalivePort) {
+            try { _gmKeepalivePort.disconnect(); } catch (_) {}
+            _gmKeepalivePort = null;
+        }
+    }
+}
+
+// HTTP 请求垫片 — 通过 background service worker 代理（支持二进制、保活心跳与真实 abort() 取消句柄）
 function GM_xmlhttpRequest(details) {
-    const { method, url, headers, data, responseType, onload, onerror, timeout, ontimeout, anonymous } = details || {};
+    const { method, url, headers, data, responseType, onload, onerror, onabort, timeout, ontimeout, anonymous } = details || {};
+    const requestId = "gmxhr_" + (++_gmRequestSeq) + "_" + Date.now();
+    let settled = false;
+    let aborted = false;
+    let keepaliveHeld = false;
+
+    const releaseOnce = () => {
+        if (!keepaliveHeld) return;
+        keepaliveHeld = false;
+        _releaseKeepalive();
+    };
 
     const dispatch = (serializedData, bodyEncoding) => {
+        if (aborted || settled) return;
+        keepaliveHeld = true;
+        _acquireKeepalive();
         try {
             chrome.runtime.sendMessage(
                 {
                     type: "GM_xmlhttpRequest",
                     payload: {
+                        requestId,
                         method,
                         url,
                         headers,
@@ -257,8 +127,15 @@ function GM_xmlhttpRequest(details) {
                     }
                 },
                 (response) => {
+                    releaseOnce();
+                    if (settled) return;
+                    settled = true;
                     if (chrome.runtime.lastError) {
                         if (onerror) onerror({ error: chrome.runtime.lastError.message });
+                        return;
+                    }
+                    if (response && response.aborted) {
+                        if (typeof onabort === "function") onabort({ error: "aborted" });
                         return;
                     }
                     if (response && response.success) {
@@ -300,27 +177,55 @@ function GM_xmlhttpRequest(details) {
                 }
             );
         } catch (err) {
-            if (onerror) onerror({ error: (err && err.message) || String(err) });
+            releaseOnce();
+            if (!settled) {
+                settled = true;
+                if (onerror) onerror({ error: (err && err.message) || String(err) });
+            }
+        }
+    };
+
+    const handle = {
+        abort() {
+            if (settled || aborted) return;
+            aborted = true;
+            settled = true;
+            releaseOnce();
+            try {
+                if (typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function") {
+                    chrome.runtime.sendMessage(
+                        { type: "GM_xmlhttpRequest_abort", payload: { requestId } },
+                        () => { void (chrome.runtime && chrome.runtime.lastError); }
+                    );
+                }
+            } catch (_) { /* 扩展上下文不可用时静默 */ }
+            if (typeof onabort === "function") {
+                onabort({ error: "aborted" });
+            }
         }
     };
 
     if (data instanceof ArrayBuffer) {
         dispatch(_gmBytesToBase64(new Uint8Array(data)), "base64");
-        return;
+        return handle;
     }
     if (ArrayBuffer.isView(data)) {
         dispatch(_gmBytesToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)), "base64");
-        return;
+        return handle;
     }
     if (typeof Blob !== "undefined" && data instanceof Blob) {
         data.arrayBuffer()
             .then((buf) => dispatch(_gmBytesToBase64(new Uint8Array(buf)), "base64"))
             .catch((err) => {
-                if (onerror) onerror({ error: (err && err.message) || String(err) });
+                if (!settled) {
+                    settled = true;
+                    if (onerror) onerror({ error: (err && err.message) || String(err) });
+                }
             });
-        return;
+        return handle;
     }
     dispatch(data, "");
+    return handle;
 }
 
 // 通知垫片
@@ -353,6 +258,25 @@ function _isTrustedBookmarkBridgeOrigin() {
             || host === "notion.so" || host.endsWith(".notion.so");
     } catch { return false; }
 }
+
+// M2: 每会话密码学随机 Nonce，防止页面脚本无授权伪造书签桥接 CustomEvent
+// 无安全随机源时 fail-closed 返回空串（所有桥接监听将拒绝请求，绝不降级到 Math.random）
+function _generateBookmarkBridgeNonce() {
+    const cryptoApi = (typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function")
+        ? crypto
+        : (typeof window !== "undefined" && window.crypto && typeof window.crypto.getRandomValues === "function" ? window.crypto : null);
+    if (!cryptoApi) {
+        return "";
+    }
+    const bytes = new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    let hex = "";
+    for (let i = 0; i < bytes.length; i++) {
+        hex += bytes[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+}
+const _bookmarkBridgeNonce = _isTrustedBookmarkBridgeOrigin() ? _generateBookmarkBridgeNonce() : "";
 
 function _extBookmarkRpc(action, payload, options) {
     return new Promise((resolve, reject) => {
@@ -404,6 +328,15 @@ function _injectBookmarkBridgeMarker() {
     const marker = document.createElement("meta");
     marker.name = "ld-notion-ext";
     marker.content = "ready";
+    if (_bookmarkBridgeNonce) {
+        if (typeof marker.setAttribute === "function") {
+            marker.setAttribute("data-nonce", _bookmarkBridgeNonce);
+        }
+        if (marker.dataset && typeof marker.dataset === "object") {
+            marker.dataset.nonce = _bookmarkBridgeNonce;
+        }
+        marker["data-nonce"] = _bookmarkBridgeNonce;
+    }
     mount.appendChild(marker);
 }
 
@@ -434,8 +367,8 @@ function rejectBookmarkBridgeRequest(requestId, error) {
 ${GENERATED_SECTION_MARKERS.bookmarkEventBridgeStart}
 window.addEventListener("ld-notion-request-bookmarks", async (event) => {
     if (!_isTrustedBookmarkBridgeOrigin()) return;
-    const { requestId, folderId } = event.detail || {};
-    if (!requestId) return;
+    const { requestId, folderId, nonce } = event.detail || {};
+    if (!requestId || !_bookmarkBridgeNonce || nonce !== _bookmarkBridgeNonce) return;
     try {
         const data = folderId
             ? await _extBookmarkRpc("getChildren", { folderId })
@@ -448,8 +381,8 @@ window.addEventListener("ld-notion-request-bookmarks", async (event) => {
 
 window.addEventListener("ld-notion-search-bookmarks", async (event) => {
     if (!_isTrustedBookmarkBridgeOrigin()) return;
-    const { requestId, query } = event.detail || {};
-    if (!requestId) return;
+    const { requestId, query, nonce } = event.detail || {};
+    if (!requestId || !_bookmarkBridgeNonce || nonce !== _bookmarkBridgeNonce) return;
     try {
         const data = await _extBookmarkRpc("search", { query: query || "" });
         dispatchBookmarkBridgeResponse({ requestId, success: true, data });
@@ -461,8 +394,8 @@ window.addEventListener("ld-notion-search-bookmarks", async (event) => {
 // 20260914: 书签写回整理 —— 白名单仅 ensureFolder/move，实际在 background service worker 执行。
 window.addEventListener("ld-notion-organize-bookmarks", async (event) => {
     if (!_isTrustedBookmarkBridgeOrigin()) return;
-    const { requestId, operations } = event.detail || {};
-    if (!requestId || !Array.isArray(operations)) return;
+    const { requestId, operations, nonce } = event.detail || {};
+    if (!requestId || !Array.isArray(operations) || !_bookmarkBridgeNonce || nonce !== _bookmarkBridgeNonce) return;
     try {
         const data = await _extBookmarkRpc("organize", { operations });
         dispatchBookmarkBridgeResponse({ requestId, success: true, data });
@@ -472,34 +405,61 @@ window.addEventListener("ld-notion-organize-bookmarks", async (event) => {
 });
 ${GENERATED_SECTION_MARKERS.bookmarkEventBridgeEnd}
 
-// Popup 消息监听 — 接收来自 popup.js 的快捷操作指令（F-15: 纯隔离世界内存回调，不再经共享 window.dispatchEvent）
+// Popup 消息监听 — 接收来自 popup.js 的快捷操作指令（F-15: 纯隔离世界内存回调；M4: 去重消费持久化意图）
 ${GENERATED_SECTION_MARKERS.popupMessageBridgeStart}
+let _lastHandledPopupActionId = "";
+function _dispatchTrustedPopupAction(detail, actionId) {
+    if (actionId && actionId === _lastHandledPopupActionId) return;
+    if (actionId) _lastHandledPopupActionId = actionId;
+    const handler = typeof globalThis !== "undefined" ? globalThis.__LD_NOTION_HANDLE_POPUP_ACTION__ : null;
+    if (typeof handler === "function") {
+        globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
+        try {
+            handler(detail);
+        } finally {
+            globalThis.__LD_NOTION_POPUP_TRUSTED__ = false;
+        }
+        return;
+    }
+    if (typeof globalThis !== "undefined") {
+        if (!Array.isArray(globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__)) {
+            globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__ = [];
+        }
+        globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.push(detail);
+    }
+}
+function _consumePersistedPopupAction() {
+    try {
+        const host = typeof location !== "undefined" ? String(location.hostname || "").toLowerCase() : "";
+        const proto = typeof location !== "undefined" ? String(location.protocol || "") : "";
+        if (proto !== "https:" || (host !== "linux.do" && !host.endsWith(".linux.do"))) return;
+        const raw = _gmStorage["ldb_pending_popup_action"];
+        if (!raw || typeof raw !== "object" || typeof raw.action !== "string") return;
+        delete _gmStorage["ldb_pending_popup_action"];
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local && typeof chrome.storage.local.remove === "function") {
+            chrome.storage.local.remove("ldb_pending_popup_action");
+        }
+        const ts = Number(raw.ts || 0);
+        if (!ts || Date.now() - ts > 60000) return;
+        const detail = raw.source ? { action: raw.action, source: raw.source } : { action: raw.action };
+        _dispatchTrustedPopupAction(detail, raw.actionId || String(ts));
+    } catch (_) { /* 忽略意图恢复异常 */ }
+}
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const ownId = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id;
     if (ownId && (!sender || sender.id !== ownId)) return false;
-    const dispatchTrusted = (detail) => {
-        const handler = typeof globalThis !== "undefined" ? globalThis.__LD_NOTION_HANDLE_POPUP_ACTION__ : null;
-        if (typeof handler === "function") {
-            globalThis.__LD_NOTION_POPUP_TRUSTED__ = true;
-            try {
-                handler(detail);
-            } finally {
-                globalThis.__LD_NOTION_POPUP_TRUSTED__ = false;
-            }
-            return;
-        }
-        if (typeof globalThis !== "undefined") {
-            if (!Array.isArray(globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__)) {
-                globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__ = [];
-            }
-            globalThis.__LD_NOTION_PENDING_POPUP_ACTIONS__.push(detail);
-        }
-    };
+    const actionId = message && message.actionId ? String(message.actionId) : "";
     if (message && message.type === "LD_NOTION_IMPORT_BOOKMARKS") {
-        dispatchTrusted({ action: "import-bookmarks" });
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local && typeof chrome.storage.local.remove === "function") {
+            chrome.storage.local.remove("ldb_pending_popup_action");
+        }
+        _dispatchTrustedPopupAction({ action: "import-bookmarks" }, actionId);
         sendResponse({ ok: true });
     } else if (message && message.type === "LD_NOTION_SET_BOOKMARK_SOURCE") {
-        dispatchTrusted({ action: "set-bookmark-source", source: message.source || "linuxdo" });
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local && typeof chrome.storage.local.remove === "function") {
+            chrome.storage.local.remove("ldb_pending_popup_action");
+        }
+        _dispatchTrustedPopupAction({ action: "set-bookmark-source", source: message.source || "linuxdo" }, actionId);
         sendResponse({ ok: true });
     }
 });
@@ -527,6 +487,7 @@ try {
 // 等待 Storage 初始化完成后再执行主逻辑
 (async function () {
     await _gmInitStorage();
+    _consumePersistedPopupAction();
 
     // === 原始脚本逻辑（IIFE 内部，已补丁 BookmarkBridge） ===
     "use strict";

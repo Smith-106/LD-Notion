@@ -336,7 +336,7 @@ const AISchema = {
                         const hit = text.indexOf(marker, searchFrom);
                         if (hit === -1 || hit + ticks > limit) break;
                         const beforeOk = hit === 0 || text[hit - 1] !== "`";
-                        const afterOk = hit + ticks >= limit || text[hit + ticks] !== "`";
+                        const afterOk = text[hit + ticks] !== "`";
                         if (beforeOk && afterOk) {
                             closeIdx = hit;
                             break;
@@ -681,22 +681,97 @@ const AISchema = {
         return { ok: true };
     },
 
-    // 统一 AI JSON 解析入口：正则提取 + JSON.parse + 按 name 路由校验。
+    // 校验 Agent 工具调用对象（toolCall）：拒绝缺失/非字符串/原型链键 tool、非对象/原型污染 args、非字符串 thought。
+    validateToolCallSchema: (data) => {
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            return { ok: false, reason: "AI 返回的 toolCall 不是对象" };
+        }
+        if (typeof data.tool !== "string" || !data.tool.trim() || data.tool.length > 64) {
+            return { ok: false, reason: "AI 返回的 toolCall 缺少有效的 tool 字符串" };
+        }
+        if (AISchema.FORBIDDEN_PROP_NAMES.has(data.tool.trim())) {
+            return { ok: false, reason: "AI 返回的 toolCall 使用了禁止的原型键" };
+        }
+        if (data.args !== undefined) {
+            if (!data.args || typeof data.args !== "object" || Array.isArray(data.args)) {
+                return { ok: false, reason: "AI 返回的 toolCall.args 必须是普通对象" };
+            }
+            const argKeys = Object.keys(data.args);
+            if (argKeys.length > 64) {
+                return { ok: false, reason: "AI 返回的 toolCall.args 参数数量过多" };
+            }
+            for (const key of argKeys) {
+                if (AISchema.FORBIDDEN_PROP_NAMES.has(key)) {
+                    return { ok: false, reason: "AI 返回的 toolCall.args 包含禁止的原型键" };
+                }
+            }
+        }
+        if (data.thought !== undefined && typeof data.thought !== "string") {
+            return { ok: false, reason: "AI 返回的 toolCall.thought 不是字符串" };
+        }
+        return { ok: true };
+    },
+
+    // 平衡括号 JSON 对象扫描器（替代贪婪 /\{[\s\S]*\}/）：
+    // 严格追踪 JSON 字符串与转义字符，防止跨多个 JSON 块误吞或字符串内括号破坏配对。
+    extractBalancedJsonObject: (rawText) => {
+        const text = String(rawText || "");
+        let sawOpenBrace = false;
+        let lastParseError = null;
+        for (let start = 0; start < text.length; start++) {
+            if (text[start] !== "{") continue;
+            sawOpenBrace = true;
+            let depth = 0;
+            let inString = false;
+            let escaped = false;
+            for (let i = start; i < text.length; i++) {
+                const ch = text[i];
+                if (inString) {
+                    if (escaped) {
+                        escaped = false;
+                    } else if (ch === "\\") {
+                        escaped = true;
+                    } else if (ch === "\"") {
+                        inString = false;
+                    }
+                    continue;
+                }
+                if (ch === "\"") {
+                    inString = true;
+                } else if (ch === "{") {
+                    depth++;
+                } else if (ch === "}") {
+                    depth--;
+                    if (depth === 0) {
+                        const candidate = text.slice(start, i + 1);
+                        try {
+                            return { ok: true, value: JSON.parse(candidate), raw: candidate };
+                        } catch (error) {
+                            lastParseError = error;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!sawOpenBrace) {
+            return { ok: false, reason: "AI 响应中未找到 JSON" };
+        }
+        return {
+            ok: false,
+            reason: `AI 返回的 JSON 格式无效: ${lastParseError ? lastParseError.message : "括号未闭合"}`,
+        };
+    },
+
+    // 统一 AI JSON 解析入口：平衡括号提取 + JSON.parse + 按 name 路由校验。
     // name ∈ {"extractToDatabase"|"generatePages"|"editPlan"|"intent"|"agentPlan"|"toolCall"|"bookmarkSummary"|"workspaceConnection"}。
     // 返回 { ok: true, value } 或 { ok: false, reason }。
     parseAIJson: (name, rawText) => {
         if (!rawText) return { ok: false, reason: "AI 响应为空" };
-        // P4 共识(3/3): 非字符串 truthy 值(对象/数组/数字)直接 .match 抛 TypeError 逃逸 {ok:false} 契约
         if (typeof rawText !== "string") return { ok: false, reason: "AI 响应不是字符串" };
-        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) return { ok: false, reason: "AI 响应中未找到 JSON" };
-        let parsed;
-        try {
-            parsed = JSON.parse(jsonMatch[0]);
-        } catch (error) {
-            return { ok: false, reason: `AI 返回的 JSON 格式无效: ${error.message}` };
-        }
-        // 按 name 路由结构校验（ISS-013 全 8 消费点迁移后均走接缝校验）
+        const extracted = AISchema.extractBalancedJsonObject(rawText);
+        if (!extracted.ok) return extracted;
+        const parsed = extracted.value;
         const validators = {
             extractToDatabase: AISchema.validateExtractToDatabaseSchema,
             bookmarkSummary: AISchema.validateBookmarkSummarySchema,
@@ -704,6 +779,7 @@ const AISchema = {
             generatePages: AISchema.validateGeneratePagesSchema,
             agentPlan: AISchema.validateAgentPlanSchema,
             intent: AISchema.validateIntentSchema,
+            toolCall: AISchema.validateToolCallSchema,
             workspaceConnection: AISchema.validateWorkspaceConnectionSchema,
         };
         const validator = validators[name];
@@ -711,7 +787,6 @@ const AISchema = {
             const r = validator(parsed);
             if (!r.ok) return r;
         }
-        // toolCall 等未注册 name：仅返回 parsed，结构校验由消费点按需调用对应 validate* 函数
         return { ok: true, value: parsed };
     },
 };

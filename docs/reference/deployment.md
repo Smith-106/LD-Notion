@@ -47,10 +47,21 @@ flowchart TD
 
 - `.github/workflows/verify.yml`
   - 触发：`pull_request`、推送到 `main`
-  - 作用：执行 `npm ci`、`npm run verify:delivery`、`npm run docs:build`
+  - 作用：
+    1. `npm ci` 与 `npx playwright install --with-deps chromium`
+    2. `npm audit --audit-level=high`（高危及以上依赖漏洞清零）
+    3. `node scripts/verify-contrast-tokens.js`（WCAG 2.2 AA 对比度、零原始色值、零硬编码 `z-index`、`forced-colors` 校验）
+    4. 反向校验 `scripts/verify-build.js --negative-check`（确认 `src/sync/` 编译期剪枝护栏有效）
+    5. `npm run verify:delivery`（含 `verify:baseline` + `ARCH-01~ARCH-10` + 构建与扩展表面验证）
+    6. `npm run verify:e2e`（Playwright 无头 Chromium 双形态 E2E）
+    7. `node scripts/perf-baseline.js`（10k 账本查询与淘汰 `<50ms` 性能基准）
+    8. `node scripts/verify-release-integrity.js --out SHA256SUMS.txt && --verify SHA256SUMS.txt`（6 端版本一致 + 产物 SHA-256 校验）
+    9. `npm run docs:build`
 - `.github/workflows/build-extension-release.yml`
   - 触发：`release.published`、手动 `workflow_dispatch`
-  - 作用：先跑完整 `verify:delivery` 交付闸门，再打包 `chrome-extension-full` ZIP 并上传到 Release
+  - 作用：校验 tag 格式 → 跑完整 `npm run verify:delivery` → 生成并复验 `SHA256SUMS.txt` → 打包 `LD-Notion-chrome-extension-full-<tag>.zip` → 通过独立 `contents: write` Job 上传扩展 ZIP、单文件 `LinuxDo-Bookmarks-to-Notion.user.js` 与 `SHA256SUMS.txt` 至 GitHub Release。
+
+> `SHA256SUMS.txt` 位于 `.gitignore`，仅在本地完整性复验与 CI/Release 流水线中动态生成，并作为 GitHub Release 资产发布，不纳入 Git 源码跟踪。
 
 ## Local commands
 

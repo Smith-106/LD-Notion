@@ -180,8 +180,9 @@ describe("debug-aipanel-keys: 确认对话框可见性 + 请求错误文案回�
         expect(css).toContain(".ldb-confirm-overlay");
         // fixed 全屏居中 — 否则裸 block 流式 append 到 body 末尾, 长页面下视口外不可见
         expect(css).toMatch(/\.ldb-confirm-overlay\s*\{[^}]*position:\s*fixed/);
-        // 遮罩 z-index 必须高于面板(2147483640), 否则被面板自身盖住
-        expect(css).toMatch(/\.ldb-confirm-overlay\s*\{[^}]*z-index:\s*2147483641/);
+        // 遮罩 z-index 必须高于面板(2147483640), 否则被面板自身盖住（M4 收束至 --ldb-ui-z-index-panel-top: 2147483641）
+        expect(css).toContain("--ldb-ui-z-index-panel-top: 2147483641;");
+        expect(css).toMatch(/\.ldb-confirm-overlay\s*\{[^}]*z-index:\s*(?:2147483641|var\(--ldb-ui-z-index-panel-top\))/);
         expect(css).toContain(".ldb-confirm-dialog");
     });
     it("AI/上传 onerror 不再裸串化对象参数(全部走 Utils.formatRequestError)", () => {

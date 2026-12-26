@@ -1,6 +1,6 @@
 "use strict";
 /**
- * scripts/arch-guard.js — 零依赖 O(N) 确定性架构边界静态护栏（ARCH-01 ~ ARCH-09）
+ * scripts/arch-guard.js — 零依赖 O(N) 确定性架构边界静态护栏（ARCH-01 ~ ARCH-10）
  *
  * 用法:
  *   node scripts/arch-guard.js         # 校验当前仓库，违规时退出码 1
@@ -68,6 +68,7 @@ const PUBLIC_SEAM_WHITELIST = Object.freeze(new Set([
     "src/security/guarded-write.js",
     "src/errors/ErrorModel.js",
     "src/utils/sha256.js",
+    "src/utils/backup-crypto.js",
     "src/storage/SyncState.js",
     "src/storage/DedupStore.js",
     "src/api/constants.js",
@@ -89,19 +90,35 @@ const ZERO_PANEL_SELECTOR_LAYERS = Object.freeze(new Set([
 ]));
 const BUCKET_B_LAYERS = Object.freeze(new Set(["security", "auth"]));
 const BUCKET_B_DOM_RATCHET = Object.freeze({
-    "src/security/index.js": 13,
-    "src/auth/index.js": 8,
+    "src/security/index.js": 11,
+    "src/auth/index.js": 7,
 });
 
 const WORKSPACE_ALLOWED_CALLERS = Object.freeze(new Set(["ui", "coordination", "main"]));
-const NOTION_WRITE_METHOD_RX = /\bNotionAPI\s*\.\s*(createChildPage|createPageObject|createDatabasePage|createDatabase|createComment|updateDatabase|updatePage|updatePageMeta|updatePageMarkdown|updateBlock|appendBlocks|deleteBlock|archivePage|uploadFileToNotion|uploadFileContent)\b/g;
+// ARCH-07 (M6): 全仓 Notion 写边界 —— 仅 API 原语层与已收束至 OperationGuard/GuardedWrite 的写入适配器允许调用 NotionAPI 写入方法
+const ARCH07_AUTHORIZED_WRITE_FILES = Object.freeze(new Set([
+    "src/api/index.js",
+    "src/api/notion-upload.js",
+    "src/api/chunked-write.js",
+    "src/workspace/ports.js",
+    "src/ai/index.js",
+    "src/ai/ai-classifier.js",
+    "src/ai/handlers/batch.js",
+    "src/ai/handlers/content.js",
+    "src/ai/handlers/pageCrud.js",
+    "src/ai/tools/write-tools.js",
+    "src/bridge/BookmarkAutoImporter.js",
+    "src/bridge/BookmarkExporter.js",
+    "src/export/index.js",
+    "src/sync/SyncEngine.js",
+    "src/sync/SyncLedger.js",
+]));
+const NOTION_WRITE_METHOD_RX = /\bNotionAPI\s*\.\s*(createChildPage|createPageObject|createDatabasePage|createPage|createPageInPage|createDatabase|createComment|updateDatabase|updatePage|updatePageMeta|updatePageMarkdown|updateBlock|appendBlocks|appendBlockChildren|appendPageMarkdown|deleteBlock|deletePage|archivePage|duplicatePage|uploadFileToNotion|uploadFileContent)\b/g;
+const NOTION_WRITE_VERBS = Object.freeze(new Set(["POST", "PATCH", "DELETE"]));
 const DOM_CALL_RX = /\bdocument\s*\.\s*(getElementById|querySelector|querySelectorAll|createElement|body|head|documentElement)\b/g;
 const PANEL_SELECTOR_RX = /#(?:ldb|gclip)-[a-zA-Z0-9_-]*/g;
-// ARCH-08 (DISC-SEC-03): 禁止新增文档级 document.querySelector/getElementById("#ldb-|#gclip-...")，
-// 仅保留既有 2 处历史 auth 棘轮（只降不升），防 Light DOM 节点遮蔽回归
-const GLOBAL_PANEL_ID_QUERY_RATCHET = Object.freeze({
-    "src/auth/index.js": 2,
-});
+// ARCH-08 (M6 已归零): 全局文档级面板 ID 查询棘轮归零，严禁新增 document.querySelector/getElementById("#ldb-|#gclip-...")
+const GLOBAL_PANEL_ID_QUERY_RATCHET = Object.freeze({});
 const PANEL_ID_QUERY_ARG_RX = /(?:^|[\s,>+~])#(?:ldb|gclip)-[a-zA-Z0-9_-]*/;
 const PANEL_ID_GETBYID_ARG_RX = /^(?:ldb|gclip)-[a-zA-Z0-9_-]*/;
 // ARCH-09 (DISC-SEC-03): 禁止在 Notion `url` 属性写入口用弱 `/^https?:\/\//i` 代替 UrlValidator
@@ -424,20 +441,69 @@ function analyzeArchitecture({ rootDir = PROJECT_ROOT, filesMap = null, overlayF
             }
         }
 
-        // ARCH-07: src/workspace/** 除 ports.js 外禁止裸调 NotionAPI 写入方法
-        if (fromLayer === "workspace" && file !== "src/workspace/ports.js") {
+        // ARCH-07 (M6 全仓化): 除已授权 API 原语/受守卫写入适配器外，全仓禁止裸调 NotionAPI 写入方法或写动词 request
+        const tokens = lexed.tokens || [];
+        if (!ARCH07_AUTHORIZED_WRITE_FILES.has(file)) {
             for (const hit of collectLineMatches(lexed.codeText, NOTION_WRITE_METHOD_RX)) {
                 violations.push({
                     rule: "ARCH-07",
                     file,
                     line: hit.line,
-                    message: `src/workspace 域内禁止绕过 notionPort 裸调 ${hit.match}`,
+                    message: fromLayer === "workspace"
+                        ? `src/workspace 域内禁止绕过 notionPort 裸调 ${hit.match}`
+                        : `非授权写模块禁止绕过 OperationGuard/GuardedWrite 裸调 ${hit.match}`,
+                });
+            }
+            for (let t = 0; t + 4 < tokens.length; t++) {
+                if (tokens[t].type !== "ident" || tokens[t].value !== "NotionAPI") continue;
+                if (tokens[t + 1].type !== "punct" || tokens[t + 1].value !== ".") continue;
+                if (tokens[t + 2].type !== "ident" || tokens[t + 2].value !== "request") continue;
+                if (tokens[t + 3].type !== "punct" || tokens[t + 3].value !== "(") continue;
+                const verbTok = tokens[t + 4];
+                if (verbTok.type !== "string") continue;
+                const verb = verbTok.value.toUpperCase();
+                if (!NOTION_WRITE_VERBS.has(verb)) continue;
+                // 放行 Notion 只读查询/检索 POST 端点（/databases/.../query 与 /search）
+                const endpointTok = (t + 6 < tokens.length && tokens[t + 5].type === "punct" && tokens[t + 5].value === ",")
+                    ? tokens[t + 6]
+                    : null;
+                const endpointStr = endpointTok && (endpointTok.type === "string" || endpointTok.type === "template-head" || endpointTok.type === "template-tail")
+                    ? String(endpointTok.value || "")
+                    : "";
+                let isReadOnlyPost = false;
+                if (verb === "POST") {
+                    if (endpointStr === "/search" || endpointStr.endsWith("/query")) {
+                        isReadOnlyPost = true;
+                    } else if (endpointTok && endpointTok.type === "template-head") {
+                        // 处理形如 `/databases/${encodeURIComponent(id)}/query` 的模板串尾段（跳过嵌套括号）
+                        let depth = 0;
+                        for (let k = t + 7; k < Math.min(tokens.length, t + 40); k++) {
+                            const tk = tokens[k];
+                            if (tk.type === "punct" && (tk.value === "(" || tk.value === "{")) depth++;
+                            else if (tk.type === "punct" && (tk.value === ")" || tk.value === "}")) {
+                                if (depth === 0) break;
+                                depth--;
+                            } else if (depth === 0 && tk.type === "punct" && tk.value === ",") {
+                                break;
+                            }
+                            if (tk.type === "template-tail" && String(tk.value || "").endsWith("/query")) {
+                                isReadOnlyPost = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (isReadOnlyPost) continue;
+                violations.push({
+                    rule: "ARCH-07",
+                    file,
+                    line: tokens[t].line,
+                    message: `非授权写模块禁止裸调 NotionAPI.request("${verb}", ...) 绕过写边界守卫`,
                 });
             }
         }
 
         // ARCH-08 (DISC-SEC-03): 禁止新增文档级 document.querySelector/getElementById 查询面板 ID（#ldb-/#gclip-）
-        const tokens = lexed.tokens || [];
         const globalPanelQueryHits = [];
         for (let t = 0; t + 4 < tokens.length; t++) {
             const t0 = tokens[t];
@@ -503,6 +569,66 @@ function analyzeArchitecture({ rootDir = PROJECT_ROOT, filesMap = null, overlayF
                 });
             }
         }
+
+        // ARCH-10 (M3b): src/ai/** 内所有 _textToBlocks / textToBlocks 写路径必须前置 AISchema.sanitizeAIMarkdown
+        if (fromLayer === "ai" && file !== "src/ai/BlockConverter.js" && file !== "src/ai/index.js") {
+            const sanitizedVars = new Set();
+            for (let t = 0; t + 2 < tokens.length; t++) {
+                // 识别 `varName = ...` 流敏感追踪：经 sanitizeAIMarkdown 标记为安全，否则清除脏状态
+                if (tokens[t].type === "ident" && tokens[t + 1].type === "punct" && tokens[t + 1].value === "=") {
+                    let rhsSanitized = false;
+                    for (let k = t + 2; k < Math.min(tokens.length, t + 12); k++) {
+                        if (tokens[k].type === "punct" && (tokens[k].value === ";" || tokens[k].value === ",")) break;
+                        if (tokens[k].type === "ident" && tokens[k].value === "sanitizeAIMarkdown") {
+                            rhsSanitized = true;
+                            break;
+                        }
+                    }
+                    if (rhsSanitized) {
+                        sanitizedVars.add(tokens[t].value);
+                    } else {
+                        sanitizedVars.delete(tokens[t].value);
+                    }
+                }
+                // 检测 `._textToBlocks(...)` 或 `.textToBlocks(...)` 调用
+                if (
+                    tokens[t].type === "punct" && tokens[t].value === "."
+                    && tokens[t + 1].type === "ident" && (tokens[t + 1].value === "_textToBlocks" || tokens[t + 1].value === "textToBlocks")
+                    && tokens[t + 2].type === "punct" && tokens[t + 2].value === "("
+                ) {
+                    // 放行 src/ai/handlers/content.js 转发壳 `_textToBlocks: (text) => { return BlockConverter.textToBlocks(text); }`
+                    if (file === "src/ai/handlers/content.js" && t >= 1 && tokens[t - 1].type === "ident" && tokens[t - 1].value === "BlockConverter") {
+                        continue;
+                    }
+                    // 收集括号内的实参 token
+                    let depth = 1;
+                    let argEnd = t + 3;
+                    let inlineSanitized = false;
+                    while (argEnd < tokens.length && depth > 0) {
+                        const tk = tokens[argEnd];
+                        if (tk.type === "punct" && tk.value === "(") depth++;
+                        else if (tk.type === "punct" && tk.value === ")") depth--;
+                        if (depth > 0 && tk.type === "ident" && tk.value === "sanitizeAIMarkdown") {
+                            inlineSanitized = true;
+                        }
+                        argEnd++;
+                    }
+                    if (inlineSanitized) continue;
+                    const argTokens = tokens.slice(t + 3, Math.max(t + 3, argEnd - 1));
+                    const isSanitizedVar = argTokens.length === 1
+                        && argTokens[0].type === "ident"
+                        && sanitizedVars.has(argTokens[0].value);
+                    if (!isSanitizedVar) {
+                        violations.push({
+                            rule: "ARCH-10",
+                            file,
+                            line: tokens[t + 1].line,
+                            message: `src/ai 层调用 ${tokens[t + 1].value}(...) 前必须经 AISchema.sanitizeAIMarkdown(...) 消毒`,
+                        });
+                    }
+                }
+            }
+        }
     }
 
     // ARCH-03: 跨层文件环检查（Tarjan SCC）
@@ -556,4 +682,5 @@ module.exports = {
     PUBLIC_SEAM_WHITELIST,
     BUCKET_B_DOM_RATCHET,
     GLOBAL_PANEL_ID_QUERY_RATCHET,
+    ARCH07_AUTHORIZED_WRITE_FILES,
 };

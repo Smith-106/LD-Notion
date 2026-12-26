@@ -60,99 +60,186 @@ function indentBlock(content, indent) {
         .join("\n");
 }
 
-function replaceArrowMethodBlock(objectSource, methodName, replacement) {
-    // 匹配方法定义，兼容有逗号和无逗号（末尾方法）的情况
-    const pattern = new RegExp(
-        `(^|\\n)(\\s*)${escapeRegExp(methodName)}:\\s*\\([^)]*\\)\\s*=>\\s*\\{[\\s\\S]*?\\n\\2\\},?`,
-        "m"
-    );
-
-    if (!pattern.test(objectSource)) {
-        throw new Error(`未找到 BookmarkBridge.${methodName} 的原始实现`);
+function skipStringOrComment(source, index) {
+    const char = source[index];
+    const next = source[index + 1];
+    if (char === "/" && next === "/") {
+        let i = index + 2;
+        while (i < source.length && source[i] !== "\n") i++;
+        return i;
     }
-
-    return objectSource.replace(pattern, (match, prefix, indent) => {
-        // 如果原始方法没有逗号（末尾方法），且替换内容有逗号，去掉替换的逗号
-        const trimmedMatch = match.trimEnd();
-        const hasComma = trimmedMatch.endsWith(",");
-        let finalReplacement = indentBlock(replacement, indent);
-        if (!hasComma && finalReplacement.trimEnd().endsWith(",")) {
-            finalReplacement = finalReplacement.replace(/,(\s*)$/, "$1");
+    if (char === "/" && next === "*") {
+        const end = source.indexOf("*/", index + 2);
+        return end === -1 ? source.length - 1 : end + 1;
+    }
+    if (char === "'" || char === '"' || char === "`") {
+        let i = index + 1;
+        while (i < source.length) {
+            if (source[i] === "\\") {
+                i += 2;
+                continue;
+            }
+            if (source[i] === char) return i;
+            i++;
         }
-        return `${prefix}${finalReplacement}`;
-    });
+        return source.length - 1;
+    }
+    return -1;
+}
+
+function skipWhitespaceAndComments(source, index) {
+    let i = index;
+    while (i < source.length) {
+        if (/\s/.test(source[i])) {
+            i++;
+            continue;
+        }
+        if (source[i] === "/" && (source[i + 1] === "/" || source[i + 1] === "*")) {
+            i = skipStringOrComment(source, i) + 1;
+            continue;
+        }
+        break;
+    }
+    return i;
+}
+
+function findMatchingDelimiter(source, openIndex, openChar, closeChar, errorMessage) {
+    let depth = 0;
+    for (let i = openIndex; i < source.length; i++) {
+        const skipped = skipStringOrComment(source, i);
+        if (skipped > i) {
+            i = skipped;
+            continue;
+        }
+        if (source[i] === openChar) {
+            depth++;
+        } else if (source[i] === closeChar) {
+            depth--;
+            if (depth === 0) return i;
+        }
+    }
+    throw new Error(errorMessage);
 }
 
 function findMatchingBrace(source, openIndex) {
-    let depth = 0;
-    let quote = "";
-    let escaped = false;
-    let inLineComment = false;
-    let inBlockComment = false;
+    return findMatchingDelimiter(source, openIndex, "{", "}", "未找到匹配的对象结束大括号");
+}
 
-    for (let i = openIndex; i < source.length; i++) {
-        const char = source[i];
-        const next = source[i + 1];
+function trimTrailingWhitespace(source, startIndex, endIndex) {
+    let end = endIndex;
+    while (end > startIndex && /\s/.test(source[end - 1])) end--;
+    return end;
+}
 
-        if (inLineComment) {
-            if (char === "\n") inLineComment = false;
+function findArrowExpressionEnd(source, startIndex) {
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    for (let i = startIndex; i < source.length; i++) {
+        const skipped = skipStringOrComment(source, i);
+        if (skipped > i) {
+            i = skipped;
             continue;
         }
-
-        if (inBlockComment) {
-            if (char === "*" && next === "/") {
-                inBlockComment = false;
-                i++;
+        const ch = source[i];
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") {
+            if (braceDepth === 0) {
+                return trimTrailingWhitespace(source, startIndex, i);
             }
-            continue;
-        }
-
-        if (quote) {
-            if (escaped) {
-                escaped = false;
-                continue;
-            }
-            if (char === "\\") {
-                escaped = true;
-                continue;
-            }
-            if (char === quote) {
-                quote = "";
-            }
-            continue;
-        }
-
-        if (char === "/" && next === "/") {
-            inLineComment = true;
-            i++;
-            continue;
-        }
-
-        if (char === "/" && next === "*") {
-            inBlockComment = true;
-            i++;
-            continue;
-        }
-
-        if (char === "'" || char === '"' || char === "`") {
-            quote = char;
-            continue;
-        }
-
-        if (char === "{") {
-            depth++;
-            continue;
-        }
-
-        if (char === "}") {
-            depth--;
-            if (depth === 0) {
-                return i;
-            }
+            braceDepth--;
+        } else if (ch === "(") parenDepth++;
+        else if (ch === ")") parenDepth--;
+        else if (ch === "[") bracketDepth++;
+        else if (ch === "]") bracketDepth--;
+        else if (ch === "," && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+            return trimTrailingWhitespace(source, startIndex, i);
         }
     }
+    return trimTrailingWhitespace(source, startIndex, source.length);
+}
 
-    throw new Error("未找到匹配的对象结束大括号");
+function isIdentChar(ch) {
+    return Boolean(ch) && /[A-Za-z0-9_$]/.test(ch);
+}
+
+function locateArrowMethodRange(objectSource, methodName) {
+    const hasOuterObject = /(?:^|[=:])\s*\{/.test(objectSource);
+    const targetBraceDepth = hasOuterObject ? 1 : 0;
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+
+    for (let i = 0; i < objectSource.length; i++) {
+        const skipped = skipStringOrComment(objectSource, i);
+        if (skipped > i) {
+            i = skipped;
+            continue;
+        }
+        const ch = objectSource[i];
+        if (ch === "{") { braceDepth++; continue; }
+        if (ch === "}") { braceDepth--; continue; }
+        if (ch === "(") { parenDepth++; continue; }
+        if (ch === ")") { parenDepth--; continue; }
+        if (ch === "[") { bracketDepth++; continue; }
+        if (ch === "]") { bracketDepth--; continue; }
+
+        if (braceDepth !== targetBraceDepth || parenDepth !== 0 || bracketDepth !== 0) continue;
+        if (!objectSource.startsWith(methodName, i)) continue;
+        const prevChar = i > 0 ? objectSource[i - 1] : "";
+        const afterNameIdx = i + methodName.length;
+        if (isIdentChar(prevChar) || prevChar === ".") continue;
+
+        let cursor = skipWhitespaceAndComments(objectSource, afterNameIdx);
+        if (objectSource[cursor] !== ":") continue;
+        cursor = skipWhitespaceAndComments(objectSource, cursor + 1);
+
+        // 支持 async 箭头函数与单参数无括号压缩形态（如 folderId=>...）
+        if (objectSource.startsWith("async", cursor) && !isIdentChar(objectSource[cursor + 5])) {
+            cursor = skipWhitespaceAndComments(objectSource, cursor + 5);
+        }
+        if (objectSource[cursor] === "(") {
+            cursor = findMatchingDelimiter(objectSource, cursor, "(", ")", `未找到 ${methodName} 参数列表结束括号`) + 1;
+        } else {
+            const singleParamMatch = /^[A-Za-z_$][\w$]*/.exec(objectSource.slice(cursor));
+            if (!singleParamMatch) continue;
+            cursor += singleParamMatch[0].length;
+        }
+
+        cursor = skipWhitespaceAndComments(objectSource, cursor);
+        if (objectSource.slice(cursor, cursor + 2) !== "=>") continue;
+        const bodyStart = skipWhitespaceAndComments(objectSource, cursor + 2);
+        const bodyEnd = objectSource[bodyStart] === "{"
+            ? findMatchingBrace(objectSource, bodyStart) + 1
+            : findArrowExpressionEnd(objectSource, bodyStart);
+
+        const afterBody = skipWhitespaceAndComments(objectSource, bodyEnd);
+        const hasComma = objectSource[afterBody] === ",";
+        const replaceEnd = hasComma ? afterBody + 1 : bodyEnd;
+
+        // 保留多行缩进格式；单行压缩形态（如 ,getTree:()=>...）则从属性名处原地替换
+        const lastNewline = objectSource.lastIndexOf("\n", i - 1);
+        const linePrefix = objectSource.slice(lastNewline + 1, i);
+        const isStandaloneLine = /^[ \t]*$/.test(linePrefix);
+        const replaceStart = isStandaloneLine ? lastNewline + 1 : i;
+        const indent = isStandaloneLine ? linePrefix : "";
+
+        return { replaceStart, replaceEnd, indent, hasComma };
+    }
+    return null;
+}
+
+function replaceArrowMethodBlock(objectSource, methodName, replacement) {
+    const range = locateArrowMethodRange(objectSource, methodName);
+    if (!range) {
+        throw new Error(`未找到 BookmarkBridge.${methodName} 的原始实现`);
+    }
+
+    let finalReplacement = indentBlock(replacement, range.indent);
+    if (!range.hasComma && finalReplacement.trimEnd().endsWith(",")) {
+        finalReplacement = finalReplacement.replace(/,(\s*)$/, "$1");
+    }
+    return `${objectSource.slice(0, range.replaceStart)}${finalReplacement}${objectSource.slice(range.replaceEnd)}`;
 }
 
 function findAnchoredRegion(source, startMarker, endMarker, label) {
@@ -193,10 +280,10 @@ function locateBookmarkBridgeObject(iifeBody) {
         const objectStart = anchoredRegion.start + relativeObjectStart;
         const braceStart = iifeBody.indexOf("{", objectStart);
         const braceEnd = findMatchingBrace(iifeBody, braceStart);
-        const semicolonIndex = iifeBody.indexOf(";", braceEnd);
-        if (semicolonIndex === -1 || semicolonIndex >= anchoredRegion.end) {
-            throw new Error("BookmarkBridge 构建锚点内未找到对象结束分号");
-        }
+        const afterBrace = skipWhitespaceAndComments(iifeBody, braceEnd + 1);
+        const semicolonIndex = (afterBrace < anchoredRegion.end && iifeBody[afterBrace] === ";")
+            ? afterBrace
+            : braceEnd;
 
         return { objectStart, semicolonIndex };
     }
@@ -209,10 +296,8 @@ function locateBookmarkBridgeObject(iifeBody) {
     const objectStart = match.index;
     const braceStart = iifeBody.indexOf("{", objectStart);
     const braceEnd = findMatchingBrace(iifeBody, braceStart);
-    const semicolonIndex = iifeBody.indexOf(";", braceEnd);
-    if (semicolonIndex === -1) {
-        throw new Error("未找到 BookmarkBridge 对象结束分号");
-    }
+    const afterBrace = skipWhitespaceAndComments(iifeBody, braceEnd + 1);
+    const semicolonIndex = iifeBody[afterBrace] === ";" ? afterBrace : braceEnd;
 
     return { objectStart, semicolonIndex };
 }

@@ -6,30 +6,22 @@ const ErrorModel = require("../errors/ErrorModel");
 const { Utils } = require("../utils");
 const { Storage } = require("../storage");
 const { NotionOAuth } = require("../auth");
+const { emit } = require("../coordination/event-bus");
 const { UrlValidator } = require("../security/UrlValidator");
 
 const { SiteDetector, InstallHelper, EMOJI_MAP, NOTION_LANGUAGES, normalizeLanguage } = require("./constants");
 const { DOMToNotion } = require("./DOMToNotion");
 const { ObsidianAPI, HTMLToMarkdown } = require("./obsidian");
 const { installUploadMethods } = require("./notion-upload");
+const { createPageWithChunkedBlocks } = require("./chunked-write");
 
 
-// 认证终态错误:401 且无法自动续签(或续签后仍 401)。
-// 标记 isAuthTerminal 供批量循环 fail-fast 中止(逐项重试只会重复注定失败的请求,
-// 464 项全部报 "API token is invalid" 的根因)。
-// 消息关键词表:Notion 官方错误 code(API token is invalid / unauthorized)
-// 与 OAuth 终态(invalid_grant / invalid_client)均视为认证终态。
-// v3.14.12 (三模型共识): 401 不再无条件终态——仅官方认证类 code 才终态;
-// 空 token/格式非法/代理 401 等场景区分处理,避免误中止整批。
+// 认证终态错误: 401 且无法自动续签（或官方 unauthorized / invalid_bearer_token code）
 const isAuthTerminalStatus = (status, result = {}) => {
     const code = String(result?.code || "").toLowerCase();
     const msg = String(result?.message || "").toLowerCase();
     if (code === "unauthorized" || code === "invalid_bearer_token") return true;
-    // P4 共识(dsf): status 参数此前未参与判定——非 401 响应体(网关/代理 4xx-5xx HTML)
-    // 含 unauthorized 关键词会被误判认证终态, fail-fast 中止整批丢失可重试项。
-    // 关键词启发式仅对 401 生效; 官方 code 判定不限状态(Notion 仅在认证失败时返回)。
     if (status === 401 && (msg.includes("api token is invalid") || msg.includes("unauthorized"))) return true;
-    // 401 但无官方认证 code(如代理/网关 401 HTML): 非终态,逐项失败留待下轮
     return false;
 };
 
@@ -138,6 +130,27 @@ const NotionAPI = {
 
     getTransport: () => NotionAPI._transportAdapter || NotionAPI.Transport,
 
+    // M6: 双 Notion-Version 响应头 Deprecation / Sunset 探测（每会话去重诊断）
+    _warnedDeprecations: new Set(),
+    _deprecationNotices: [],
+    _probeVersionDeprecation: (responseHeaders, notionVersion) => {
+        const raw = String(responseHeaders || "");
+        if (!raw) return null;
+        const depMatch = raw.match(/^deprecation:\s*([^\r\n]+)/im);
+        const sunMatch = raw.match(/^sunset:\s*([^\r\n]+)/im);
+        const deprecation = depMatch ? depMatch[1].trim() : "";
+        const sunset = sunMatch ? sunMatch[1].trim() : "";
+        if ((!deprecation || deprecation.toLowerCase() === "false") && !sunset) return null;
+        const sig = `${notionVersion}|${deprecation}|${sunset}`;
+        if (NotionAPI._warnedDeprecations.has(sig)) return null;
+        NotionAPI._warnedDeprecations.add(sig);
+        const notice = { notionVersion, deprecation, sunset, detectedAt: Date.now() };
+        NotionAPI._deprecationNotices.push(notice);
+        console.warn(`[LD-Notion] Notion-Version ${notionVersion} 检测到弃用信号 (Deprecation=${deprecation || "-"}, Sunset=${sunset || "-"})`);
+        emit("notion-api:version-deprecation", notice);
+        return notice;
+    },
+
     /**
      * 注入/移除请求 gate(校验必须是函数)
      * @param {Function|null} gate - async () => void,进入 request 前 await
@@ -176,6 +189,7 @@ const NotionAPI = {
                 token,
                 notionVersion,
             });
+            NotionAPI._probeVersionDeprecation(response.responseHeaders, notionVersion);
 
             // 处理速率限制
             if (response.status === 429 && attempt < retries) {
@@ -442,52 +456,27 @@ const NotionAPI = {
         });
     },
 
-    // 创建数据库页面（帖子记录）
-    createDatabasePage: async (databaseId, properties, children, apiKey) => {
-        // wave7 共识(glm+qwen): 首片双上限(顶层≤100 且含嵌套≤1000), 其余 append 追加
-        // wave9 共识(dsf): 空 children 不随 create 请求发出(与 appendBlocks 同口径)
-        const { first, rest } = firstChunkAndRest(children);
-        const data = {
-            parent: { database_id: databaseId },
-            properties: properties,
-        };
-        if (first.length > 0) data.children = first;
+    createDatabasePage: async (databaseId, properties, children, apiKey, options = {}) => createPageWithChunkedBlocks({
+        children, firstChunkAndRest, chunkBlocksByNotionLimits, options,
+        createPage: (first) => NotionAPI.request("POST", "/pages", first.length > 0 ? { parent: { database_id: databaseId }, properties, children: first } : { parent: { database_id: databaseId }, properties }, apiKey),
+        appendBlocks: (pageId, rest) => NotionAPI.appendBlocks(pageId, rest, apiKey),
+        archivePage: (pageId) => NotionAPI.deletePage(pageId, apiKey),
+    }),
 
-        const page = await NotionAPI.request("POST", "/pages", data, apiKey);
-
-        // 如果有剩余的 blocks，追加
-        if (rest.length > 0) {
-            await NotionAPI.appendBlocks(page.id, rest, apiKey);
-        }
-
-        return page;
-    },
-
-    // 通用页面创建（支持数据库或页面作为父级，并允许设置 icon/cover）
     createPageObject: async (parent, properties, children, apiKey, options = {}) => {
-        if (!parent || typeof parent !== "object") {
-            throw new Error("parent 不能为空");
-        }
-
-        // wave7 共识(glm+qwen): 首片双上限切分
-        const { first, rest } = firstChunkAndRest(children);
-        const data = {
-            parent,
-            properties: properties || {},
-        };
-        // wave9 共识(dsf): 空 children 不随 create 请求发出(与 appendBlocks 同口径)
-        if (first.length > 0) data.children = first;
-
-        if (options.icon !== undefined) data.icon = options.icon;
-        if (options.cover !== undefined) data.cover = options.cover;
-
-        const page = await NotionAPI.request("POST", "/pages", data, apiKey);
-
-        if (rest.length > 0) {
-            await NotionAPI.appendBlocks(page.id, rest, apiKey);
-        }
-
-        return page;
+        if (!parent || typeof parent !== "object") throw new Error("parent 不能为空");
+        return createPageWithChunkedBlocks({
+            children, firstChunkAndRest, chunkBlocksByNotionLimits, options,
+            createPage: (first) => {
+                const data = { parent, properties: properties || {} };
+                if (first.length > 0) data.children = first;
+                if (options.icon !== undefined) data.icon = options.icon;
+                if (options.cover !== undefined) data.cover = options.cover;
+                return NotionAPI.request("POST", "/pages", data, apiKey);
+            },
+            appendBlocks: (pageId, rest) => NotionAPI.appendBlocks(pageId, rest, apiKey),
+            archivePage: (pageId) => NotionAPI.deletePage(pageId, apiKey),
+        });
     },
 
     // 在页面下创建子页面
@@ -623,36 +612,58 @@ const NotionAPI = {
     // 返回归一化 URL Set(去尾斜杠); apiKey/databaseId 缺失时返回空集(不抛错, 调用方据空集全量导出)。
     collectDatabaseUrls: async (apiKey, databaseId, options = {}) => {
         const urls = new Set();
-        if (!apiKey || !databaseId) return urls;
+        const attachMeta = (meta) => {
+            Object.defineProperties(urls, {
+                _truncated: { value: meta.truncated, enumerable: false, configurable: true },
+                _totalFetched: { value: meta.totalFetched, enumerable: false, configurable: true },
+                _nextCursor: { value: meta.nextCursor, enumerable: false, configurable: true },
+                _meta: { value: meta, enumerable: false, configurable: true },
+            });
+            return options && options.withMeta === true ? { urls, ...meta } : urls;
+        };
+        if (!apiKey || !databaseId) {
+            return attachMeta({ truncated: false, totalFetched: 0, nextCursor: null });
+        }
         const norm = (u) => String(u || "").trim().replace(/\/+$/, "");
         const targetKey = options && options.targetUrl ? norm(options.targetUrl) : "";
         const filter = targetKey ? { property: "链接", url: { starts_with: targetKey } } : undefined;
         const seenCursors = new Set();
-        const MAX_PAGES = 100;
+        const rawMaxPages = Number(options && options.maxPages);
+        const maxPages = Number.isFinite(rawMaxPages) && rawMaxPages > 0 ? Math.min(Math.floor(rawMaxPages), 500) : 100;
         let cursor = null;
         let pageCount = 0;
+        let totalFetched = 0;
+        let truncated = false;
         do {
             const response = await NotionAPI.queryDatabase(databaseId, filter, null, cursor, apiKey, 100);
-            for (const page of (response?.results || [])) {
+            const results = response?.results || [];
+            totalFetched += results.length;
+            for (const page of results) {
                 const u = page?.properties?.["链接"]?.url || "";
                 if (u) {
                     const normalized = norm(u);
                     urls.add(normalized);
                     if (targetKey && normalized === targetKey) {
-                        return urls;
+                        return attachMeta({ truncated: false, totalFetched, nextCursor: null });
                     }
                 }
             }
             pageCount++;
             const nextCursor = response?.has_more ? response.next_cursor : null;
-            if (!nextCursor || seenCursors.has(nextCursor)) {
+            if (!nextCursor) {
+                cursor = null;
+            } else if (seenCursors.has(nextCursor)) {
+                truncated = true;
                 cursor = null;
             } else {
                 seenCursors.add(nextCursor);
                 cursor = nextCursor;
+                if (pageCount >= maxPages) {
+                    truncated = true;
+                }
             }
-        } while (cursor && pageCount < MAX_PAGES);
-        return urls;
+        } while (cursor && pageCount < maxPages);
+        return attachMeta({ truncated, totalFetched, nextCursor: truncated ? cursor : null });
     },
 
     // ========== 更新操作 (STANDARD) ==========
@@ -794,21 +805,22 @@ const NotionAPI = {
         // → Notion 400 Could not find database。数据库父级走原路径(字节级不变), 页面父级用 parent。
         let newPage;
         if (parentType === "database") {
-            // wave7 共识(glm+qwen): 传全量, 首片双上限切分由 createDatabasePage 统一处理
             newPage = await NotionAPI.createDatabasePage(targetParentId, properties, cleanBlocks, apiKey);
         } else {
             const titleProp = Object.values(properties || {}).find((prop) => prop?.type === "title");
             const titleText = titleProp?.title?.map((t) => t?.plain_text ?? t?.text?.content ?? "").join("") || "无标题";
-            // wave7 共识(glm+qwen): 首片双上限切分
-            const { first, rest } = firstChunkAndRest(cleanBlocks);
-            newPage = await NotionAPI.request("POST", "/pages", {
-                parent,
-                properties: { title: { title: [{ text: { content: titleText } }] } },
-                ...(first.length > 0 ? { children: first } : {}),
-            }, apiKey);
-            if (rest.length > 0) {
-                await NotionAPI.appendBlocks(newPage.id, rest, apiKey);
-            }
+            newPage = await createPageWithChunkedBlocks({
+                children: cleanBlocks,
+                firstChunkAndRest,
+                chunkBlocksByNotionLimits,
+                createPage: (first) => NotionAPI.request("POST", "/pages", {
+                    parent,
+                    properties: { title: { title: [{ text: { content: titleText } }] } },
+                    ...(first.length > 0 ? { children: first } : {}),
+                }, apiKey),
+                appendBlocks: (id, rest) => NotionAPI.appendBlocks(id, rest, apiKey),
+                archivePage: (id) => NotionAPI.deletePage(id, apiKey),
+            });
         }
 
         return newPage;
@@ -827,31 +839,16 @@ const NotionAPI = {
         }
     },
 
-    // 创建子页面（导出为页面而不是数据库条目）
-    createChildPage: async (parentPageId, title, children, apiKey) => {
-        // wave7 共识(glm+qwen): 首片双上限切分
-        const { first, rest } = firstChunkAndRest(children);
-        const data = {
+    createChildPage: async (parentPageId, title, children, apiKey, options = {}) => createPageWithChunkedBlocks({
+        children, firstChunkAndRest, chunkBlocksByNotionLimits, options,
+        createPage: (first) => NotionAPI.request("POST", "/pages", {
             parent: { page_id: parentPageId },
-            properties: {
-                title: {
-                    title: [{ text: { content: title || "无标题" } }]
-                }
-            },
+            properties: { title: { title: [{ text: { content: title || "无标题" } }] } },
             ...(first.length > 0 ? { children: first } : {}),
-        };
-
-        const page = await NotionAPI.request("POST", "/pages", data, apiKey);
-
-        // 如果有剩余的 blocks，追加
-        // wave8 共识(qwen): 首片因嵌套上限可能 < 100 块 —— 追加必须用 rest 而非
-        // children.slice(100), 否则首片之后、索引 100 之前的块被跳过丢失
-        if (rest.length > 0) {
-            await NotionAPI.appendBlocks(page.id, rest, apiKey);
-        }
-
-        return page;
-    },
+        }, apiKey),
+        appendBlocks: (id, rest) => NotionAPI.appendBlocks(id, rest, apiKey),
+        archivePage: (id) => NotionAPI.deletePage(id, apiKey),
+    }),
 
     // 软删除页面 (归档)
     deletePage: async (pageId, apiKey) => {

@@ -2,6 +2,7 @@
 
 const { CONFIG } = require("../config");
 const { emit } = require("../coordination/event-bus");
+const { CorruptQuarantine } = require("./corrupt-quarantine");
 
 // 直接使用 GM_* API 打破与 storage/index.js 的循环依赖
 const _getRaw = (key, defaultVal) => GM_getValue(key, defaultVal);
@@ -90,7 +91,7 @@ const SyncStateV2 = {
             watermark: this.normalizeWatermark(source.watermark),
             // LOW-1 共识: epoch 必须进字段白名单,否则 normalizeSyncRecord 每次
             // _load/updateSourceState 后丢弃 → F-04 反冲保护静默失效。
-            epoch: Number.isFinite(Number(source.epoch)) && Number(source.epoch) >= 0
+            epoch: Number.isFinite(Number(source.epoch)) && Number(source.epoch) > 0
                 ? Math.floor(Number(source.epoch))
                 : 0,
             lastSuccessAt: Number.isFinite(Number(source.lastSuccessAt)) ? Number(source.lastSuccessAt) : 0,
@@ -139,15 +140,22 @@ const SyncStateV2 = {
         if (this._cache) return this._cache;
 
         const defaults = this._defaults();
+        const key = CONFIG.STORAGE_KEYS.AUTO_SYNC_STATE;
+        const raw = _getRaw(key, "{}");
         let parsed = {};
         try {
-            parsed = JSON.parse(_getRaw(CONFIG.STORAGE_KEYS.AUTO_SYNC_STATE, "{}"));
+            parsed = JSON.parse(raw);
+            // P4 收敛(c10) + M1: 非纯对象(字符串/数组/布尔) 先隔离备份再降级空对象
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                CorruptQuarantine.quarantine(key, raw, { kind: "sync_state", reason: "non_plain_object" });
+                console.warn("[LD-Notion] 同步状态结构异常, 已隔离原数据并降级为空状态");
+                parsed = {};
+            }
         } catch {
+            CorruptQuarantine.quarantine(key, raw, { kind: "sync_state", reason: "json_parse_error" });
+            console.warn("[LD-Notion] 同步状态解析失败, 已隔离原数据并降级为空状态");
             parsed = {};
         }
-        // P4 收敛(c10): 非纯对象(字符串/数组/布尔) → 严格模式下属性赋值抛 TypeError,
-        // 数组则被 JSON.stringify 丢属性静默丢失水位/epoch
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) parsed = {};
 
         // 检测并迁移 V1 结构
         // 2/3 共识(dsf+qwen): 旧条件要求 parsed.linuxdo 存在 —— 仅同步过 bookmark/
@@ -205,7 +213,7 @@ const SyncStateV2 = {
         // 使用 queueMicrotask 合并同一事件循环中的多次写入
         // 在测试环境 (无 setTimeout) 中也能正常工作
         if (this._saveTimerId || this._savePending) return;
-        const flush = () => { this._saveTimerId = null; this._savePending = false; this._flushSave(); };
+        const flush = () => this._flushSave();
         if (typeof globalThis.queueMicrotask === "function") {
             // v3.14.6 (CC-15): 微任务无真实句柄, 用 _savePending 布尔标记而非数字哨兵
             this._savePending = true;
@@ -234,6 +242,7 @@ const SyncStateV2 = {
             // glm P2 共识: 写失败不得静默丢弃待写状态 —— 恢复 _dirty 供下次保存重试
             this._dirty = true;
             if (shouldEmit) this._emitOnFlush = true;
+            emit("storage:write-failed", { key: CONFIG.STORAGE_KEYS.AUTO_SYNC_STATE, kind: "sync_state", error: String(error?.message || error) });
             console.warn("[LD-Notion] 同步状态写入失败, 已保留待写状态:", error);
             return;
         }

@@ -33,26 +33,101 @@ const LinuxDoAPI = {
         return { headers, credentials: "include" };
     },
 
+    _categoryMapCache: new Map(),
+
+    _parseRetryAfterMs: (retryAfterHeader) => {
+        if (!retryAfterHeader) return null;
+        const raw = String(retryAfterHeader).trim();
+        if (!raw) return null;
+        const sec = Number(raw);
+        if (Number.isFinite(sec) && sec >= 0) {
+            return Math.min(60, Math.max(1, Math.ceil(sec))) * 1000;
+        }
+        const targetMs = Date.parse(raw);
+        if (Number.isFinite(targetMs)) {
+            const deltaSec = Math.ceil((targetMs - Date.now()) / 1000);
+            return Math.min(60, Math.max(1, deltaSec)) * 1000;
+        }
+        return null;
+    },
+
+    _attachPaginationMeta: (arr, meta) => {
+        const normalized = {
+            truncated: Boolean(meta?.truncated),
+            totalFetched: Number(meta?.totalFetched || arr.length),
+            nextCursor: meta?.nextCursor ?? null,
+        };
+        Object.defineProperties(arr, {
+            _truncated: { value: normalized.truncated, enumerable: false, configurable: true },
+            _totalFetched: { value: normalized.totalFetched, enumerable: false, configurable: true },
+            _nextCursor: { value: normalized.nextCursor, enumerable: false, configurable: true },
+            _meta: { value: normalized, enumerable: false, configurable: true },
+        });
+        return arr;
+    },
+
+    _resolveCategoryNameFromApi: async (categoryId) => {
+        const safeId = /^\d+$/.test(String(categoryId ?? "")) ? String(categoryId) : "";
+        if (!safeId) return "";
+        const origin = window.location?.origin || "";
+        if (!origin) return "";
+        let originMap = LinuxDoAPI._categoryMapCache.get(origin);
+        if (!originMap) {
+            originMap = new Map();
+            try {
+                const data = await LinuxDoAPI.fetchJson(`${origin}/categories.json`, 0);
+                const list = data?.category_list?.categories || [];
+                const collect = (items) => {
+                    for (const item of items) {
+                        if (item?.id != null && item?.name) {
+                            originMap.set(String(item.id), String(item.name).trim());
+                        }
+                        if (Array.isArray(item?.subcategory_list)) {
+                            collect(item.subcategory_list);
+                        }
+                    }
+                };
+                collect(list);
+                LinuxDoAPI._categoryMapCache.set(origin, originMap);
+            } catch {
+                return "";
+            }
+        }
+        return originMap.get(safeId) || "";
+    },
+
     fetchJson: async (url, retries = 2) => {
         let lastErr = null;
         const opts = LinuxDoAPI.getRequestOpts();
 
         for (let i = 0; i <= retries; i++) {
-            // 原生 fetch 无默认超时，半开连接/服务器挂起会让 AutoImporter 永久 pending（M2 reliability）。
-            // 加 AbortController 15s 超时，abort 触发的 TypeError 被下方 catch 捕获并走重试。
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), 15000);
             try {
                 const res = await fetch(url, { ...opts, signal: ctrl.signal });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                if (!res.ok) {
+                    const err = new Error(`HTTP ${res.status}`);
+                    err.status = res.status;
+                    if (res.status === 429) {
+                        const headerVal = typeof res.headers?.get === "function"
+                            ? res.headers.get("retry-after")
+                            : (res.headers?.["retry-after"] || res.headers?.["Retry-After"] || null);
+                        const retryAfterMs = LinuxDoAPI._parseRetryAfterMs(headerVal);
+                        if (retryAfterMs !== null) err.retryAfterMs = retryAfterMs;
+                    }
+                    throw err;
+                }
                 return await res.json();
             } catch (e) {
                 lastErr = e;
-                // 400/401/403/404 为客户端错误(404 = 已删除/不存在, 永久性), 退避重试无意义
                 const msg = String(e && e.message || e || "");
                 if (/\bHTTP\s+40[0134]\b/.test(msg)) throw e;
-                // 铁律⑩: 指数退避 1000*2^attempt(此前线性 250*(i+1), 全盘审计 find 修正)
-                if (i < retries) await Utils.sleep(1000 * Math.pow(2, i));
+                if (i < retries) {
+                    const delayMs = Number.isFinite(e?.retryAfterMs) && e.retryAfterMs > 0
+                        ? e.retryAfterMs
+                        : (1000 * Math.pow(2, i));
+                    await Utils.sleep(delayMs);
+                }
             } finally {
                 clearTimeout(timer);
             }
@@ -189,14 +264,17 @@ const LinuxDoAPI = {
     getBookmarkSyncTime: (bookmark) => bookmark?.created_at || bookmark?.bookmarked_at || bookmark?.updated_at || "",
 
     // 获取所有收藏
-    fetchAllBookmarks: async (username, onProgress) => {
+    fetchAllBookmarks: async (username, onProgress, options = {}) => {
         const allBookmarks = [];
         const seenMoreUrls = new Set();
-        const MAX_BOOKMARK_PAGES = 100;
+        const rawMax = Number(options?.maxPages);
+        const maxPages = Number.isFinite(rawMax) && rawMax > 0 ? Math.min(Math.floor(rawMax), 500) : 100;
         let page = 0;
         let hasMore = true;
+        let truncated = false;
+        let lastMoreUrl = null;
 
-        while (hasMore && page < MAX_BOOKMARK_PAGES) {
+        while (hasMore && page < maxPages) {
             const data = await LinuxDoAPI.fetchBookmarks(username, page);
             const bookmarks = data.user_bookmark_list?.bookmarks || [];
 
@@ -207,32 +285,46 @@ const LinuxDoAPI = {
                 page++;
                 if (onProgress) onProgress(allBookmarks.length);
 
-                // 检查是否还有更多（防服务端重复返回同一 more_bookmarks_url 导致死循环）
                 const moreUrl = data.user_bookmark_list?.more_bookmarks_url;
-                if (moreUrl != null && !seenMoreUrls.has(String(moreUrl))) {
-                    seenMoreUrls.add(String(moreUrl));
-                    hasMore = true;
-                } else {
+                if (moreUrl == null) {
                     hasMore = false;
+                } else if (seenMoreUrls.has(String(moreUrl))) {
+                    truncated = true;
+                    lastMoreUrl = String(moreUrl);
+                    hasMore = false;
+                } else {
+                    seenMoreUrls.add(String(moreUrl));
+                    lastMoreUrl = String(moreUrl);
+                    hasMore = true;
+                    if (page >= maxPages) {
+                        truncated = true;
+                    }
                 }
-                if (hasMore && page < MAX_BOOKMARK_PAGES) {
+                if (hasMore && page < maxPages) {
                     const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
-                    await Utils.sleep(delay); // 避免请求过快
+                    await Utils.sleep(delay);
                 }
             }
         }
 
-        return allBookmarks;
+        return LinuxDoAPI._attachPaginationMeta(allBookmarks, {
+            truncated,
+            totalFetched: allBookmarks.length,
+            nextCursor: truncated ? (lastMoreUrl || page) : null,
+        });
     },
 
-    fetchBookmarksSince: async (username, watermark, onProgress) => {
+    fetchBookmarksSince: async (username, watermark, onProgress, options = {}) => {
         const newBookmarks = [];
         const seenMoreUrls = new Set();
-        const MAX_BOOKMARK_PAGES = 100;
+        const rawMax = Number(options?.maxPages);
+        const maxPages = Number.isFinite(rawMax) && rawMax > 0 ? Math.min(Math.floor(rawMax), 500) : 100;
         let page = 0;
         let hasMore = true;
+        let truncated = false;
+        let lastMoreUrl = null;
 
-        while (hasMore && page < MAX_BOOKMARK_PAGES) {
+        while (hasMore && page < maxPages) {
             const data = await LinuxDoAPI.fetchBookmarks(username, page);
             const bookmarks = data.user_bookmark_list?.bookmarks || [];
 
@@ -253,20 +345,32 @@ const LinuxDoAPI = {
             if (batch.length < bookmarks.length) break;
 
             const moreUrl = data.user_bookmark_list?.more_bookmarks_url;
-            if (moreUrl != null && !seenMoreUrls.has(String(moreUrl))) {
-                seenMoreUrls.add(String(moreUrl));
-                hasMore = true;
-            } else {
-                hasMore = false;
-            }
             page++;
-            if (hasMore && page < MAX_BOOKMARK_PAGES) {
+            if (moreUrl == null) {
+                hasMore = false;
+            } else if (seenMoreUrls.has(String(moreUrl))) {
+                truncated = true;
+                lastMoreUrl = String(moreUrl);
+                hasMore = false;
+            } else {
+                seenMoreUrls.add(String(moreUrl));
+                lastMoreUrl = String(moreUrl);
+                hasMore = true;
+                if (page >= maxPages) {
+                    truncated = true;
+                }
+            }
+            if (hasMore && page < maxPages) {
                 const delay = Storage.get(CONFIG.STORAGE_KEYS.REQUEST_DELAY, CONFIG.DEFAULTS.requestDelay);
                 await Utils.sleep(delay);
             }
         }
 
-        return newBookmarks;
+        return LinuxDoAPI._attachPaginationMeta(newBookmarks, {
+            truncated,
+            totalFetched: newBookmarks.length,
+            nextCursor: truncated ? (lastMoreUrl || page) : null,
+        });
     },
 
     // 获取帖子详情
@@ -318,13 +422,17 @@ const LinuxDoAPI = {
             views: mainData?.views || 0,
         };
 
-        // 尝试获取分类名称（F-37: 仅允许纯数字 category_id 拼入属性选择器，阻断 CSS 选择器注入）
+        // 尝试获取分类名称：优先使用 Discourse API（mainData 字段 / /categories.json 缓存），最后回退活 DOM
         const safeCategoryId = /^\d+$/.test(String(mainData?.category_id ?? "")) ? String(mainData.category_id) : "";
-        const categoryBadge = safeCategoryId
-            ? document.querySelector(`.badge-category[data-category-id="${safeCategoryId}"]`)
-            : null;
-        if (categoryBadge) {
-            topic.categoryName = categoryBadge.textContent.trim();
+        const apiCategoryName = String(mainData?.category_name || mainData?.category?.name || "").trim()
+            || (safeCategoryId ? await LinuxDoAPI._resolveCategoryNameFromApi(safeCategoryId) : "");
+        if (apiCategoryName) {
+            topic.categoryName = apiCategoryName;
+        } else if (safeCategoryId && typeof document !== "undefined" && typeof document.querySelector === "function") {
+            const categoryBadge = document.querySelector(`.badge-category[data-category-id="${safeCategoryId}"]`);
+            if (categoryBadge) {
+                topic.categoryName = categoryBadge.textContent.trim();
+            }
         }
 
         // 分批获取帖子详情

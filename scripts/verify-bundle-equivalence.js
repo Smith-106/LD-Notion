@@ -121,8 +121,8 @@ function readIfExists(filePath) {
 
 function makeConstPattern(name) {
     // 匹配 esbuild 打包后的变量声明: var Storage3 = { / const Storage = {
-    // 允许数字后缀（esbuild 重命名策略）
-    return new RegExp(`\\b(?:const|var|let)\\s+${name}\\d*\\s*=`);
+    // 同时兼容 --minify 语法压缩合并后的逗号声明（如 var a=1,Storage={...}）
+    return new RegExp(`(?:\\b(?:const|var|let)\\s+|,)\\s*${name}\\d*\\s*=`);
 }
 
 // ===========================================
